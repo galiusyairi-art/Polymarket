@@ -537,9 +537,32 @@ class LiveTrader:
         # wallet is always named: left out, the SDK would create a new deposit wallet instead.
         from polymarket import SecureClient
 
-        client = SecureClient.create(private_key=self.private_key, wallet=self.funder or self._signer_address())
+        key = self._relay_key()
+        client = SecureClient.create(private_key=self.private_key, wallet=self.funder or self._signer_address(),
+                                     **({"api_key": key} if key is not None else {}))
         self._watch_http(client)
         return client
+
+    @staticmethod
+    def _relay_key():
+        """The key Polymarket's relayer needs for a gasless transaction (merging Yes + No pairs back into cash; the
+        brain's merges of 27-28.11.2026 failed for want of it): a Builder API key in POLYMARKET_BUILDER_KEY /
+        POLYMARKET_BUILDER_SECRET / POLYMARKET_BUILDER_PASSPHRASE, or a Relayer API key in POLYMARKET_RELAYER_KEY with
+        POLYMARKET_RELAYER_ADDRESS. Server secrets the owner sets; never stored here. None without them. (1.468)"""
+        env = os.environ.get
+        try:
+            from polymarket import BuilderApiKey, RelayerApiKey
+        except ImportError:
+            return None
+        if env("POLYMARKET_BUILDER_KEY") and env("POLYMARKET_BUILDER_SECRET") and env("POLYMARKET_BUILDER_PASSPHRASE"):
+            return BuilderApiKey(key=env("POLYMARKET_BUILDER_KEY"), secret=env("POLYMARKET_BUILDER_SECRET"),
+                                 passphrase=env("POLYMARKET_BUILDER_PASSPHRASE"))
+        if env("POLYMARKET_RELAYER_KEY") and env("POLYMARKET_RELAYER_ADDRESS"):
+            try:
+                return RelayerApiKey(key=env("POLYMARKET_RELAYER_KEY"), address=env("POLYMARKET_RELAYER_ADDRESS"))
+            except ValueError:
+                return None
+        return None
 
     def _watch_http(self, client):
         """Every request the SDK sends to Polymarket's order book is timed (21.11.2026: an order took 459 ms at the

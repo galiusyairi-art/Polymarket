@@ -17595,6 +17595,31 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual((B["wallet"]["day_held"], B["wallet"]["day_fills_pnl"], B["wallet"]["day_net"]), (-20.0, 0.0, -20.0))
             self.assertEqual(B["intraday"]["held"], -20.0)
 
+    def test_a_refusal_for_want_of_money_waits_its_ten_minutes_whatever_digits_it_carries(self):
+        from polybot import papertests as P
+        # (28.11.2026: "502" inside "order amount: 83502900" made 136 of 147 such refusals "passing", sent again each minute)
+        self.assertFalse(P._passing("not enough balance / allowance: the balance is not enough -> balance: 81601311, order amount: 83502900"))
+        self.assertTrue(P._passing("HTTP 502 Bad Gateway"))
+        self.assertTrue(P._passing("RequestRejectedError: trading is disabled"))
+
+    def test_short_of_cash_a_smaller_pair_then_the_cheap_side_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp)
+            T.trader.bal = 60.0  # (a pair of 104 shares at 48c + 48c needs $100: 60 shares of each fit)
+            T.mm_read({"Yc1": self.BOOK}, self.T0)
+            self.assertEqual(sorted((x[1], x[2], x[3]) for x in T.trader.log if x[0] == "place"), [("Nc1", 0.48, 60.0), ("Yc1", 0.48, 60.0)])
+            # cash shorter still: a pair would be under the least size (20 shares): the cheap side alone, Yes at 50c and below
+            T.trader.bal, T.trader.log[:] = 20.0, []
+            T.status["mm"]["ws"] = self.T0 + 60
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 60)
+            self.assertEqual([(x[1], x[2], x[3]) for x in T.trader.log if x[0] == "place"], [("Yc1", 0.48, 35.0)])
+            self.assertNotIn(("c1", "no"), T.live_orders)
+            # the cash back: the pair at its whole size again
+            T.trader.bal, T.trader.log[:] = 1000.0, []
+            T.status["mm"]["ws"] = self.T0 + 120
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 120)
+            self.assertEqual(sorted(round(o["shares"]) for o in T.live_orders.values()), [104, 104])
+
     def test_the_page_has_the_research_zone_and_its_button(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()

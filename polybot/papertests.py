@@ -145,7 +145,19 @@ LIVE_REJ_REST = 600  # seconds an order Polymarket refused isn't sent again (no 
 # across): tried again after a minute.
 LIVE_REJ_BRIEF = 60
 LIVE_REJ_PASSING = ("trading is disabled", "not ready", "internal server error", "please retry", "crosses", "cloudflare", "timed out",
-                    "timeout", "502", "503", "504", "service unavailable", "too many requests", "rate limit")
+                    "timeout", "service unavailable", "too many requests", "rate limit")
+# (1.468: the codes 502/503/504 as whole numbers only. Till then "502" was found inside the amounts of a refusal for want of
+#  money, "balance: 81601311, order amount: 83502900": 136 of the 147 such refusals of 28.11.2026 were taken for passing ones
+#  and the order was sent again every minute or two, not after its ten minutes)
+LIVE_REJ_CODES = re.compile(r"(?<!\d)50[234](?!\d)")
+
+
+def _passing(err):
+    """A refusal that is the moment's (Polymarket busy or down), sent again after a minute; never one for want of money."""
+    e = str(err or "").lower()
+    if "balance" in e or "allowance" in e:
+        return False
+    return any(w in e for w in LIVE_REJ_PASSING) or bool(LIVE_REJ_CODES.search(e))
 # A market is ranked by what Polymarket really pays us there a day, once MM_PAID_MINUTES of our orders' minutes are in to
 # judge by (the lab's reward for the others). 1.457 let a market go when Polymarket paid under 40% of our own count, and
 # so let go Canada's unemployment, the market that paid the most ($1.95 a day, our count's error being ours): the reward
@@ -213,6 +225,13 @@ BRAIN_DEMOTE_MINUTES = 360
 BRAIN_DEMOTE_HOURS = 24
 BRAIN_SCORE_EVERY = 300
 BRAIN_UNSCORED_PAUSE = 1800
+# The pair sized to the cash (the owner, 28.11.2026, approving it after two reviews of that day: the cash ran down to $81.60
+# and every No bid was refused, each market quoting its Yes alone, a third of the score; "pair or nothing" would have cut the
+# reward, and Polymarket counts against the wallet only a market's own orders). A market whose pair doesn't fit the cash is
+# quoted with a smaller pair, both sides, in steps of BRAIN_SIZE_STEP shares; if even that is under the market's least size,
+# its cheap side alone; else not at all. BRAIN_CASH_RESERVE stays aside.
+BRAIN_CASH_RESERVE = 2.0
+BRAIN_SIZE_STEP = 5.0
 BRAIN_MERGE_EVERY = 3600
 BRAIN_MERGE_MIN = 5.0  # pairs, at least
 BRAIN_MERGE_RETRY = 86400
@@ -1283,6 +1302,12 @@ class PaperTests:
                 return
             self._stale_at = None
         qv = self._live_way(var, W)
+        cash = None
+        if brain and hasattr(t, "balance"):
+            try:
+                cash = t.balance()
+            except Exception:
+                cash = None
         with self.lock:
             want = {}
             picked = self._live_pick(var, W, stake, now)
@@ -1300,6 +1325,10 @@ class PaperTests:
                     continue
                 one = q.get("one")
                 n = stake / (q["bid"] if one == "bid" else (1 - q["ask"]) if one == "ask" else (q["bid"] + 1 - q["ask"]))
+                if brain and cash is not None:
+                    n, q = self._brain_fit(q, n, cash, s["m"]["min_size"])
+                    if q is None:
+                        continue
                 if n + 1e-9 < s["m"]["min_size"]:
                     continue  # (under the reward's least size: an order that would earn nothing)
                 net = self._live_net(s["m"]["cid"])
@@ -1317,7 +1346,9 @@ class PaperTests:
                 self.live_orders.pop(k, None)
                 continue
             w = want.get(k)
-            if o.get("out") or o.get("refresh") or not w or abs(w[1] - o["price"]) > 1e-9 or o["matched"] >= o["shares"] - 0.01:
+            # (and, the pair sized to the cash, an order far from its size now: placed again at it)
+            resize = bool(w and brain and cash is not None and abs(o["shares"] - w[2]) > 0.15 * w[2] + 1)
+            if o.get("out") or o.get("refresh") or not w or resize or abs(w[1] - o["price"]) > 1e-9 or o["matched"] >= o["shares"] - 0.01:
                 self._live_drop(k, o, now)  # (moved, pulled, or taken whole: the next is a fresh one)
         for k, (token, price, n) in want.items():
             if k in self.live_orders or now - self.live_rej.get(k, 0) < LIVE_REJ_REST:
@@ -1326,7 +1357,7 @@ class PaperTests:
             if oid:
                 self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key}
             else:
-                passing = any(w in str(err or "").lower() for w in LIVE_REJ_PASSING)
+                passing = _passing(err)
                 self.live_rej[k] = now - (LIVE_REJ_REST - LIVE_REJ_BRIEF if passing else 0)
                 self._live_trade(now, key, k[0], {"side": k[1], "price": price, "shares": n}, 0.0, "rejected", err)
         self._live_save()
@@ -2675,6 +2706,27 @@ class PaperTests:
         with self.lock:
             self.db.execute("INSERT INTO brain_events VALUES (?,?,?,?)", (now, cid, kind, json.dumps(detail or {})))
             self.db.commit()
+
+    @staticmethod
+    def _brain_fit(q, n, cash, min_size):
+        """The shares and the quote for a market, the cash allowing: (n, q) as they are if the pair fits; a smaller pair
+        (shares down to BRAIN_SIZE_STEP); the cheap side alone (q with the other side out); or (0, None)."""
+        avail = cash - BRAIN_CASH_RESERVE
+        one = q.get("one")
+        unit = q["bid"] if one == "bid" else (1 - q["ask"]) if one == "ask" else (q["bid"] + 1 - q["ask"])
+        if n * unit <= avail + 1e-9:
+            return n, q
+        m = math.floor(max(0.0, avail) / unit / BRAIN_SIZE_STEP) * BRAIN_SIZE_STEP
+        if m + 1e-9 >= min_size and m > 0:
+            return m, q
+        if one or not (0.10 <= q["mid"] <= 0.90):  # (one side alone scores nothing outside 10c-90c)
+            return 0.0, None
+        yes = q["mid"] <= 0.5
+        price = q["bid"] if yes else 1 - q["ask"]
+        m = min(math.floor(max(0.0, avail) / price / BRAIN_SIZE_STEP) * BRAIN_SIZE_STEP, n * unit / price)
+        if m + 1e-9 < min_size or m <= 0:
+            return 0.0, None
+        return m, dict(q, nb=q["nb"] if yes else 0.0, na=0.0 if yes else q["na"], one="bid" if yes else "ask")
 
     def _live_pull(self, cid, why, cool, now):
         """One of the brain's senses: a market's real orders out of the book at once (cancelled behind; what sellers took
