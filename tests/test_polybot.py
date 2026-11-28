@@ -17620,6 +17620,17 @@ class LivingBrainTest(unittest.TestCase):
             T.mm_read({"Yc1": self.BOOK}, self.T0 + 120)
             self.assertEqual(sorted(round(o["shares"]) for o in T.live_orders.values()), [104, 104])
 
+    def test_the_owners_merges_by_hand_are_recorded_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            cid = "0xf56a10" + "0" * 58
+            for side, n in (("buy", 104.17), ("sell", 209.5)):
+                T._live_trade(self.T0, "mm:step", cid, {"side": side, "price": 0.7, "shares": n}, 50.0, "filled")
+            T.db.execute("DELETE FROM meta WHERE key='owner_merges_2811'")
+            T._owner_merges()
+            T._owner_merges()
+            self.assertEqual(T._brain_sides("mm:step", cid), (0.0, 105.33))
+
     def test_the_page_has_the_research_zone_and_its_button(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()

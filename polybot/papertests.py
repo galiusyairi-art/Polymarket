@@ -803,6 +803,7 @@ class PaperTests:
         self.live_pick = list(kept.get("pick") or [])
         self._live_saved = json.dumps(kept, sort_keys=True)
         self._brain_migrate()
+        self._owner_merges()
 
     # --- storage ---
     def meta(self, key, default=None):
@@ -2695,6 +2696,23 @@ class PaperTests:
                                     (1795816560.0, key, cid, json.dumps({"shares": round(n, 4), "by": "owner"}), 0.0, "merged"))
             log.warning("THE BRAIN switched on for %s", key)
         self.set_meta("brain_1462", now)
+
+    # The owner's merges by hand, 28.11.2026 (21:41-21:42 UTC): the US x Iran ceasefire's 104.17 pairs and OpenAI's
+    # Millennium Prize's 57.23. Recorded once, so the brain doesn't try to merge pairs that are already cash.
+    OWNER_MERGES = (("0xf56a10", 1795902111.0), ("0x117f91", 1795902153.0))
+
+    def _owner_merges(self):
+        if self.meta("owner_merges_2811") is not None:
+            return
+        for key, in self.db.execute("SELECT DISTINCT test FROM live_trades WHERE test LIKE 'mm:%'").fetchall():
+            for pre, ts in self.OWNER_MERGES:
+                for cid, in self.db.execute("SELECT DISTINCT key FROM live_trades WHERE test=? AND key LIKE ? AND status='filled'",
+                                            (key, pre + "%")).fetchall():
+                    n = min(self._brain_sides(key, cid))
+                    if n >= 1:
+                        self.db.execute("INSERT INTO live_trades (ts, test, key, detail, cost, status) VALUES (?,?,?,?,?,?)",
+                                        (ts, key, cid, json.dumps({"shares": round(n, 4), "by": "owner"}), 0.0, "merged"))
+        self.set_meta("owner_merges_2811", time.time())
 
     def _brain_parts(self, W):
         """What of the brain is on in real money now: the ideas by the card's pushes, and its senses always."""
