@@ -6909,6 +6909,7 @@ function brainCard(V, now) {
     `<b>בוחרים שווקים:</b> לפי התגמול הצפוי (ממוצע של חצי שעה, לא רגע אחד) והתגמול ששולם באמת. לא נכנסים לשוק שבו אתמול יותר מ-${Math.round((R.uncontested || 0.2) * 100)}% מאזור התגמול עמד ריק (המתחרים ברחו), לשווקי "האם X יגיד Y", או ל-${R.days_left || 3} הימים האחרונים. שוק אחד מכל אירוע, ולכל היותר ${V.per_theme || 2} מאותו נושא (למשל אנבידיה/H200, פרסי מילניום, איראן). שוק שנכנסנו אליו נשאר לפחות ${V.min_stay_h || 2} שעות, ולא חוזרים לשוק שעזבנו ב-6 השעות שאחרי. מחליפים שוק רק כשיש אחר טוב פי ${R.switch_x || 2}, ולכל היותר פעם ב-${R.switch_h || 6} שעות.`,
     `<b>תקרת מלאי:</b> כשהמניות שמחזיקים (לא כולל זוגות) שוות יותר מ-${usd(V.hold_cap || 400)}, לא נכנסים לשווקים חדשים: מקום פנוי הולך רק לשוק שכבר מחזיקים בו מניות, שם ההוראות סוגרות זוגות שממוזגים חזרה לכסף. עכשיו: ${V.held == null ? "–" : usd(V.held)}${V.full ? " · <b class='neg'>התקרה הושגה</b>" : ""}.`,
     `<b>שומרים על התגמול:</b> שוק שפולימרקט משלמת בו פחות מחצי מהחישוב שלנו יוצא להפסקה של ${R.demote_h || 24} שעות. פעם ב-5 דקות שואלים את פולימרקט על כל הוראה אם היא מזכה, והוראה שלא, פעמיים ברצף, יוצאת לחצי שעה.`,
+    `<b>סוגרים בלי מזומן:</b> בשוק שמחזיקים בו מעבר למגבלה, ההוראה שסוגרת את הפוזיציה היא הצעת מכירה של המניות שמחזיקים (שורה אחת מאחורי המחיר הכי טוב). היא לא צריכה מזומן, מזכה באותו תגמול, והכסף חוזר כשקונים מאיתנו.`,
     `<b>ממזגים זוגות:</b> כל זוג כן + לא שנקנה חוזר ל-$1, בלי עמלה. מוזגו ${Number(V.merged || 0).toFixed(0)} זוגות; מחכים למיזוג: ${Number(V.pairs || 0).toFixed(0)}.`,
   ].filter(Boolean).map((x) => `<li>${x}</li>`).join("");
   const why = Object.entries(V.left_why || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="rc-sense">${esc(k)}<b>${n}</b></span>`).join("");
@@ -7146,6 +7147,7 @@ function mkxTip(box, e) {
     if (near) {
       ax = px(near.ts);
       html += near.kind === "reward" ? `<hr><div>🟢 ${mkHm(near.ts)} · פולימרקט הוסיפה תגמול <b class="pos">${mkMoney(near.amount)}</b></div>`
+        : near.sold ? `<hr><div>${near.amount < 0 ? "🔴" : "🟢"} ${mkHm(near.ts)} · מכרנו ${near.shares ? Math.round(near.shares) + " מניות " : ""}"${near.sold === "yes" ? "כן" : "לא"}" שהחזקנו</div>`
         : `<hr><div>${near.amount < 0 ? "🔴" : "🟢"} ${mkHm(near.ts)} · מילוי: מישהו מכר לנו ${near.shares ? Math.round(near.shares) + " מניות " : ""}"${near.yes ? "כן" : "לא"}"${near.price != null ? ` ב-${Math.round((near.yes ? near.price : 1 - near.price) * 100)}¢` : ""}</div>
           <div dir="auto" class="muted">${esc(near.q || "")}</div><div>שווה עכשיו <b class="${cls(near.amount)}">${mkMoney(near.amount)}</b> מול מה ששילמנו${near.temp ? " · <span class='muted'>זמני: השוק עוד פתוח</span>" : " · סופי"}</div>`;
     }
@@ -7434,7 +7436,8 @@ function makerRender() {
     <div class="card"><h2>כל מה שקרה <span class="muted" style="font-size:13px;font-weight:500">${B.orders || 0} אירועים · ${B.fills || 0} מילויים</span></h2>
       ${(B.trades || []).length ? `<div class="mk-scroll wide"><table class="pt-table"><tr><th>מתי</th><th>שוק</th><th>מה קרה ולמה</th><th>שולם</th><th>מצב</th><th>נסגר בעוד</th><th>רווח / הפסד</th></tr>${B.trades.map((t) => `<tr>
         <td class="nowrap">${when(t.ts)}</td><td class="q">${esc(t.q)}</td>
-        <td class="q">${t.status === "filled" ? `מישהו מכר לנו <b>${Number(t.shares).toFixed(1)} מניות "${side(t)}"</b> ב-${c(t.yes ? t.price : 1 - t.price)}: ההוראה שלנו חיכתה שם${t.mid != null ? `, כשהמחיר של "כן" בשוק היה ${c(t.mid)}` : ""}.`
+        <td class="q">${t.status === "filled" && t.sold ? `${t.by === "owner" ? "מכרת ביד" : "מכרנו"} <b>${Number(t.shares).toFixed(1)} מניות "${t.sold === "yes" ? "כן" : "לא"}"</b> מאלה שהחזקנו, ב-${c(t.sold === "yes" ? t.price : 1 - t.price)}: הכסף חזר לארנק${t.mid != null ? `. המחיר של "כן" בשוק היה ${c(t.mid)}` : ""}.`
+          : t.status === "filled" ? `מישהו מכר לנו <b>${Number(t.shares).toFixed(1)} מניות "${side(t)}"</b> ב-${c(t.yes ? t.price : 1 - t.price)}: ההוראה שלנו חיכתה שם${t.mid != null ? `, כשהמחיר של "כן" בשוק היה ${c(t.mid)}` : ""}.`
           : `ניסינו לשים הוראה על "${side(t)}" (${t.shares ? Number(t.shares).toFixed(1) : "–"} מניות ב-${c(t.price)}) ופולימרקט סירב: ${refused(t.error)}.`}</td>
         <td>${t.status === "filled" ? usd(t.cost) : "–"}</td>
         <td class="${t.status === "filled" ? "" : "neg"}">${t.status !== "filled" ? "לא התקבלה" : t.state === "settled" ? `הוכרע: ${t.won ? "צדקנו" : "טעינו"}` : "מחכה להכרעה"}</td>

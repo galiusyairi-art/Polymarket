@@ -272,7 +272,13 @@ BRAIN_TESTS = (("near", "near", "step", "צמוד לראשונים", "הוראה
                ("fam", "fam", "near", "בורח עם שווקים אחים", "כשהמחיר קופץ בשוק אחד, יוצאים מכל השווקים של אותו אירוע ל-10 דקות. השאלה: האם החיסכון במילויים גדול מהתגמול שמפסידים.", True),
                ("cheap", "cheap", "near", "רק הצד הזול", "כשהמחיר בין 12¢ ל-35¢ (או 65¢ ל-88¢) מציעים רק על הצד הזול. השאלה: האם זה מרוויח יותר מזוג.", False),
                ("wait", "wait45", "near", "45 דקות בצד אחרי קפיצה", "אחרי עסקה שהזיזה את המחיר, 45 דקות בחוץ במקום 10 (קפיצות באות בגלים). השאלה: האם זה שווה את התגמול שמפסידים.", False))
-BRAIN_SENSES = ("canary", "stale", "merge", "scoring")  # (on in real money, no lab twin: what they do is counted)
+BRAIN_SENSES = ("canary", "stale", "merge", "scoring", "sell")  # (on in real money, no lab twin: what they do is counted)
+# (1.473; the owner, 29.11.2026, the bot idle with $30 of cash and $585 of shares: a market holding past its limit quotes the
+#  side that pairs it, and that side was a buy of the other token, which needs cash. The panel approved quoting it as a maker
+#  SELL of the shares held (no cash: Polymarket checks a sale against the shares; the same score, the same P&L as buying the
+#  other side and merging, and the cash back the moment it fills), after the owner's hand check of that day: a No sale of 50
+#  at 38c rested with the cash untouched, no "Decreased rewards", the market's earnings rising while it rested.)
+BRAIN_HOLD_OFF = 350.0  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -827,6 +833,7 @@ class PaperTests:
         self._live_saved = json.dumps(kept, sort_keys=True)
         self._brain_migrate()
         self._owner_merges()
+        self._owner_sales()
 
     # --- storage ---
     def meta(self, key, default=None):
@@ -1314,6 +1321,7 @@ class PaperTests:
             return
         brain = W.get("brain")
         self._brain_use = use = self._brain_parts(W) if brain else {}
+        self._brain_cash = None
         if brain:
             # (the market's socket silent: no trade would make us step aside, so nothing of ours stays in the books)
             ws = self.status.get("mm", {}).get("ws")
@@ -1332,6 +1340,7 @@ class PaperTests:
                 cash = t.balance()
             except Exception:
                 cash = None
+        self._brain_cash = cash
         with self.lock:
             want = {}
             picked = self._live_pick(var, W, stake, now)
@@ -1339,6 +1348,7 @@ class PaperTests:
                 want = self._live_safe_want(picked, stake, now, key)
                 picked = []
             pause = self.__dict__.get("_live_pause") or {}
+            sells = set()
             for s in picked:
                 q = s["v"][qv]["quote"]
                 if brain and q:
@@ -1347,16 +1357,23 @@ class PaperTests:
                     q = cheap_only(q) if use.get("cheap") else q
                 if not q or pause.get(s["m"]["cid"], 0) > now:
                     continue
+                net = self._live_net(s["m"]["cid"])
+                mid = s["mid"] or 0.5
+                capx = MM_EXPOSURE * stake / MM_CAPITAL
+                if brain and use.get("sell") and (net * mid >= capx or -net * (1 - mid) >= capx):
+                    k = self._brain_sell_want(want, s, q, net, stake)  # (past the limit: the pairing side, sold)
+                    if k:
+                        sells.add(k)
+                        self._live_pair_cap(want, s, net)
+                    continue
                 one = q.get("one")
                 n = stake / (q["bid"] if one == "bid" else (1 - q["ask"]) if one == "ask" else (q["bid"] + 1 - q["ask"]))
                 if brain and cash is not None:
-                    n, q = self._brain_fit(q, n, cash, s["m"]["min_size"])
+                    n, q = self._brain_fit(q, n, cash, s["m"]["min_size"], net)
                     if q is None:
                         continue
                 if n + 1e-9 < s["m"]["min_size"]:
                     continue  # (under the reward's least size: an order that would earn nothing)
-                net = self._live_net(s["m"]["cid"])
-                mid = s["mid"] or 0.5
                 if q["nb"] > 0 and not (net * mid >= MM_EXPOSURE * stake / MM_CAPITAL):
                     want[(s["m"]["cid"], "yes")] = (s["m"]["yes"], q["bid"], n)
                 if q["na"] > 0 and not (-net * (1 - mid) >= MM_EXPOSURE * stake / MM_CAPITAL):
@@ -1377,9 +1394,16 @@ class PaperTests:
         for k, (token, price, n) in want.items():
             if k in self.live_orders or now - self.live_rej.get(k, 0) < LIVE_REJ_REST:
                 continue
-            oid, err = t.place_maker(token, price, n)
+            sell = k in sells
+            # (a sale: the shares held, at the price the pairing bid would have; kept here in that bid's terms, so the book's
+            #  own-order stripping, the share scoring, the pair cap and the moves all read it as before)
+            oid, err = t.place_maker(token, round(1 - price, 6), n, side="SELL") if sell else t.place_maker(token, price, n)
             if oid:
-                self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key}
+                self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key,
+                                       **({"sell": True} if sell else {})}
+                if sell and not self.__dict__.get("_sold_once"):
+                    self._sold_once = True
+                    self._brain_event(now, k[0], "sell", {"price": round(1 - price, 6), "shares": round(n, 2)})
             else:
                 passing = _passing(err)
                 self.live_rej[k] = now - (LIVE_REJ_REST - LIVE_REJ_BRIEF if passing else 0)
@@ -2032,6 +2056,7 @@ class PaperTests:
             q, mid, outcome, end_ts = marks.get(cid) or (None, None, None, None)
             yes = x.get("side") in ("buy", "yes")
             t = {"ts": ts, "cid": cid, "q": q or cid, "yes": yes, "price": x.get("price"), "shares": x.get("shares"), "cost": round(cost or 0.0, 2),
+                 "sold": x.get("sold"), "by": x.get("by"),
                  "status": status, "error": error, "pnl": None, "state": None, "mid": x.get("mid"), "end_ts": end_ts,
                  "won": None if outcome is None else bool(outcome >= 0.5) == yes}
             if status == "filled":
@@ -2093,7 +2118,7 @@ class PaperTests:
         # can still change); the reward counted before the moments were kept stands at the day's start. By the day:
         # the reward, the fills of that day at what they are worth now, the part of them still running, the net.
         fills_today = [{"ts": t["ts"], "kind": "fill", "amount": round(t["pnl"] or 0.0, 2), "temp": t["state"] == "open", "q": t["q"],
-                        "yes": t["yes"], "price": t["price"], "shares": t["shares"]}
+                        "yes": t["yes"], "price": t["price"], "shares": t["shares"], "sold": t.get("sold")}
                        for t in trades if t["status"] == "filled" and t["ts"] >= day0]
         rew_ev = [{"ts": r[0], "kind": "reward", "amount": round(r[1], 4)} for r in self.db.execute(
             "SELECT ts, amount FROM live_events WHERE test=? AND kind='reward' AND ts>=? ORDER BY ts", (key, day0)).fetchall()]
@@ -2288,11 +2313,12 @@ class PaperTests:
                 o["matched"] = matched
         if n > 1e-9:
             yes_px = o["price"] if key[1] == "yes" else round(1 - o["price"], 6)
+            sold = ({"sold": "no" if key[1] == "yes" else "yes"} if o.get("sell") else {})  # (a sale of the shares held)
             # (under the name of the maker that placed it: by now it may be back in the simulation, its orders on their way out)
             self._live_trade(now, o.get("test") or "mm:" + self._live_var(), key[0],
                              {"side": "buy" if key[1] == "yes" else "sell", "price": yes_px, "shares": n, "token": o.get("token"),
-                              "mid": (self.mm.get(key[0]) or {}).get("mid")},
-                             n * o["price"], "filled")
+                              "mid": (self.mm.get(key[0]) or {}).get("mid"), **sold},
+                             -n * (1 - o["price"]) if o.get("sell") else n * o["price"], "filled")
         return True
 
     def _live_drop(self, key, o, now, tries=1, save=False):
@@ -2662,7 +2688,7 @@ class PaperTests:
                             if kind in ("price_change", "best_bid_ask") and self.live_orders:
                                 for ch in (ev.get("price_changes") or [] if kind == "price_change" else [ev]):
                                     if isinstance(ch, dict):
-                                        self._live_canary(ch.get("asset_id"), ch.get("best_bid"))
+                                        self._live_canary(ch.get("asset_id"), ch.get("best_bid"), best_ask=ch.get("best_ask"))
                                 continue
                             if isinstance(ev, dict) and ev.get("event_type") == "last_trade_price":
                                 try:
@@ -2734,6 +2760,8 @@ class PaperTests:
     # The owner's merges by hand, 28.11.2026 (21:41-21:42 UTC): the US x Iran ceasefire's 104.17 pairs and OpenAI's
     # Millennium Prize's 57.23. Recorded once, so the brain doesn't try to merge pairs that are already cash.
     OWNER_MERGES = (("0xf56a10", 1795902111.0), ("0x117f91", 1795902153.0))
+    # (and his hand check of 29.11.2026, 13:46:05 UTC: 50 No of the Israeli government by 15.12 sold at 38c, $19 back)
+    OWNER_SALES = (("0x3ed1fb66b2", 1795959965.0, "no", 0.38, 50.0),)
 
     def _owner_merges(self):
         if self.meta("owner_merges_2811") is not None:
@@ -2748,6 +2776,19 @@ class PaperTests:
                                         (ts, key, cid, json.dumps({"shares": round(n, 4), "by": "owner"}), 0.0, "merged"))
         self.set_meta("owner_merges_2811", time.time())
 
+    def _owner_sales(self):
+        if self.meta("owner_sales_2911") is not None:
+            return
+        for key, in self.db.execute("SELECT DISTINCT test FROM live_trades WHERE test LIKE 'mm:%'").fetchall():
+            for pre, ts, sold, px, n in self.OWNER_SALES:
+                for cid, in self.db.execute("SELECT DISTINCT key FROM live_trades WHERE test=? AND key LIKE ? AND status='filled'",
+                                            (key, pre + "%")).fetchall():
+                    yes_px = px if sold == "yes" else round(1 - px, 6)
+                    self.db.execute("INSERT INTO live_trades (ts, test, key, detail, cost, status) VALUES (?,?,?,?,?,?)",
+                                    (ts, key, cid, json.dumps({"side": "sell" if sold == "yes" else "buy", "price": yes_px, "shares": n,
+                                                               "sold": sold, "by": "owner"}), -n * px, "filled"))
+        self.set_meta("owner_sales_2911", time.time())
+
     def _brain_parts(self, W):
         """What of the brain is on in real money now: the ideas by the card's pushes, and its senses always."""
         use = dict(((W or {}).get("brain") or {}).get("use") or {})
@@ -2760,7 +2801,7 @@ class PaperTests:
             self.db.commit()
 
     @staticmethod
-    def _brain_fit(q, n, cash, min_size):
+    def _brain_fit(q, n, cash, min_size, net=0.0):
         """The shares and the quote for a market, the cash allowing: (n, q) as they are if the pair fits; a smaller pair
         (shares down to BRAIN_SIZE_STEP); the cheap side alone (q with the other side out); or (0, None)."""
         avail = cash - BRAIN_CASH_RESERVE
@@ -2773,12 +2814,39 @@ class PaperTests:
             return m, q
         if one or not (0.10 <= q["mid"] <= 0.90):  # (one side alone scores nothing outside 10c-90c)
             return 0.0, None
-        yes = q["mid"] <= 0.5
+        # (the side that pairs what is held, and no more than is held; with nothing held, the cheap side. Till 1.473 the
+        #  cheap side always, though it could add to a holding or flip it; the panel's review of 29.11.2026)
+        yes = net < 0 if abs(net) >= 1 else q["mid"] <= 0.5
         price = q["bid"] if yes else 1 - q["ask"]
-        m = min(math.floor(max(0.0, avail) / price / BRAIN_SIZE_STEP) * BRAIN_SIZE_STEP, n * unit / price)
+        m = min(math.floor(max(0.0, avail) / price / BRAIN_SIZE_STEP) * BRAIN_SIZE_STEP, n * unit / price, abs(net) if abs(net) >= 1 else 1e9)
         if m + 1e-9 < min_size or m <= 0:
             return 0.0, None
         return m, dict(q, nb=q["nb"] if yes else 0.0, na=0.0 if yes else q["na"], one="bid" if yes else "ask")
+
+    def _brain_sell_want(self, want, s, q, net, stake):
+        """A market holding past its limit: the side that pairs the holding, as a maker sale of the shares held (want's key
+        and price as the pairing bid's, the held token, shares no more than held, nor than Polymarket says the account has).
+        The key, or None when under the market's least size."""
+        m = s["m"]
+        if net > 0:  # (Yes held: the No bid's place, Yes sold at our ask)
+            k, token, price, held = (m["cid"], "no"), m["yes"], round(1 - q["ask"], 6), net
+        else:  # (No held: the Yes bid's place, No sold at one minus our bid)
+            k, token, price, held = (m["cid"], "yes"), m["no"], q["bid"], -net
+        n = min(stake / max(0.05, q["bid"] + 1 - q["ask"]), held)
+        read = getattr(self.trader, "token_balance", None)
+        bal = None
+        if read:
+            try:
+                bal = read(token)
+            except Exception:
+                bal = None
+        if bal is not None and bal > 0:
+            n = min(n, bal)
+        n = math.floor((n - 0.01) * 100) / 100
+        if n + 1e-9 < m["min_size"]:
+            return None
+        want[k] = (token, price, n)
+        return k
 
     def _live_pull(self, cid, why, cool, now):
         """One of the brain's senses: a market's real orders out of the book at once (cancelled behind; what sellers took
@@ -2795,21 +2863,31 @@ class PaperTests:
         if keys or was <= now:
             self._brain_event(now, cid, why, {"orders": len(keys), "until": round(pause[cid])})
 
-    def _live_canary(self, asset, best_bid, now=None):
+    def _live_canary(self, asset, best_bid, now=None, best_ask=None):
         """The canary (the professor of chaos's: the other makers are better informed, and a market they leave is about to
         move): an order of ours that became the best price on its book because the others pulled theirs, and the market is
         out for BRAIN_CANARY_COOL. A price_change of the market's socket carries each book's best bid."""
         if not (self._brain_use or {}).get("canary") or not self.live_orders:
             return
-        try:
-            bb = float(best_bid)
-        except (TypeError, ValueError):
-            return
+        def num(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return 0.0
+        bb, ba = num(best_bid), num(best_ask)
         now = now or time.time()
         for k, o in list(self.live_orders.items()):
-            if o.get("token") != asset or o.get("out") or bb <= 0:
+            if o.get("token") != asset or o.get("out"):
                 continue
-            if bb > o["price"] + 1e-9:
+            if o.get("sell"):  # (a sale rests on the ask side of its own token: there the others' asks leave us first)
+                if ba <= 0:
+                    continue
+                ahead = ba < round(1 - o["price"], 6) - 1e-9
+            else:
+                if bb <= 0:
+                    continue
+                ahead = bb > o["price"] + 1e-9
+            if ahead:
                 o.pop("canary_t", None)  # (the others are back ahead of us)
             elif now - (o.get("since") or 0) > 2:
                 first = o.setdefault("canary_t", now)
@@ -2840,6 +2918,10 @@ class PaperTests:
             n = float(x.get("shares") or 0)
             if st == "merged":
                 merged += n
+            elif x.get("sold") == "yes":
+                yes -= n
+            elif x.get("sold") == "no":
+                no -= n
             elif x.get("side") == "buy":
                 yes += n
             else:
@@ -2920,7 +3002,10 @@ class PaperTests:
 
     def _brain_theme(self, cid):
         """A market's theme: the first of BRAIN_THEMES its question names, else its family (its event), else itself."""
-        m = (self.mm.get(cid) or {}).get("m") or {}
+        m = (self.mm.get(cid) or {}).get("m")
+        if not m:  # (a market let go: its question and family from the table; till 1.473 it lost its theme)
+            r = self.db.execute("SELECT q, fam FROM mm_markets WHERE cid=?", (cid,)).fetchone()
+            m = {"q": r[0], "fam": r[1]} if r else {}
         text = m.get("q") or ""
         return next((k for k, r in BRAIN_THEME_RE if r.search(text)), None) or ("fam:" + m["fam"] if m.get("fam") else cid)
 
@@ -2942,6 +3027,21 @@ class PaperTests:
                 mid = r[0]
             out[cid] = abs(n) * (mid if n > 0 else 1 - mid)
         return out
+
+    def _brain_placeable(self, key, cid):
+        """Can an order be placed in this market now: shares held to sell (at least its least size), or the cash for its
+        least size on its cheaper side. True when the cash isn't known."""
+        cash = self.__dict__.get("_brain_cash")
+        s = self.mm.get(cid)
+        if cash is None or not s:
+            return True
+        ms = s["m"].get("min_size") or 0
+        yes, no = self._brain_sides(key, cid)
+        if abs(yes - no) >= max(ms, 1):
+            return True
+        q = s["v"]["near"].get("last") if "near" in s["v"] else None
+        price = min(q["bid"], 1 - q["ask"]) if q else 0.5
+        return cash - BRAIN_CASH_RESERVE >= ms * price
 
     def _brain_pick(self, var, W, stake, now):
         """The brain's markets (1.470: see BRAIN_PER_THEME): those it may be in (_brain_scores), ranked by their smoothed
@@ -2977,7 +3077,9 @@ class PaperTests:
         for k in list(self.live_orders):
             rested[k[0]] = now
         held = self._brain_held(key)
-        full = sum(held.values()) >= BRAIN_HOLD_CAP
+        tot = sum(held.values())
+        full = tot >= BRAIN_HOLD_CAP or (self.__dict__.get("_brain_full_on", False) and tot >= BRAIN_HOLD_OFF)
+        self._brain_full_on = full
         # (1.472: past the cap a free place goes only to a market holding enough that its orders there pair what is held:
         #  past the per-market limit (MM_EXPOSURE at the stake), where only that side is quoted. Till then a market with a
         #  few shares counted as held, quoted both sides in full and could add a whole order; the audit of 29.11.2026)
@@ -3014,6 +3116,8 @@ class PaperTests:
                 break
             if c in keep or S[c] <= 0 or now - left.get(c, 0) < BRAIN_REENTER or (full and held.get(c, 0.0) < pairing):
                 continue
+            if not self._brain_placeable(key, c):
+                continue  # (1.473: no order could be placed there now: it would sit dead, then be barred for hours)
             if fits(c, keep):
                 keep.append(c)
         if set(keep) != set(self.live_pick):

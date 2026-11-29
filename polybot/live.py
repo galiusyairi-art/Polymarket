@@ -701,18 +701,34 @@ class LiveTrader:
     # post-only limit order: it never buys at the offer (Polymarket refuses it if it would), it waits
     # in the book for a seller, and pays no taker fee. The market's tracker (engine.py) decides where
     # it rests, moves it, checks it and cancels it; these are the calls to Polymarket.
-    def place_maker(self, token, price, shares):
-        """(order_id, None) once resting on the book, or (None, why not)."""
+    def place_maker(self, token, price, shares, side="BUY"):
+        """(order_id, None) once resting on the book, or (None, why not). side "SELL" (1.473): a maker sale of shares held
+        (Polymarket checks it against the shares, not the cash)."""
         with self._order_lock:
             try:
                 resp = self._client().place_limit_order(token_id=token, price=f"{price:.4f}".rstrip("0").rstrip("."),
-                                                        size=f"{shares:.2f}", side="BUY", post_only=True)
+                                                        size=f"{shares:.2f}", side=side, post_only=True)
             except Exception as e:
                 return None, f"{type(e).__name__}: {e}"[:300]
             if not getattr(resp, "ok", False):
                 return None, f"{getattr(resp, 'code', '')}: {getattr(resp, 'message', resp)}"[:300]
             log.warning("LIVE MAKER order %s: %.2f shares at %.3f, resting", resp.order_id, shares, price)
             return str(resp.order_id), None
+
+    def token_balance(self, token):
+        """The shares of an outcome token the account holds, as Polymarket's order book sees them (for a maker sale of
+        them), kept a minute; None when it can't say. (1.473)"""
+        now = time.time()
+        cache = self.__dict__.setdefault("_tok_bal", {})
+        hit = cache.get(token)
+        if hit and now - hit[0] < 60:
+            return hit[1]
+        try:
+            value = self._client().get_balance_allowance(asset_type="CONDITIONAL", token_id=token).balance / 1e6
+        except Exception:
+            return None
+        cache[token] = (now, value)
+        return value
 
     def maker_matched(self, order_id):
         """How many of a resting order's shares sellers took so far (raises when Polymarket can't say)."""

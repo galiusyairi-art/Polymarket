@@ -17377,6 +17377,15 @@ class LivingBrainTest(unittest.TestCase):
             self.merged.append(cid)
             return "done"
 
+        def place_maker(self, token, price, shares, side="BUY"):
+            if side == "BUY":
+                return super().place_maker(token, price, shares)
+            self.log.append(("place", token, price, round(shares, 2), side))
+            return f"{token}@{price}:{side}", None
+
+        def token_balance(self, token):
+            return self.__dict__.get("shares_of", {}).get(token)
+
     @staticmethod
     def _settle():
         """(the cancels a sense sends run in threads of their own: done before the test's folder goes)"""
@@ -17541,6 +17550,56 @@ class LivingBrainTest(unittest.TestCase):
             T.live_pick = ["c1"]  # (picked before the stay rule: no time of entry)
             T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK}, self.T0)
             self.assertEqual(T.winners()["mm:step"]["brain"]["entered"]["c1"], self.T0)
+
+    def test_past_its_limit_a_market_sells_what_it_holds_no_cash_needed(self):
+        # (the owner, 29.11.2026: the bot idle at $30 of cash; the panel approved the pairing side as a maker sale, after his
+        #  hand check)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp)
+            T.trader.bal = 5.0  # (no cash for any buy)
+            T.trader.shares_of = {"Yc1": 100.0}
+            T._live_trade(self.T0 - 100, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 100.0}, 50.0, "filled")
+            T.mm_read({"Yc1": self.BOOK}, self.T0)
+            self.assertEqual([x[1:] for x in T.trader.log if x[0] == "place"], [("Yc1", 0.52, 99.99, "SELL")])
+            o = T.live_orders[("c1", "no")]
+            self.assertEqual((o["sell"], o["price"], o["token"]), (True, 0.48, "Yc1"))  # (kept in the No bid's terms)
+            # 40 of them bought from us: a sale, 40 Yes less held, $20.80 back
+            T.trader.matched[o["id"]] = 40.0
+            T.status["mm"]["ws"] = self.T0 + 60
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 60)
+            d, cost = T.db.execute("SELECT detail, cost FROM live_trades WHERE status='filled' ORDER BY id DESC LIMIT 1").fetchone()
+            self.assertEqual((json.loads(d)["sold"], json.loads(d)["side"], json.loads(d)["price"], round(cost, 2)), ("yes", "sell", 0.52, -20.8))
+            self.assertEqual(T._brain_sides("mm:step", "c1"), (60.0, 0.0))
+            self.assertAlmostEqual(T._live_net("c1"), 60.0)
+            # the canary on the ask side: the others' asks gone, ours the best one
+            T.trader.matched.clear()
+            T.live_orders.clear()
+            T.status["mm"]["ws"] = self.T0 + 120
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 120)
+            o = T.live_orders[("c1", "no")]
+            for dt in (5, 9):
+                T._live_canary("Yc1", None, self.T0 + 120 + dt, best_ask="0.52")
+            self.assertEqual(T._pause_why.get("c1"), "canary")
+            self._settle()
+
+    def test_short_of_cash_one_side_is_the_side_that_pairs_and_no_more_than_held(self):
+        from polybot import papertests as P
+        q = P.quote_near(P.book_state([(0.29, 500.0)], [(0.31, 500.0)], 20.0, 0.045), 0.045, 0.01, 0.0, [], [])
+        # ($38 to spend: a pair of 35 would be under the least size of 50, so one side alone)
+        n, q2 = P.PaperTests._brain_fit(dict(q), 100.0, 40.0, 50.0, net=-60.0)  # (No held: the pairing side is the Yes bid)
+        self.assertEqual((q2["one"], n), ("bid", 60.0))  # (no more than held, though the cash would buy 135)
+        n, q3 = P.PaperTests._brain_fit(dict(q), 100.0, 40.0, 50.0, net=60.0)  # (Yes held: the No bid, though Yes is cheaper)
+        self.assertEqual((q3["one"], n), ("ask", 55.0))
+
+    def test_the_owners_sale_by_hand_is_recorded_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            cid = "0x3ed1fb66b2" + "0" * 54
+            T._live_trade(self.T0, "mm:step", cid, {"side": "sell", "price": 0.53, "shares": 104.2}, 48.96, "filled")
+            T.db.execute("DELETE FROM meta WHERE key='owner_sales_2911'")
+            T._owner_sales()
+            T._owner_sales()
+            self.assertEqual(T._brain_sides("mm:step", cid), (0.0, 54.2))
 
     def test_pairs_are_merged_back_into_cash_and_kept_out_of_the_trades(self):
         with tempfile.TemporaryDirectory() as tmp:
