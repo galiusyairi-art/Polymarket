@@ -17728,6 +17728,32 @@ class LivingBrainTest(unittest.TestCase):
             T._owner_merges()
             self.assertEqual(T._brain_sides("mm:step", cid), (0.0, 105.33))
 
+    def test_the_research_cards_shadow_guards_decide_by_their_rules_and_the_button_pushes_them(self):
+        # (the owner, 29.11.2026: "the rest, as usual, as a research card of 3 days that tests them, and then we'll see")
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=2, c1={"q": "Ornn H200 rental price in December?"},
+                               c2={"q": "Ornn H200 rental price in January?"})
+            T.set_meta("rs_start", self.T0 - 10)
+            T._live_trade(self.T0 - 100, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 300.0}, 150.0, "filled")  # ($150 of NVIDIA's theme)
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}, self.T0)
+            self.assertIn("c2", T.live_pick)
+            self.assertEqual(T._rs["open"]["c2"]["caps"], [120.0, 150.0])  # (the theme guard would have kept us out of it)
+            V = T.rs_view(self.T0 + 60)
+            self.assertEqual({c["key"]: c["verdict"] for c in V["cards"]},
+                             {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing"})
+            # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
+            later = T.rs_view(self.T0 + 3 * 86400 + 60)
+            theme = next(c for c in later["cards"] if c["key"] == "theme")
+            self.assertEqual((theme["verdict"], theme["value"]), ("DEFAULT-PUSH", 150.0))
+            todo = T.brain_view(self.T0 + 3 * 86400 + 60)["todo"]
+            self.assertIn({"key": "theme_cap", "name": theme["name"], "to": 150.0}, todo)
+            # a catalyst added by the owner flags its markets in its window
+            self.assertTrue(T.rs_catalyst_add("H200.*January", "2026-12-10T15:00:00Z", "test")["ok"])
+            when = 1796914800.0  # (2026-12-10 15:00 UTC)
+            self.assertEqual(T._rs_hit(T.mm["c2"], when - 3600), {"catalyst"})
+            self.assertEqual(T._rs_hit(T.mm["c2"], when + 3 * 3600), set())
+            self.assertIn("error", T.rs_catalyst_add("(", "2026-12-10T15:00:00Z"))
+
     def test_the_page_has_the_research_zone_and_its_button(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()

@@ -628,6 +628,10 @@ def make_handler(engine, password=None):
                     else:
                         res = engine.papertests.safe_set(bool(body.get("on")))
                     self._send(400 if "error" in res else 200, res)
+                elif self.route == "/api/paper_tests/catalyst":
+                    # (the owner's dated event for the research card's catalyst guard, 29.11.2026: shadow only)
+                    res = engine.papertests.rs_catalyst_add(str(body.get("q") or ""), str(body.get("when") or ""), str(body.get("what") or ""))
+                    self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/paper_tests/brain":
                     # (the owner's click, 28.11.2026: "a research card with a button that pushes the changes we learned";
                     # real money, by his confirmation only)

@@ -124,7 +124,8 @@ def maker_tables(db, now=None):
            "brain_events": ("SELECT * FROM brain_events ORDER BY ts", ()),
            "mm_rates": ("SELECT * FROM mm_rates ORDER BY ts", ()),
            "live_prints": ("SELECT * FROM live_prints ORDER BY ts", ()),
-           "day_marks": ("SELECT * FROM day_marks ORDER BY day, cid", ())}
+           "day_marks": ("SELECT * FROM day_marks ORDER BY day, cid", ()),
+           "rs_events": ("SELECT * FROM rs_events ORDER BY ts", ())}
     return {k: v for k, v in out.items() if k in have}
 
 

@@ -6936,6 +6936,42 @@ function brainCard(V, now) {
     <details><summary>מה המוח עשה ב-24 השעות האחרונות</summary>${recent ? `<ul class="rc-rules">${recent}</ul>` : '<p class="muted">עוד לא קרה כלום.</p>'}</details>
   </div>`;
 }
+// The research card of 29.11.2026: five guards in the shadow, each decided by its rule set beforehand
+const RS_V = { testing: ["run", "🔬 בבדיקה"], PUSH: ["ok", "✅ הוכח: לדחוף"], "DEFAULT-PUSH": ["ok", "✅ לדחוף (ברירת מחדל)"],
+  HOLD: ["bad", "✗ לא לדחוף"], "DEFAULT-HOLD": ["", "⏸ לא לדחוף (ברירת מחדל)"] };
+function rsFacts(c) {
+  const F = c.facts || {};
+  if (c.key === "theme") return `${F.episodes} כניסות שהשומר היה חוסם, ${F.hours} שעות בשווקים האלה. התגמול שהיו מכניסות: בתקרה של $120: ${usd((F.cost || {})["120.0"] || 0)}, בתקרה של $150: ${usd((F.cost || {})["150.0"] || 0)}, מול ${usd(F.paid || 0)} תגמול בסך הכול. ${F.sample ? "יש מספיק נתונים." : "עוד אין מספיק נתונים (צריך 4 כניסות, 24 שעות, ביומיים שונים)."}`;
+  if (c.key === "unload") return `${F.hours} שעות שבהן הצד שמוסיף היה יוצא · ${F.fills} מילויים שהיו נמנעים (${usd(F.avoided || 0)}) · תגמול שהיה הולך לאיבוד, בהערכה: ${usd(F.cost || 0)}.`;
+  if (c.key === "nvda" || c.key === "catalyst") return F.flagged ? `${(F.flagged * 100).toFixed(1)}% מהזמן מסומן, ובו ${(F.loss_share * 100).toFixed(1)}% מההפסד של המילויים במעבדה${F.ratio != null ? ` (פי ${F.ratio})` : ""}. נשמר אם פי 3 ומעלה, ופחות מ-10% מהזמן.` : "עוד לא היה זמן מסומן.";
+  if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
+  return "";
+}
+function rsCard(R, now) {
+  if (!R) return "";
+  const rows = (R.cards || []).map((c) => { const v = RS_V[c.verdict] || RS_V.testing;
+    return `<div class="rc-idea"><h4>${esc(c.name)} <span class="rc-chip ${v[0]}">${v[1]}</span></h4>
+      <p class="rc-what">${esc(c.what)}</p>
+      <div class="rc-prog"><div class="t"><span>${c.progress >= 1 ? "הוכרע" : `יום ${Math.min(c.need, Math.floor(c.days) + 1)} מתוך ${c.need} · הכרעה ב-${rhDate(c.ends)}`}</span></div>${rhBar(c.progress, c.verdict === "HOLD" ? "bad" : c.progress >= 1 ? "good" : "")}</div>
+      <div class="f">${rsFacts(c)}</div>
+      <div style="margin-top:6px"><span class="rc-chip ${c.live ? "live" : ""}">${c.live ? `💵 פועל בכסף האמיתי${c.key === "theme" ? ` · $${c.live}` : ""}` : "🔬 רק בצל"}</span></div></div>`; }).join("");
+  const cats = (R.catalysts || []).map((x) => `<li>${esc(x.what || x.q)} · <span dir="ltr">${esc(x.when)}</span> (מ-${x.pre} שעות לפני עד ${x.post} אחרי)</li>`).join("");
+  return `<div class="rc">
+    <div class="rc-top"><h3>🧪 שומרים חדשים · בצל</h3><span class="rc-chip">${R.nvda_now ? "📈 אנבידיה מסומנת עכשיו" : "המסחר לא משתנה"}</span></div>
+    <p class="rc-what">חמישה שומרים שהצוות הציע. הם רצים לצד הבוט ורושמים מה היו עושים, בלי לגעת במסחר. כל אחד נשפט לפי כלל שנקבע מראש, ומה שהוכח נכנס לכסף האמיתי בכפתור "דחוף" שלמעלה.</p>
+    <div class="rc-ideas">${rows}</div>
+    <details><summary>לוח האירועים (${(R.catalysts || []).length})</summary><ul class="rc-rules">${cats}</ul>
+      <div class="rc-acts"><input id="rs-cq" placeholder="מילים מהשאלה (למשל israel.*government)" style="min-width:220px"><input id="rs-cw" type="datetime-local" title="שעת האירוע, UTC"><input id="rs-cd" placeholder="מה האירוע"><button class="btn small" data-rs-add="1">➕ הוסף אירוע</button></div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">השעה ב-UTC. השווקים שהשאלה שלהם מתאימה יסומנו מ-6 שעות לפני ועד שעתיים אחרי.</p></details>
+  </div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-rs-add]");
+  if (!b) return;
+  const q = ($("rs-cq") || {}).value, w = ($("rs-cw") || {}).value, d = ($("rs-cd") || {}).value;
+  if (!q || !w) { toast("צריך מילים מהשאלה ושעה"); return; }
+  if (await post("/api/paper_tests/catalyst", { q, when: w + ":00Z", what: d })) { toast("✓ האירוע נוסף ללוח"); paperLoad(); }
+});
 function safeRc(V, now) {
   const C = V.compare || {}, d = C.days || 0;
   const st = V.on ? '<span class="rc-chip live">💵 פועלת בכסף האמיתי</span>' : C.ready ? rcChip(C.proven ? "proven" : "failed") : rcChip("testing");
@@ -6967,6 +7003,7 @@ function researchHub(w, inCtl) {
       <div><b class="n">2</b>כלל ההכרעה נקבע מראש: ${C.need} ימים, מוביל בסך הכול וגם בכל חצי. אין שינוי באמצע.</div>
       <div><b class="n">3</b>כשיש הכרעה, הכפתור "דחוף" מכניס לכסף האמיתי את מה שהוכח ומוציא את מה שנכשל.</div></div>
     ${brainCard(V, now)}
+    ${rsCard(V.rs, now)}
     ${S ? safeRc(S, now) : ""}
     <div class="rc retired"><div class="rc-top"><h3>🚀 שיפור הקיימת</h3><span class="rc-chip">הוחלף במוח החי</span></div>
       <p class="rc-what" style="margin-bottom:0">בחר שווקים לפי הרווח נטו במעבדה, והוציא להפסקה שוק עם שני מילויים מפסידים. המחקר מצא ששני הכללים לא עובדים: מילויים לא חוזרים על עצמם, אז דירוג לפיהם הוא רעש. מה שעבד נכנס למוח.</p></div>
