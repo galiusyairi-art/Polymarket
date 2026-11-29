@@ -2990,14 +2990,18 @@ function renderStrip(s) {
       //  out of how much and how much on each dollar bought; the day's loss: the number of fills and their dollars, in the
       //  minus and red, since in the end they are losses for me; the total that came into the wallet". The day starts over
       //  at 01:00, when Polymarket pays the day before.)
-      stripTile("רווח / הפסד נטו היום", w && Wd.day_net != null ? signedUsd(Wd.day_net) : "–",
-        w && Wd.day_net != null ? `תגמולים ${usd(Wd.today || 0)} · מילויים ${signedUsd(Wd.day_fills_pnl || 0)}${Wd.day_held ? ` · מניות מאתמול ${signedUsd(Wd.day_held)}` : ""} · מתאפס כל יום ב-${dayTurn()}` : "", cls(Wd.day_net)),
-      stripTile("תשואה חודשית על הכסף", w && w.need && M.net != null ? signedPct(M.net / w.need) : "–",
-        w && M.net != null ? `${M.days >= 30 ? "ב-30 הימים האחרונים" : `מאז ההתחלה (${M.days} ${M.days === 1 ? "יום" : "ימים"})`}: ${signedUsd(M.net)} מתוך ${usd(w.need)}${M.spent ? ` · ${signedPct(M.net / M.spent)} על כל דולר שנקנה` : ""}` : "", cls(M.net)),
-      stripTile("הפסד יומי · מילויים", w && Wd.day_fills_pnl != null ? signedUsd(Wd.day_fills_pnl) : "–",
-        w && Wd.day_fills_pnl != null ? (Wd.day_fills ? `${Wd.day_fills} מילויים היום · מה שהם שווים עכשיו מול מה ששילמנו` : "אין מילויים היום") : "", cls(Wd.day_fills_pnl)),
-      stripTile("💰 סך הכול נכנס לארנק", w && Wl.total != null ? signedUsd(Wl.total) : "–",
-        w && Wl.total != null ? `תגמולים ששולמו ${usd(Wl.rewards)} · מילויים שהוכרעו ${signedUsd(Wl.fills)} · 7 ימים ${signedUsd(Wl.week)}` : "", cls(Wl.total)),
+      // (the owner, 29.11.2026, right to left: "the rewards today, from 01:00 to 01:00; the fills today: their total, their
+      //  number and the average a fill; the total today, rewards less fills; and the total we earned since we started running
+      //  this strategy, and smaller, the percent on each dollar")
+      (() => { const r = Wd.today || 0; return stripTile("תגמולים היום", w ? `+${usd(r)}` : "–",
+        w ? `נצברים מ-${dayTurn()} ונכנסים לארנק ב-${dayTurn()} בלילה` : "", "pos"); })(),
+      (() => { const f = Wd.day_fills_pnl || 0, n = Wd.day_fills || 0; return stripTile("מילויים היום", w ? signedUsd(f) : "–",
+        w ? (n ? `${n} מילויים · ממוצע ${signedUsd(f / n)} למילוי` : "אין מילויים היום") : "", cls(f)); })(),
+      (() => { const t = (Wd.today || 0) + (Wd.day_fills_pnl || 0), h = Wd.day_held || 0; return stripTile("סך הכול היום", w ? signedUsd(t) : "–",
+        w ? `תגמולים פחות מילויים${Math.abs(h) >= 0.01 ? ` · בנפרד: המניות מאתמול ${signedUsd(h)}` : ""}` : "", cls(t)); })(),
+      (() => { const N = B.net, need = (w && w.need) || 0, since = w && (w.first_live || w.created);
+        return stripTile("סך הכול מאז שהתחלנו", w && N != null ? signedUsd(N) : "–",
+          w && N != null ? `${need ? `${signedPct(N / need)} על כל דולר (${usd(need)} בעבודה)` : ""}${since ? ` · מאז ${new Date(since * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" })}` : ""}` : "", cls(N)); })(),
     ];
   } else if (currentTab === "control") {
     const C = s.control, bad = C.checks.filter((c) => !c.ok).length;

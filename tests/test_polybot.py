@@ -16370,9 +16370,10 @@ class RealTrialTest(unittest.TestCase):
             self.assertEqual(T.live_ledger("mm:other", now)["series"], [[now, 0.0]])
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()
-        self.assertIn("💰 סך הכול נכנס לארנק", page)
-        for text in ('stripTile("רווח / הפסד נטו היום"', 'stripTile("תשואה חודשית על הכסף"', 'stripTile("הפסד יומי · מילויים"',
-                     'stripTile("💰 סך הכול נכנס לארנק"'):
+        # (29.11.2026, right to left: the rewards today; the fills today with their number and average; the total today;
+        #  the total since we started, and the percent on each dollar)
+        for text in ('stripTile("תגמולים היום"', 'stripTile("מילויים היום"', 'stripTile("סך הכול היום"',
+                     'stripTile("סך הכול מאז שהתחלנו"', "ממוצע ${signedUsd(f / n)} למילוי"):
             self.assertIn(text, page)
         # (the owner, 26.11.2026, on the line "at this pace the orders gather about $21.68 of reward a day": "I don't
         # understand it, look at the final result": the day so far, rewards against what the fills cost, and the net)
