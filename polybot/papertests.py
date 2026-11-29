@@ -218,6 +218,29 @@ BRAIN_WS_STALE = 30
 BRAIN_UNCONTESTED = 0.20
 BRAIN_DAYS_LEFT = 3
 BRAIN_PER_FAMILY = 1
+# (1.470; the owner, 29.11.2026, the morning at -$39: "something bad is happening here"; the export: one news jump in a market
+#  entered overnight cost -$15, and four markets of one theme, Ornn's H200 rental price by month, each its own event at
+#  Polymarket, moved against us together, -$13; about 50 changes of market in the night, each new market a new holding, 16 of
+#  them by then, $550 of shares. Two independent reviews of 28.11 had already recommended the first three below.)
+#   a theme: at most BRAIN_PER_THEME markets of one (by the words in the question; a family of one event is one market);
+#   markets stay: ranked by a score smoothed over BRAIN_SMOOTH minutes (not one minute's book), a market stays at least
+#     BRAIN_MIN_STAY once in, leaves earlier only for a hard reason (it may no longer be quoted: its end near, demoted,
+#     the pool gone, ...), or when no order of ours rested in it for BRAIN_DEAD; one left isn't taken again for
+#     BRAIN_REENTER;
+#   the holdings' cap: past BRAIN_HOLD_CAP dollars of unpaired shares held, no new market: a free place goes only to a market
+#     where shares are held already (its orders pair them, and a pair merges back into cash), and no swap.
+BRAIN_PER_THEME = 2
+BRAIN_THEMES = (("nvidia", r"nvidia|jensen|huang|\bh[12]00\b|blackwell|ornn"),
+                ("millennium", r"millennium prize|riemann|navier|yang.?mills|hodge conjecture|birch|poincar|p ?vs\.? ?np"),
+                ("iran", r"\biran"), ("israel", r"israel|netanyahu|knesset"), ("ai_labs", r"openai|anthropic|\bxai\b|deepmind|\bgpt"),
+                ("russia", r"ukrain|russia|putin|zelensk"), ("fed", r"\bfed\b|fomc|interest rate|rate cut"),
+                ("crypto", r"bitcoin|\bbtc\b|ethereum|\beth\b|solana|crypto"))
+BRAIN_THEME_RE = tuple((k, re.compile(p, re.I)) for k, p in BRAIN_THEMES)
+BRAIN_SMOOTH = 30  # minutes: the score's half-life
+BRAIN_MIN_STAY = 2 * 3600
+BRAIN_DEAD = 30 * 60
+BRAIN_REENTER = 6 * 3600
+BRAIN_HOLD_CAP = 400.0
 BRAIN_SWITCH_X = 2.0
 BRAIN_SWITCH_EVERY = 6 * 3600
 BRAIN_DEMOTE_RATIO = 0.5
@@ -2884,39 +2907,102 @@ class PaperTests:
             dem.pop(c)
         return hit
 
+    def _brain_theme(self, cid):
+        """A market's theme: the first of BRAIN_THEMES its question names, else its family (its event), else itself."""
+        m = (self.mm.get(cid) or {}).get("m") or {}
+        text = m.get("q") or ""
+        return next((k for k, r in BRAIN_THEME_RE if r.search(text)), None) or ("fam:" + m["fam"] if m.get("fam") else cid)
+
+    def _brain_held(self, key):
+        """The unpaired shares real money holds, by market: their worth at the middle now ($), markets still running."""
+        out = {}
+        for cid, in self.db.execute("SELECT DISTINCT key FROM live_trades WHERE test=? AND status='filled'", (key,)).fetchall():
+            yes, no = self._brain_sides(key, cid)
+            n = yes - no
+            if abs(n) < 1:
+                continue
+            s = self.mm.get(cid)
+            mid = s.get("mid") if s else None
+            if s is None or mid is None:
+                continue  # (settled or let go: not held in a running market)
+            out[cid] = abs(n) * (mid if n > 0 else 1 - mid)
+        return out
+
     def _brain_pick(self, var, W, stake, now):
-        """The brain's markets: those it may be in (_brain_scores), best first, one of a family; a market it is in stays
-        while it ranks among the best 2N, unless a newcomer BRAIN_SWITCH_X times better takes its place, one swap in
-        BRAIN_SWITCH_EVERY."""
+        """The brain's markets (1.470: see BRAIN_PER_THEME): those it may be in (_brain_scores), ranked by their smoothed
+        score; one of a family and BRAIN_PER_THEME of a theme; a market in stays at least BRAIN_MIN_STAY (unless it may no
+        longer be quoted, or nothing of ours rested in it for BRAIN_DEAD), then while among the best 2N; a newcomer
+        BRAIN_SWITCH_X times better takes the weakest's place, one swap in BRAIN_SWITCH_EVERY; one left is not taken
+        again for BRAIN_REENTER; past BRAIN_HOLD_CAP of shares held, only markets holding shares fill a place."""
         key = "mm:" + var
         B = W["brain"]
         n = int(W.get("markets") or LIVE_MM_MARKETS)
         changed = self._brain_demote(key, B, now)
-        score, why = self._brain_scores(key, W, stake, now)
-        self._brain_scored, self._brain_why = score, why
-        rank = sorted(score, key=lambda c: -score[c])
+        raw, why = self._brain_scores(key, W, stake, now)
+        ema = self.__dict__.setdefault("_brain_ema", {})
+        last, self._brain_ema_at = self.__dict__.get("_brain_ema_at") or now, now
+        a = 1 - 0.5 ** (max(0.0, now - last) / 60 / BRAIN_SMOOTH)  # (by the time that passed: a minute's read, or a gap)
+        for c, x in raw.items():
+            ema[c] = x if c not in ema else ema[c] + a * (x - ema[c])
+        for c in [c for c in ema if c not in raw]:
+            ema.pop(c)
+        S = {c: round(ema[c], 4) for c in raw}
+        self._brain_scored, self._brain_why = S, why
+        rank = sorted(S, key=lambda c: -S[c])
         top = set(rank[:2 * n])
+        entered, left = B.setdefault("entered", {}), B.setdefault("left", {})
+        t0 = self.__dict__.setdefault("_brain_t0", now)
+        rested = self.__dict__.setdefault("_brain_rested", {})
+        for k in list(self.live_orders):
+            rested[k[0]] = now
+        held = self._brain_held(key)
+        full = sum(held.values()) >= BRAIN_HOLD_CAP
+        self._brain_full = (round(sum(held.values()), 2), full)
         fam = lambda c: self.mm[c]["m"].get("fam") or c
+        theme = {c: self._brain_theme(c) for c in set(S) | set(self.live_pick) if c in self.mm}
+
+        def fits(c, keep):
+            return (sum(1 for k in keep if fam(k) == fam(c)) < BRAIN_PER_FAMILY
+                    and sum(1 for k in keep if theme.get(k) == theme.get(c)) < BRAIN_PER_THEME)
         keep = []
-        for c in sorted((c for c in self.live_pick if c in top), key=lambda c: -score[c]):
-            if len(keep) < n and sum(1 for k in keep if fam(k) == fam(c)) < BRAIN_PER_FAMILY:
+        for c in sorted(self.live_pick, key=lambda c: -S.get(c, -1.0)):
+            if c not in S:
+                continue  # (it may no longer be quoted: a hard reason)
+            since = entered.get(c) or now
+            young = now - since < BRAIN_MIN_STAY
+            dead = now - since >= BRAIN_DEAD and now - rested.get(c, max(since, t0)) >= BRAIN_DEAD
+            if dead or (not young and c not in top):
+                continue
+            if len(keep) < n and fits(c, keep):
                 keep.append(c)
-        if len(keep) >= n and now - (B.get("last_swap") or 0) >= BRAIN_SWITCH_EVERY:
-            weak = min(keep, key=lambda c: score[c])
-            new = next((c for c in rank if c not in keep and all(fam(k) != fam(c) for k in keep if k != weak)), None)
-            if new and score[new] >= BRAIN_SWITCH_X * score[weak]:
+        if len(keep) >= n and not full and now - (B.get("last_swap") or 0) >= BRAIN_SWITCH_EVERY:
+            old = [c for c in keep if now - (entered.get(c) or now) >= BRAIN_MIN_STAY]
+            weak = min(old, key=lambda c: S[c]) if old else None
+            new = weak and next((c for c in rank if c not in keep and now - left.get(c, 0) >= BRAIN_REENTER
+                                 and fits(c, [k for k in keep if k != weak])), None)
+            if new and S[new] >= BRAIN_SWITCH_X * S[weak]:
                 keep[keep.index(weak)] = new
                 B["last_swap"] = now
-                changed = True
-                self._brain_event(now, new, "swap", {"out": weak, "score": score[new], "was": score[weak]})
+                self._brain_event(now, new, "swap", {"out": weak, "score": S[new], "was": S[weak]})
         for c in rank:
             if len(keep) >= n:
                 break
-            if c not in keep and score[c] > 0 and all(fam(k) != fam(c) for k in keep):
+            if c in keep or S[c] <= 0 or now - left.get(c, 0) < BRAIN_REENTER or (full and c not in held):
+                continue
+            if fits(c, keep):
                 keep.append(c)
         if set(keep) != set(self.live_pick):
-            self._brain_event(now, None, "pick", {"in": [c for c in keep if c not in self.live_pick],
-                                                  "out": [c for c in self.live_pick if c not in keep]})
+            gone = [c for c in self.live_pick if c not in keep]
+            self._brain_event(now, None, "pick", {"in": [c for c in keep if c not in self.live_pick], "out": gone,
+                                                  "why": {c: why.get(c) or ("no order" if c in S else "") for c in gone}, "full": full})
+            for c in gone:
+                left[c] = now
+                entered.pop(c, None)
+            for c in keep:
+                entered.setdefault(c, now)
+            changed = True
+        for c in [c for c, t in left.items() if now - t >= BRAIN_REENTER]:
+            left.pop(c)
         self.live_pick = keep
         if changed:
             Ws = self.winners()
@@ -3119,7 +3205,9 @@ class PaperTests:
                           "switch_h": BRAIN_SWITCH_EVERY / 3600, "demote": BRAIN_DEMOTE_RATIO, "demote_h": BRAIN_DEMOTE_HOURS,
                           "fam_min": BRAIN_FAM_COOL / 60, "canary_min": BRAIN_CANARY_COOL / 60, "wait_min": BRAIN_WAIT / 60,
                           "stale_s": BRAIN_WS_STALE, "per_family": BRAIN_PER_FAMILY},
-                "last_swap": (B or {}).get("last_swap"), "now": now}
+                "last_swap": (B or {}).get("last_swap"), "now": now,
+                "held": (self.__dict__.get("_brain_full") or (None, False))[0], "full": (self.__dict__.get("_brain_full") or (None, False))[1],
+                "hold_cap": BRAIN_HOLD_CAP, "per_theme": BRAIN_PER_THEME, "min_stay_h": BRAIN_MIN_STAY / 3600}
 
     def brain_set(self, action, now=None):
         """The owner's buttons: "push" (each idea the research proved goes on in real money, each it failed goes off),

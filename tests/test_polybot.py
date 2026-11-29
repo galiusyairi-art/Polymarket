@@ -16385,7 +16385,7 @@ class RealTrialTest(unittest.TestCase):
                      "היום, רגע אחרי רגע", "30 הימים האחרונים", "for (let i = 29; i >= 0; i--)", "function mkxTip(box, e)"):
             self.assertIn(text, page)
         self.assertIn("ההוראות שלנו היו בספר <b>${Math.round(w.uptime * 100)}%</b> מהזמן היום", page)
-        self.assertIn("<b>היום עד עכשיו</b> (מאז 01:00): פולימרקט ספרה לנו", page)
+        self.assertIn("<b>היום עד עכשיו</b> (מאז ${dayTurn()}): פולימרקט ספרה לנו", page)
         self.assertNotIn("תגמול ליום</b> לפי החישוב שלנו", page)
         # (the owner, the same day: "a toast every time Polymarket gives us money ... how much, and the sound of a drop
         # falling into the sea every time it goes up")
@@ -17484,25 +17484,43 @@ class LivingBrainTest(unittest.TestCase):
             self.assertIn("יגיד", why["c1"])
             self.assertIn("ימים לסוף", why["c3"])
             self.assertIn("בלי מתחרים", why["c4"])
-            T.db.execute("UPDATE mm_rew SET reward=100 WHERE cid='c6' AND var='step'")
+            T.db.execute("UPDATE mm_rew SET reward=1000 WHERE cid='c6' AND var='step'")
             T.db.commit()
             T.status["mm"]["ws"] = self.T0 + 60
             T.mm_read(books, self.T0 + 60)
+            self.assertEqual(sorted(T.live_pick), ["c2", "c5"])  # (a market in stays its two hours, whatever comes)
+            h2 = self.T0 + P.BRAIN_MIN_STAY + 60
+            T.status["mm"]["ws"] = h2
+            T.mm_read(books, h2)
             self.assertEqual(sorted(T.live_pick), ["c5", "c6"])  # (twice as good: in, the weaker out)
-            T.db.execute("UPDATE mm_rew SET reward=1000 WHERE cid='c7' AND var='step'")
+            T.db.execute("UPDATE mm_rew SET reward=10000 WHERE cid='c7' AND var='step'")
             T.db.commit()
-            T.status["mm"]["ws"] = self.T0 + 120
-            T.mm_read(books, self.T0 + 120)
+            T.status["mm"]["ws"] = h2 + 60
+            T.mm_read(books, h2 + 60)
             self.assertEqual(sorted(T.live_pick), ["c5", "c6"])  # (one swap in six hours)
             # a market Polymarket paid under half of our count, after six hours of our orders: a day's rest
             T.db.execute("INSERT OR REPLACE INTO live_rew (test, cid, day, minutes, predicted, paid) VALUES ('mm:step', 'c5', ?, 400, 1.0, 0.3)",
-                         (day(self.T0 + 180),))
+                         (day(h2 + 120),))
             T.db.commit()
-            T.status["mm"]["ws"] = self.T0 + 180
-            T.mm_read(books, self.T0 + 180)
+            T.status["mm"]["ws"] = h2 + 120
+            T.mm_read(books, h2 + 120)
             self.assertNotIn("c5", T.live_pick)
             self.assertIn("הפסקה", T._brain_why["c5"])
             self.assertEqual(T.db.execute("SELECT COUNT(*) FROM brain_events WHERE kind='demote'").fetchone()[0], 1)
+
+    def test_two_markets_of_a_theme_at_most_and_past_the_holdings_cap_only_markets_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3", "c4"), n=3, c1={"q": "Ornn H200 rental price in December?"},
+                               c2={"q": "Ornn H200 rental price in January?"}, c3={"q": "Ornn H200 rental price in February?"})
+            books = {"Yc" + str(i): self.BOOK for i in range(1, 5)}
+            T.mm_read(books, self.T0)
+            self.assertEqual(sorted(T.live_pick), ["c1", "c2", "c4"])  # (the third H200 market waits)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=2)
+            T._live_trade(self.T0 - 100, "mm:step", "c3", {"side": "buy", "price": 0.5, "shares": 1000.0}, 500.0, "filled")
+            T.mm_read({"Yc" + str(i): self.BOOK for i in range(1, 4)}, self.T0)
+            self.assertEqual(T.live_pick, ["c3"])  # ($500 held, past the $400 cap: only where shares are held)
+            self.assertTrue(T.brain_view(self.T0)["full"])
 
     def test_pairs_are_merged_back_into_cash_and_kept_out_of_the_trades(self):
         with tempfile.TemporaryDirectory() as tmp:
