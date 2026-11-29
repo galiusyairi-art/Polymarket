@@ -312,6 +312,55 @@ UNLOAD_MIN_VALUE = 5.0
 #     without 4 episodes, 24 hours of it on, 2 days and 2 fills, DEFAULT-HOLD; on more than half the time, HOLD
 #     (the panel's review of 1.477).
 RS_DAYS = 3
+# The second research card (1.480; the owner, 29.11.2026: "I want our strategy to become the professionals, the ones who
+# know something before everyone", and "yes to all" of the panels' proposals that day). Shadow only: nothing here trades,
+# and a guard proven goes live only once its live part is built with the owner's yes (RS_SHADOW_ONLY: no push button).
+#   theme_jump: a trade moving a market half its band takes its whole theme out for RS_TJ_COOL (the Ornn H200 months are
+#     separate events: on 29.11 our March fill came 45 seconds after a February sweep).
+#   pol_deadline: a politics market in its last RS_POL_DAYS days is out (the Iran ceasefire's fills four days before its
+#     deadline were 35% of all real fill losses).
+#   Both, and nvda_fv, are decided as nvda is (RS_KEEP_RATIO / RS_KILL_RATIO on the lab's "near" fills, marked at 60 minutes),
+#   after RS_LONG_DAYS days and RS_MIN_FLAGGED flagged fills.
+#   ornn_fv: a fair value for each "average Ornn <GPU> rental price in <month> above $X" market, from the index Polymarket
+#     resolves it on (data.ornn.com, polled every ORNN_EVERY): the month's published days, and the days left as block-
+#     bootstrapped paths of the last ORNN_WINDOW days' daily changes. Guard: the lab's quote ORNN_GAP or more on the wrong
+#     side of it; after ORNN_DAYS days and ORNN_MIN_FILLS lab fills, PUSH if its flagged fills carry RS_KEEP_RATIO times
+#     their share of the side-minutes and those are under 15% (the reward given up), HOLD under RS_KILL_RATIO. Takes, in
+#     the shadow: $ORNN_TAKE_USD where it beats the opposite best price by ORNN_TAKE_GAP, marked a day later (40 takes, 10
+#     days, 2 GPUs, a mean of +2c, t >= 2 to go further, and its Brier score against the market's at December's end).
+#   nvda_fv: the "Nvidia's market cap below $X T at the end of <year>" market's fair value, P(price at the end < X /
+#     NVDA_SHARES), lognormal with no drift, the volatility of its last 120 daily closes; guard: the lab's quote NVDA_GAP or
+#     more on the wrong side.
+#   unload_pass: the unload pass (1.477), checked RS_DAYS after it began: KEEP with 3 fills of its own and the holdings under
+#     BRAIN_HOLD_OFF; else ESCALATE (a sale at the best ask after a day held, to be tried in the shadow).
+RS_LONG_DAYS = 7
+RS_MIN_FLAGGED = 10
+RS_TJ_COOL = 600
+RS_POL_DAYS = 14
+RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass")
+RS2_START = 1796000400.0  # (30.11.2026 01:00 UTC: the first whole hour after 1.480 went out)
+UNLOAD_START = 1795986000.0  # (29.11.2026 21:00 UTC: the unload pass's first hour)
+ORNN_URL = "https://data.ornn.com/api/public-index/gpu/{}/index-history"
+ORNN_GPUS = ("H200", "B200", "B300")
+ORNN_EVERY = 1800
+ORNN_WINDOW = 60
+ORNN_BLOCK = 5
+ORNN_SIMS = 2000
+ORNN_HORIZON = 120  # days from the last published one to the month's end, at most
+ORNN_PUB = (4, 6)  # UTC hours: the window the Ornn markets moved in (the panel, 29.11.2026), in the catalyst calendar daily
+ORNN_GAP = 0.03
+ORNN_TAKE_GAP = 0.06
+ORNN_TAKE_USD = 20.0
+ORNN_TAKE_EVERY = 6 * 3600
+ORNN_DAYS = 14
+ORNN_MIN_FILLS = 30
+FV_LOG_EVERY = 600
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+ORNN_RE = re.compile(r"average Ornn (H\d00|B\d00) rental price in (" + "|".join(MONTHS) + r") (\d{4}) be above \$([\d.]+)", re.I)
+ORNN_Q = re.compile(r"\bOrnn\b", re.I)
+NVDA_SHARES = 24.3e9  # (NVIDIA's shares outstanding, its 10-Q of November 2026: the $4T line at about $164.6)
+NVDA_GAP = 0.02
+NVDA_CAP_RE = re.compile(r"^Will Nvidia.{0,3}s market cap(?:italization)? be (less than|below|above|greater than|more than) \$([\d.]+)T at the end of (\d{4})", re.I)
 RS_RANK_DAYS = 7
 RS_RANK_WIN = 5
 RS_THEME_CAPS = (120.0, 150.0)
@@ -327,7 +376,12 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("nvda", "מעקב אחרי מניית אנבידיה", "כשמניית אנבידיה זזה 1.5% תוך 5 דקות, או ברבע השעה הראשונה של המסחר בה, יוצאים משווקי אנבידיה."),
              ("catalyst", "לוח אירועים מתוכננים", "מ-6 שעות לפני אירוע ידוע (פרסום נתונים, מועד פוליטי) ועד שעתיים אחריו, יוצאים מהשווקים שלו."),
              ("fill_rank", "דירוג לפי סיכון מילויים", "השווקים מדורגים לפי התגמול הצפוי פחות המילויים שהיו בהם אתמול כפול העלות הממוצעת של מילוי."),
-             ("cap_rest", "תקרה שסופרת גם הוראות קנייה", "תקרת המלאי סופרת גם את הכסף שעומד בהוראות קנייה בספר, לא רק מניות שכבר נקנו. כך היא נדלקת לפני שמילויים מעבירים אותה."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
+             ("cap_rest", "תקרה שסופרת גם הוראות קנייה", "תקרת המלאי סופרת גם את הכסף שעומד בהוראות קנייה בספר, לא רק מניות שכבר נקנו. כך היא נדלקת לפני שמילויים מעבירים אותה."),
+             ("theme_jump", "קפיצה בנושא מוציאה את כל הנושא", "עסקה שהזיזה את המחיר בשוק אחד מוציאה ל-10 דקות את כל השווקים מאותו נושא (למשל כל חודשי Ornn), לא רק את אותו אירוע."),
+             ("pol_deadline", "פוליטיקה לפני תאריך היעד", "בשבועיים האחרונים לפני תאריך היעד של שוק פוליטי (כמו הפסקת האש באיראן) לא מציעים בו."),
+             ("ornn_fv", "השווי ההוגן של Ornn", "מחשבים מהמדד הציבורי של Ornn, שלפיו השווקים נפתרים, מה הסיכוי האמיתי שהממוצע החודשי יעבור את הרף. לא מציעים בצד שהחישוב אומר שהוא שגוי ב-3¢ ומעלה, ובצל קונים ב-$20 כשהמחיר רחוק ממנו ב-6¢."),
+             ("nvda_fv", "השווי ההוגן של אנבידיה", "מחשבים ממחיר מניית אנבידיה ומהתנודתיות שלה את הסיכוי שהשווי שלה יהיה מתחת לרף בסוף השנה. לא מציעים בצד שהחישוב אומר שהוא שגוי ב-2¢ ומעלה."),
+             ("unload_pass", "בדיקת פריקת המלאי", "האם שלב המכירה החדש באמת מוכר: לפחות 3 מכירות והמלאי מתחת ל-$350 תוך 3 ימים. אם לא, נבדוק בצל מכירה במחיר הטוב בספר אחרי יום."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -420,6 +474,9 @@ CREATE TABLE IF NOT EXISTS live_rew (test TEXT, cid TEXT, day TEXT, minutes REAL
 CREATE TABLE IF NOT EXISTS brain_events (ts REAL, cid TEXT, kind TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS day_marks (day TEXT, cid TEXT, mid REAL, PRIMARY KEY (day, cid));
 CREATE TABLE IF NOT EXISTS rs_events (ts REAL, guard TEXT, cid TEXT, kind TEXT, value REAL, detail TEXT);
+CREATE TABLE IF NOT EXISTS ornn_index (gpu TEXT, day TEXT, value REAL, seen REAL, PRIMARY KEY (gpu, day));
+CREATE TABLE IF NOT EXISTS fv_log (ts REAL, cid TEXT, model TEXT, fair REAL, bb REAL, ba REAL, mid REAL);
+CREATE INDEX IF NOT EXISTS fv_log_cid_ts ON fv_log (cid, ts);
 CREATE INDEX IF NOT EXISTS brain_events_ts ON brain_events (ts);
 CREATE TABLE IF NOT EXISTS mm_rates (cid TEXT, ts REAL, rate REAL);
 CREATE TABLE IF NOT EXISTS live_prints (ts REAL, cid TEXT, price REAL, size REAL, side TEXT, mid REAL);
@@ -1324,6 +1381,7 @@ class PaperTests:
                     x["fam_until"] = ts + BRAIN_FAM_COOL
                     x["v"]["fam"]["quote"] = None
                 self._brain_jump(s, sib, ts)
+                self._rs_theme_jump(s, ts)
             self.db.commit()
             s["last_print"] = ts
             pt = s.setdefault("prints", collections.deque(maxlen=2000))  # (a day's trades, for the safe way's calm markets)
@@ -2707,6 +2765,8 @@ class PaperTests:
                     self.mm_resolve(t0)
                     self._late_marks(t0)
                 self._rs_nvda(time.time())
+                self._ornn_poll(time.time())
+                self._nvda_vol(time.time())
                 self._note("mm", True)
             except Exception as e:
                 self._note("mm", False, e)
@@ -3446,8 +3506,12 @@ class PaperTests:
                 want.pop(k, None)
 
     def _rs_windows(self, now):
-        """The catalysts whose window holds now: [(compiled expression, start, end, what)]."""
+        """The catalysts whose window holds now: [(compiled expression, start, end, what)]. 1.480: each day, the Ornn
+        index's publication window (ORNN_PUB) for its markets."""
         out = []
+        d0 = _day_ts(_day(now))
+        if d0 + ORNN_PUB[0] * 3600 <= now <= d0 + ORNN_PUB[1] * 3600:
+            out.append((ORNN_Q, d0 + ORNN_PUB[0] * 3600, d0 + ORNN_PUB[1] * 3600, "פרסום מדד Ornn"))
         for c in self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]:
             try:
                 t = dt.datetime.fromisoformat(str(c["when"]).replace("Z", "+00:00")).timestamp()
@@ -3484,6 +3548,8 @@ class PaperTests:
                 n["nvda_tot"] += 1
                 n["nvda_flag"] += "nvda" in hit
             n["catalyst_flag"] += "catalyst" in hit
+        if now >= RS2_START:
+            self._rs2_minute(now)
         hour = int(now // 3600)
         if self._rs["hour"] is None:
             self._rs["hour"] = hour
@@ -3491,6 +3557,291 @@ class PaperTests:
             self._rs_event(now, "all", None, "minutes", 0.0, dict(n))
             self._rs["n"] = collections.Counter()
             self._rs["hour"] = hour
+
+    # --- the second research card (1.480, see RS_SHADOW_ONLY) ---
+    def _rs_theme_jump(self, s, ts):
+        """theme_jump's shadow: a trade that moved a market half its band flags its theme for RS_TJ_COOL (a theme of
+        BRAIN_THEMES only: a family is the family step-aside's)."""
+        th = self._brain_theme(s["m"]["cid"])
+        if not th or ":" in th or th.startswith("0x") or th not in dict(BRAIN_THEMES):
+            return
+        tj = self._rs.setdefault("tj", {})
+        tj[th] = (ts + RS_TJ_COOL, s["m"]["cid"])
+        if ts >= RS2_START:
+            self._rs_event(ts, "theme_jump", s["m"]["cid"], "on", 0.0, {"theme": th, "until": ts + RS_TJ_COOL})
+
+    def _tj_hit(self, cid, ts, wins=None):
+        """Is a market's theme flagged at ts by a jump in another of its markets."""
+        th = self._brain_theme(cid)
+        if wins is None:
+            w = (self._rs.get("tj") or {}).get(th)
+            return bool(w and ts <= w[0] and w[1] != cid)
+        return any(t <= ts <= t + RS_TJ_COOL and src != cid for t, src, t_ in wins.get(th, ()))
+
+    @staticmethod
+    def _pol_hit(m, ts):
+        """A politics market in its last RS_POL_DAYS days."""
+        return "politic" in str(m.get("cat") or "").lower() and 0 < (m.get("end_ts") or 0) - ts <= RS_POL_DAYS * 86400
+
+    def _rs2_minute(self, now):
+        """Each minute, for the second card: the lab's "near" quote-minutes each guard flags, the fair values' side-minutes
+        on the wrong side, the shadow takes, and the fair values logged every FV_LOG_EVERY."""
+        n = self._rs["n"]
+        log = now - self._rs.get("fv_log_at", 0.0) >= FV_LOG_EVERY
+        if log:
+            self._rs["fv_log_at"] = now
+        takes = self._rs.setdefault("take_at", {})
+        for s in self.mm.values():
+            m = s["m"]
+            q = (s["v"].get("near") or {}).get("quote")
+            if q:
+                n["rs2_mins"] += 1
+                n["tj_flag"] += self._tj_hit(m["cid"], now)
+                n["pol_flag"] += self._pol_hit(m, now)
+            fv = self._fair(s, now)
+            if fv is None:
+                continue
+            model, fair = fv
+            st = s.get("st") or {}
+            bb, ba = st.get("bb"), st.get("ba")
+            if log:
+                self.db.execute("INSERT INTO fv_log VALUES (?,?,?,?,?,?,?)", (now, m["cid"], model, round(fair, 4), bb, ba, s.get("mid")))
+            gap = ORNN_GAP if model == "ornn" else NVDA_GAP
+            if q:
+                n[model + "fv_tot"] += 2
+                n[model + "fv_flag"] += (q.get("nb", 1) > 0 and q["bid"] >= fair + gap) + (q.get("na", 1) > 0 and q["ask"] <= fair - gap)
+            if model == "ornn" and now - takes.get(m["cid"], 0.0) >= ORNN_TAKE_EVERY:
+                side = "yes" if ba and fair - ba >= ORNN_TAKE_GAP else "no" if bb and bb - fair >= ORNN_TAKE_GAP else None
+                if side:
+                    takes[m["cid"]] = now
+                    self._rs_event(now, "ornn_fv", m["cid"], "take", ORNN_TAKE_USD,
+                                   {"side": side, "px": ba if side == "yes" else bb, "fair": round(fair, 4), "gpu": ORNN_RE.search(m["q"]).group(1).upper()})
+
+    def _fair(self, s, now):
+        """("ornn" | "nvda", the market's fair value of Yes), or None where no model reads it."""
+        q = s["m"].get("q") or ""
+        r = ORNN_RE.search(q)
+        if r:
+            sims = self._ornn_sims(r.group(1).upper(), int(r.group(3)), MONTHS.index(r.group(2).lower()) + 1)
+            if not sims:
+                return None
+            x = float(r.group(4))
+            return "ornn", sum(1 for a in sims if round(a, 2) > x + 1e-9) / len(sims)
+        r = NVDA_CAP_RE.search(q)
+        if r:
+            p = self._nvda_fair(float(r.group(2)) * 1e12, int(r.group(3)), now)
+            if p is None:
+                return None
+            below = r.group(1).lower() in ("less than", "below")
+            return "nvda", p if below else 1 - p
+        return None
+
+    def _ornn_poll(self, now):
+        """The Ornn index, each GPU's published days, every ORNN_EVERY (when a day was first seen is kept: when it is
+        published). A read that fails waits for the next time."""
+        if now - self._rs.get("ornn_at", 0.0) < ORNN_EVERY:
+            return
+        self._rs["ornn_at"] = now
+        for g in ORNN_GPUS:
+            try:
+                d = self.get(ORNN_URL.format(g), timeout=20) or {}
+                rows = [(str(x["timestamp"])[:10], float(x["index_value"])) for x in d.get("data") or [] if x.get("index_value") is not None]
+            except Exception as e:
+                self._note("mm", False, f"ornn {g}: {e}")
+                continue
+            with self.lock:
+                for day, v in rows:
+                    self.db.execute("INSERT INTO ornn_index VALUES (?,?,?,?) ON CONFLICT(gpu, day) DO UPDATE SET value=excluded.value",
+                                    (g, day, v, now))
+                self.db.commit()
+
+    def _ornn_sims(self, gpu, year, month):
+        """The month's average, ORNN_SIMS times: its published days as they are, the days left as block-bootstrapped paths
+        (blocks of ORNN_BLOCK of the last ORNN_WINDOW days' log changes) from the last value. Kept until a new day comes."""
+        import calendar
+        rows = self.db.execute("SELECT day, value FROM ornn_index WHERE gpu=? ORDER BY day", (gpu,)).fetchall()
+        if len(rows) < 30:
+            return None
+        key = (gpu, year, month, rows[-1][0], len(rows))
+        cache = self.__dict__.setdefault("_ornn_cache", {})
+        if key in cache:
+            return cache[key]
+        nd = calendar.monthrange(year, month)[1]
+        first, last = dt.date(year, month, 1), dt.date(year, month, nd)
+        known = [v for d, v in rows if d[:7] == f"{year:04d}-{month:02d}"]
+        last_day = dt.date.fromisoformat(rows[-1][0])
+        if last_day >= last:
+            out = [sum(known) / nd] if len(known) == nd else None
+            cache[key] = out
+            return out
+        steps = (last - last_day).days
+        if steps > ORNN_HORIZON:
+            return None  # (too far out for daily changes to say anything)
+        skip = max(0, (first - last_day).days - 1)  # (the days before the month: walked, not counted)
+        vals = [v for d, v in rows[-(ORNN_WINDOW + 1):]]
+        rets = [math.log(b / a) for a, b in zip(vals, vals[1:]) if a > 0 and b > 0]
+        if len(rets) < ORNN_BLOCK:
+            return None
+        rng = random.Random(f"{gpu}{year}{month}{rows[-1][0]}")
+        base, s0 = sum(known), rows[-1][1]
+        out = []
+        for _ in range(ORNN_SIMS):
+            x, tot, i = math.log(s0), 0.0, 0
+            path = []
+            while len(path) < steps:
+                j = rng.randrange(0, len(rets) - ORNN_BLOCK + 1)
+                path.extend(rets[j:j + ORNN_BLOCK])
+            for k, r in enumerate(path[:steps]):
+                x += r
+                if k >= skip:
+                    tot += math.exp(x)
+            out.append((base + tot) / nd)
+        for k in [k for k in cache if k[:3] == key[:3]]:
+            cache.pop(k)  # (the same month at an older day)
+        cache[key] = out
+        return out
+
+    def _nvda_vol(self, now):
+        """NVIDIA's daily closes, once a day: its last close and the volatility of its last 120 days (a year's)."""
+        if now - self._rs.get("nvol_at", 0.0) < 86400:
+            return
+        self._rs["nvol_at"] = now
+        try:
+            d = self.get("https://query1.finance.yahoo.com/v8/finance/chart/NVDA?range=1y&interval=1d", timeout=20) or {}
+            r = ((d.get("chart") or {}).get("result") or [{}])[0]
+            px = [p for p in (((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []) if p]
+            rets = [math.log(b / a) for a, b in zip(px, px[1:])][-120:]
+            if len(rets) >= 60 and px:
+                mu = sum(rets) / len(rets)
+                self._rs["nvol"] = math.sqrt(sum((x - mu) ** 2 for x in rets) / (len(rets) - 1) * 252)
+                self._rs.setdefault("nvda_px", px[-1])
+        except Exception as e:
+            self._note("mm", False, f"nvda vol: {e}")
+
+    def _nvda_fair(self, cap, year, now):
+        """P(NVIDIA's price at the year's last close < cap / NVDA_SHARES): lognormal, no drift; its last price (frozen
+        while it doesn't trade)."""
+        S, vol = self._rs.get("nvda_px"), self._rs.get("nvol")
+        if not S or not vol:
+            return None
+        T = max(1.0 / 252, (dt.datetime(year, 12, 31, 21, tzinfo=dt.timezone.utc).timestamp() - now) / (365.25 * 86400))
+        K = cap / NVDA_SHARES
+        z = (math.log(K / S) + 0.5 * vol * vol * T) / (vol * math.sqrt(T))
+        return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+    def _fv_at(self, cid, ts):
+        """The fair value logged for a market last at or before ts (within FV_LOG_EVERY and a half)."""
+        r = self.db.execute("SELECT fair, mid FROM fv_log WHERE cid=? AND ts<=? AND ts>=? ORDER BY ts DESC LIMIT 1",
+                            (cid, ts, ts - FV_LOG_EVERY * 1.5)).fetchone()
+        return r
+
+    def _rs2_fills(self, start, guard):
+        """The lab's "near" fills since start, marked at 60 minutes, at $100: (losses inside the guard's flag, all losses,
+        flagged fills, all fills); for ornn_fv / nvda_fv only their markets."""
+        f, shares = self._at_stake()
+        tj = {}
+        if guard == "theme_jump":
+            for ts, c, d in self.db.execute("SELECT ts, cid, detail FROM rs_events WHERE guard='theme_jump' AND kind='on' AND ts>=?",
+                                            (start - RS_TJ_COOL,)).fetchall():
+                tj.setdefault(json.loads(d or "{}").get("theme"), []).append((ts, c, ts))
+        mk = {r[0]: {"q": r[1], "cat": r[2], "end_ts": r[3]} for r in self.db.execute("SELECT cid, q, cat, end_ts FROM mm_markets").fetchall()}
+        inside = total = 0.0
+        n_in = n_all = 0
+        for cid, ts, side, px, sh, m60 in self.db.execute("SELECT cid, ts, side, px, sh, m60 FROM mm_fills WHERE var='near' AND ts>=? AND m60 IS NOT NULL",
+                                                          (start,)).fetchall():
+            m = mk.get(cid) or {}
+            if guard in ("ornn_fv", "nvda_fv"):
+                if not (ORNN_RE if guard == "ornn_fv" else NVDA_CAP_RE).search(m.get("q") or ""):
+                    continue
+                fv = self._fv_at(cid, ts)
+                if not fv:
+                    continue
+                gap = ORNN_GAP if guard == "ornn_fv" else NVDA_GAP
+                hit = px >= fv[0] + gap if side == "buy" else px <= fv[0] - gap
+            elif guard == "theme_jump":
+                hit = self._tj_hit(cid, ts, tj)
+            else:
+                hit = self._pol_hit(m, ts)
+            loss = -m60 * (shares(cid, sh) / sh if sh else 0.0)
+            total += loss
+            n_all += 1
+            if hit:
+                inside += loss
+                n_in += 1
+        return inside, total, n_in, n_all
+
+    def _rs2_cards(self, now, n):
+        """The second card's guards, each its facts and its verdict by its rule."""
+        cards = []
+        d2 = max(0.0, (now - RS2_START) / 86400)
+        for g, flag_k, tot_k, need, minf in (("theme_jump", "tj_flag", "rs2_mins", RS_LONG_DAYS, RS_MIN_FLAGGED),
+                                             ("pol_deadline", "pol_flag", "rs2_mins", RS_LONG_DAYS, RS_MIN_FLAGGED),
+                                             ("nvda_fv", "nvdafv_flag", "nvdafv_tot", RS_LONG_DAYS, RS_MIN_FLAGGED),
+                                             ("ornn_fv", "ornnfv_flag", "ornnfv_tot", ORNN_DAYS, ORNN_MIN_FILLS)):
+            T = n.get(flag_k, 0) / n[tot_k] if n.get(tot_k) else 0.0
+            inside, total, n_in, n_all = self._rs2_fills(RS2_START, g)
+            C = inside / total if total > 0 else 0.0
+            ratio = C / T if T > 0 else None
+            keep_share = 0.15 if g == "ornn_fv" else RS_KEEP_SHARE
+            verdict = "testing"
+            if d2 >= need:
+                enough = (n_all if g == "ornn_fv" else n_in) >= minf
+                if not enough or T <= 0:
+                    verdict = "DEFAULT-HOLD"
+                elif ratio is not None and ratio >= RS_KEEP_RATIO and T <= keep_share:
+                    verdict = "PUSH"
+                elif (ratio is not None and ratio < RS_KILL_RATIO) or T > RS_KILL_SHARE:
+                    verdict = "HOLD"
+                else:
+                    verdict = "DEFAULT-HOLD"
+            F = {"flagged": round(T, 4), "loss_share": round(C, 4), "ratio": ratio and round(ratio, 2), "fill_loss": round(total, 2),
+                 "fills_in": n_in, "fills": n_all, "min_fills": minf}
+            if g == "ornn_fv":
+                F.update(self._ornn_takes(now))
+                F["index"] = {r[0]: {"day": r[1], "value": r[2]} for r in self.db.execute(
+                    "SELECT gpu, MAX(day), value FROM ornn_index GROUP BY gpu").fetchall()}
+            cards.append({"key": g, "verdict": verdict, "days": round(d2, 2), "need": need, "start": RS2_START, "facts": F})
+        # unload_pass
+        du = max(0.0, (now - UNLOAD_START) / 86400)
+        key = self._improve_key()
+        nf = self.db.execute("SELECT COUNT(*) FROM live_trades WHERE test=? AND status='filled' AND ts>=? AND json_extract(detail, '$.unload')",
+                             (key, UNLOAD_START)).fetchone()[0] if key else 0
+        held = (self.__dict__.get("_brain_full") or (None, False))[0]
+        low = self.meta("unload_low")
+        if held is not None and (low is None or held < low):
+            self.set_meta("unload_low", held)
+            low = held
+        verdict = "testing"
+        if du >= RS_DAYS:
+            verdict = "KEEP" if nf >= 3 and low is not None and low < BRAIN_HOLD_OFF else "ESCALATE"
+        cards.append({"key": "unload_pass", "verdict": verdict, "days": round(du, 2), "need": RS_DAYS, "start": UNLOAD_START,
+                      "facts": {"fills": nf, "held": held, "low": low, "off": BRAIN_HOLD_OFF}})
+        return cards
+
+    def _ornn_takes(self, now):
+        """The shadow takes so far, each marked a day after it (at the market's middle then): their number, days, GPUs,
+        mean and t, in cents a share after the price paid."""
+        marks, days, gpus = [], set(), set()
+        for ts, cid, d in self.db.execute("SELECT ts, cid, detail FROM rs_events WHERE guard='ornn_fv' AND kind='take' AND ts>=?",
+                                          (RS2_START,)).fetchall():
+            if now - ts < 86400:
+                continue
+            x = json.loads(d or "{}")
+            later = self._fv_at(cid, ts + 86400)
+            if not later or later[1] is None:
+                continue
+            mid = later[1]
+            marks.append((mid - x["px"]) if x.get("side") == "yes" else (x["px"] - mid))
+            days.add(_day(ts))
+            gpus.add(x.get("gpu"))
+        mean = sum(marks) / len(marks) if marks else None
+        t = None
+        if len(marks) >= 2:
+            sd = math.sqrt(sum((m - mean) ** 2 for m in marks) / (len(marks) - 1))
+            t = mean / (sd / math.sqrt(len(marks))) if sd > 0 else None
+        return {"takes": len(marks), "take_days": len(days), "take_gpus": len(gpus), "take_mean": mean and round(mean * 100, 2),
+                "take_t": t and round(t, 2), "take_ready": len(marks) >= 40 and len(days) >= 10 and len(gpus) >= 2
+                and (mean or 0) >= 0.02 and (t or 0) >= 2}
 
     def _rs_pull(self, picked, use, now, want=None):
         """The nvda and catalyst guards, live (by the card's button): their markets out while flagged."""
@@ -3696,6 +4047,7 @@ class PaperTests:
                       "facts": {"hours": round(gap_h, 1), "of_hours": round(all_h, 1), "episodes": len(eps2), "fills": nf,
                                 "reward": round(rew2, 2), "ratio": round(ratio, 3), "marked": round(marked, 2),
                                 "net": round(rew2 + marked, 2), "sample": sample2}})
+        cards += self._rs2_cards(now, n)
         names = {k: (nm, what) for k, nm, what in RS_GUARDS}
         for c in cards:
             c["name"], c["what"] = names[c["key"]]
@@ -3802,6 +4154,8 @@ class PaperTests:
                 if t["verdict"] in ("proven", "failed") and bool(use.get(t["key"])) != (t["verdict"] == "proven")]
         RS = self.rs_view(now)
         for c in RS["cards"]:
+            if c["key"] in RS_SHADOW_ONLY:
+                continue  # (its live part is built only with the owner's yes, once it is proven)
             if c["verdict"] in ("PUSH", "DEFAULT-PUSH"):
                 want_ = c["value"] if c["key"] == "theme" else True
                 have = use.get("theme_cap") if c["key"] == "theme" else bool(use.get(c["key"]))

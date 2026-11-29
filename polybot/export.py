@@ -125,7 +125,10 @@ def maker_tables(db, now=None):
            "mm_rates": ("SELECT * FROM mm_rates ORDER BY ts", ()),
            "live_prints": ("SELECT * FROM live_prints ORDER BY ts", ()),
            "day_marks": ("SELECT * FROM day_marks ORDER BY day, cid", ()),
-           "rs_events": ("SELECT * FROM rs_events ORDER BY ts", ())}
+           "rs_events": ("SELECT * FROM rs_events ORDER BY ts", ()),
+           # (1.480: the Ornn index as published, and the fair values logged every ten minutes)
+           "ornn_index": ("SELECT * FROM ornn_index ORDER BY gpu, day", ()),
+           "fv_log": ("SELECT * FROM fv_log WHERE ts >= ? ORDER BY ts", (since,))}
     return {k: v for k, v in out.items() if k in have}
 
 

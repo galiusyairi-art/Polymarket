@@ -17741,7 +17741,8 @@ class LivingBrainTest(unittest.TestCase):
             V = T.rs_view(self.T0 + 60)
             self.assertEqual({c["key"]: c["verdict"] for c in V["cards"]},
                              {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
-                              "cap_rest": "testing"})
+                              "cap_rest": "testing", "theme_jump": "testing", "pol_deadline": "testing", "ornn_fv": "testing",
+                              "nvda_fv": "testing", "unload_pass": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -17838,6 +17839,56 @@ class LivingBrainTest(unittest.TestCase):
             card = next(c for c in T.rs_view(later)["cards"] if c["key"] == "cap_rest")
             self.assertEqual(card["verdict"], "HOLD")
             self._settle()
+
+    def test_the_second_cards_fair_values_and_shadow_guards(self):
+        # (the owner, 29.11.2026: "I want our strategy to become the professionals, the ones who know something before
+        #  everyone", and "yes to all": shadow only, nothing here trades)
+        import datetime as _dt
+        from polybot import papertests as PT
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3", "c4"), n=2,
+                               c1={"q": "Will the average Ornn H200 rental price in December 2026 be above $5.00?"},
+                               c2={"q": "Will the average Ornn H200 rental price in December 2026 be above $9.00?"},
+                               c3={"q": "Will Nvidia's market capitalization be less than $4.00T at the end of 2026?"},
+                               c4={"q": "Will the Senate pass X by December 10?", "cat": "politics", "end_ts": PT.RS2_START + 5 * 86400})
+            # the index, read from its public page: 90 days around $7, the last on 28.11
+            d0 = _dt.date(2026, 8, 31)
+            rows = [{"timestamp": (d0 + _dt.timedelta(days=i)).isoformat() + "T05:00:00.000Z", "index_value": 7.0 + 0.05 * ((-1) ** i)}
+                    for i in range(90)]
+            T.get = lambda url, **k: {"success": True, "data": rows} if "H200" in url else None
+            T._ornn_poll(P.RS2_START)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM ornn_index WHERE gpu='H200'").fetchone()[0], 90)
+            model, lo = T._fair(T.mm["c1"], P.RS2_START)
+            self.assertEqual((model, lo), ("ornn", 1.0))  # (a month around $7 is above $5)
+            self.assertEqual(T._fair(T.mm["c2"], P.RS2_START), ("ornn", 0.0))  # (and never near $9 at these moves)
+            # NVIDIA: a lognormal from its price and volatility; a price far above the line: the market below it is unlikely
+            T._rs["nvda_px"], T._rs["nvol"] = 300.0, 0.4
+            model, p = T._fair(T.mm["c3"], P.RS2_START)
+            self.assertEqual(model, "nvda")
+            self.assertLess(p, 0.01)
+            T._rs["nvda_px"] = 120.0
+            self.assertGreater(T._fair(T.mm["c3"], P.RS2_START)[1], 0.95)
+            self.assertIsNone(T._fair(T.mm["c4"], P.RS2_START))
+            # a jump in one market of a theme flags its other markets, not itself
+            T._rs_theme_jump(T.mm["c1"], P.RS2_START + 10)
+            self.assertTrue(T._tj_hit("c2", P.RS2_START + 20))
+            self.assertFalse(T._tj_hit("c1", P.RS2_START + 20))
+            self.assertFalse(T._tj_hit("c2", P.RS2_START + 10 + P.RS_TJ_COOL + 1))
+            self.assertTrue(T._pol_hit(T.mm["c4"]["m"], P.RS2_START))  # (politics, 5 days to its deadline)
+            # a lab fill in c2 inside the flag, marked at 60 minutes: inside the theme guard's losses
+            T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, m60, var) VALUES (?,?,?,?,?,?,?)", (P.RS2_START + 30, "c2", "buy", 0.5, 100.0, -5.0, "near"))
+            inside, total, n_in, n_all = T._rs2_fills(P.RS2_START, "theme_jump")
+            self.assertEqual((n_in, n_all), (1, 1))
+            self.assertGreater(inside, 0)
+            # shadow only: a proven guard of the second card is never in the push button's list
+            V = T.rs_view(P.RS2_START + 60)
+            keys = {c["key"] for c in V["cards"]}
+            self.assertTrue({"theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass"} <= keys)
+            self.assertIn("H200", next(c for c in V["cards"] if c["key"] == "ornn_fv")["facts"]["index"])
+            # the catalyst calendar: the Ornn index's publication window, each day
+            day = P._day_ts(P._day(P.RS2_START + 86400))
+            self.assertEqual(T._rs_hit(T.mm["c1"], day + 5 * 3600), {"catalyst"} | ({"nvda"} if T._rs.get("nvda") else set()))
+            self.assertEqual(T._rs_hit(T.mm["c1"], day + 8 * 3600) - {"nvda"}, set())
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
         # (the owner, 29.11.2026: "a system that lets you see all the data, to the last second"; read only, its own key)
