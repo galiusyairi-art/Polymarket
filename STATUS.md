@@ -1,42 +1,40 @@
 # Polybot: where things stand
 
-Last updated 29.11.2026, at version 1.476. The owner is in Vienna. Polymarket pays the
+Last updated 29.11.2026, at version 1.478. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## Urgent, open
-- **The portfolio fell from about $620 to $583 on 29.11 within a few hours**, and the owner sees
-  no rewards. It has not been diagnosed yet. Check it with the live data and the team:
-  - Is it the marks of held shares? About $430 of the portfolio is held shares, mostly NVIDIA
-    markets (Ornn, Jensen, H200, "Nvidia market cap < $4T").
-  - Or is it realised losses from fills?
-  - Explain it to the owner before changing anything.
+## The drop of 29.11 (diagnosed with the live data and the panel)
+- The day's −$37.86 was +$4.45 of rewards, −$26.96 of marks on shares held from the day before and
+  −$15.34 of the day's fills at mid. Only −$4.50 was realised (the owner's sale by hand). Since the
+  start (25.11): rewards $44.7, open marks −$49.4, net −$4.7.
+- The rewards fell near zero 11:20–19:30 UTC: a fill took the holdings past the $400 cap (to
+  ~$550), so no new market could enter and only sales of held shares were quoted, many of them
+  in markets outside the pick with no sale at all. The panel found no bug and no reason for an
+  emergency action. It rejected pausing the bot and selling by hand "to stop the bleeding".
+- The owner holds "US x Iran Effective Ceasefire by November 30?" (No ×105) to its end on 30.11.
+- The lab's "near" (live) lost against "step" over the first 1.86 days, 80% of it in two markets.
+  The panel said not to switch before its 7 days (5.12).
+- The owner asked for the idea cards to show each idea's own net and its base's, not only the
+  difference ("only the cheap side" read as a gain while its own net was negative). This is offered
+  as a display change and still waits on his yes.
 
-## Waiting on the owner's decision
-- **The unload pass for stranded holdings.** The team approved the principle on 29.11.
-  - The problem: holdings in markets outside the pick get no resting sell. The theme limit
-    (`BRAIN_PER_THEME`=2, both NVIDIA slots taken by the Jensen markets) and the family limit
-    (`BRAIN_PER_FAMILY`=1) keep them out. Holdings worth about $430 sit for 32–122 days, and
-    the bot has no cash to quote pairs.
-  - The design the team chose: a separate pass in `_live_maker`, after the picked markets.
-    - It runs only while `brain`, `use["sell"]` and `_brain_full_on` (the holdings cap) are all on.
-    - Candidates: markets with |net| ≥ min_size that are not in `live_pick`. Largest $ held first,
-      at most 10. Each must be in `self.mm` with a quote, not paused, and not in its last
-      `BRAIN_DAYS_LEFT` days.
-    - It ignores theme, family, N, score, rate, demotion, the stay rule and the re-entry ban.
-    - It places a SELL only, never a buy: `_brain_sell_want` + `_live_pair_cap`.
-  - Conditions:
-    - The candidates never overlap the pick.
-    - A `brain_event` is written when the unload set changes.
-    - Unload fills and their P&L show on the card.
-    - `_rs_pull` must cover these markets if the nvda or catalyst guard goes live.
-    - `_live_score` and `_live_reads` must count these orders.
-  - Rejected by the team:
-    - raising `BRAIN_PER_THEME`, because it lets correlated NVIDIA buying back in;
-    - exempting sell-only markets inside the pick, because of churn, bans and re-buying.
-  - Residual: the "AI solves 0 more Millennium Prize Problems" holding (~$47) has a pool rate
-    of 0 and may need a manual sale.
-  - Do not build it before the drop above is understood and the owner says yes.
+## Decided 29.11 (the owner's yes)
+- **1.477, the unload pass** (`_brain_unload`): while the holdings cap is on, markets held past $5
+  outside the pick each rest a maker sale of the shares held, never a buy. The largest first, at
+  most 10. Not in a market's last 3 days. Its markets are kept apart from the minute's quote and
+  pauses. The panel reviewed the code and its fixes are in. It went live at 20:58 UTC with 8+
+  markets resting sales. Its fills (cash back, P&L against cost) are on the brain card.
+  - By design: the pair cap keeps a sale above cost only while that stays inside the reward band.
+    Past it, a sale can realise a loss, e.g. about −$6.7 in Ornn December >$6.50.
+  - Once holdings fall under $350 the cap turns off and the pass stops.
+- **1.477, the research card "cap_rest"** (shadow, its own 3 days from 29.11 ~21:00 UTC, verdict
+  about 2.12 21:00 UTC). The cap counts the resting buys too, only the side that adds to a
+  market's unpaired holding.
+  - PUSH if the entries it would have blocked earned less in reward (at the paid ratio) than
+    their fills lost at mid.
+  - It needs 4 episodes, 24 h, 2 days and 2 fills, otherwise DEFAULT-HOLD.
+  - On more than half the time, HOLD.
 
 ## Research card (1.474): guards in the shadow, live only through the brain's push button
 | Guard | Verdict on | Rule set beforehand |
