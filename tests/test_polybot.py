@@ -17823,14 +17823,20 @@ class LivingBrainTest(unittest.TestCase):
             card = next(c for c in T.rs_view(self.T0 + 60)["cards"] if c["key"] == "cap_rest")
             self.assertEqual((card["verdict"], card["facts"]["episodes"]), ("testing", len(opened)))
             # three days on: its entries' fills cost more than they earned: PUSH, and the button turns it on
+            self.assertEqual(T.meta("rs_cr_open").keys(), T._rs["cr_open"].keys())  # (kept across a restart)
             T._rs["cr_open"].clear()
-            for i, c in enumerate(("c2", "c3")):
-                T._rs_event(self.T0 + 100 + i, "cap_rest", c, "episode", 0.5, {})
-                T._rs_event(self.T0 + 100 + i, "cap_rest", c, "fill", 60.0, {"side": "yes", "px": 0.6, "sh": 100.0})
+            for i, c in enumerate(("c2", "c3", "c2", "c3")):
+                T._rs_event(self.T0 + 100 + i * 86400, "cap_rest", c, "episode", 0.5, {"t": self.T0 + i * 86400})
+            for c in ("c2", "c3"):
+                T._rs_event(self.T0 + 200, "cap_rest", c, "fill", 60.0, {"side": "yes", "px": 0.6, "sh": 100.0})
+            T._rs["n"].update(caprest_min=1500, caprest_all=4320)  # (25 hours of it on, of 72)
             later = self.T0 + 3 * 86400 + 60
             card = next(c for c in T.rs_view(later)["cards"] if c["key"] == "cap_rest")
-            self.assertEqual((card["verdict"], card["facts"]["net"]), ("PUSH", -19.0))
+            self.assertEqual((card["verdict"], card["facts"]["net"]), ("PUSH", -18.0))
             self.assertIn("cap_rest", [t["key"] for t in T.brain_view(later)["todo"]])
+            T._rs["n"]["caprest_min"] = 3000  # (on more than half the time: it would only stop new markets)
+            card = next(c for c in T.rs_view(later)["cards"] if c["key"] == "cap_rest")
+            self.assertEqual(card["verdict"], "HOLD")
             self._settle()
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
