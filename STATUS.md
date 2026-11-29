@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 29.11.2026, at version 1.478. The owner is in Vienna. Polymarket pays the
+Last updated 29.11.2026, at version 1.481. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -35,6 +35,35 @@ portfolio value until then.
     their fills lost at mid.
   - It needs 4 episodes, 24 h, 2 days and 2 fills, otherwise DEFAULT-HOLD.
   - On more than half the time, HOLD.
+
+## The second research card (1.480–1.481; the owner said "yes to all" on 29.11)
+The owner's goal is to "become the professionals, the ones who know something before everyone", using
+public information only. Everything runs in the shadow from 30.11 01:00 UTC. None of these cards has a
+push button: a guard that is proven goes live only after its live part is built with the owner's yes.
+- **ornn_fv:** the fair value of the Ornn markets.
+  - It uses the public daily index on data.ornn.com, the same index the markets resolve on. The index
+    is read every 30 minutes into `ornn_index`.
+  - The model: the month's days already published, plus the remaining days as block-bootstrapped paths
+    of the last 60 days' daily changes, with the drift removed (1.481). Without the drift fix it carried
+    the quarter's rise forward and was 20–30c too high.
+  - Checked on 29.11: H200 December is within about 5c of the market. B200 is about 10c above it.
+  - Guard: flag the lab's quotes 3c or more on the wrong side of the fair value. Takes: shadow $20 buys
+    where the fair value is 6c or more past the opposite price.
+  - Rules: 14 days and 30 fills. PUSH at 3× the share of fill losses, flagged minutes under 15%.
+    Takes need 40 takes, 10 days, 2 GPUs, a mean of +2c and t ≥ 2, and the Brier score is checked when
+    December resolves.
+- **nvda_fv:** a lognormal fair value for the "Nvidia market cap below $X T" market, using
+  `NVDA_SHARES` = 24.3B.
+- **theme_jump:** a jump flags the theme's other markets for 10 minutes.
+- **pol_deadline:** a politics market in its last 14 days is flagged.
+- **Rules for nvda_fv, theme_jump and pol_deadline:** 7 days and 10 flagged lab fills, with the nvda
+  card's 3× / 1.5× rule. The verdicts are due on 7.12. ornn_fv's is due on 14.12.
+- **unload_pass:** checked on 2.12 21:00 UTC. KEEP if there were 3 sales and the holdings went under
+  $350; otherwise ESCALATE to a shadow test of selling at the best ask after a day held.
+- **Catalyst calendar:** the Ornn publication window, 04–06 UTC daily. When each index day is first seen
+  is logged, to confirm that window.
+- **Data:** `fv_log` holds the fair values every 10 minutes. `ornn_index` and `fv_log` are both in the
+  research data endpoint.
 
 ## Research card (1.474): guards in the shadow, live only through the brain's push button
 | Guard | Verdict on | Rule set beforehand |

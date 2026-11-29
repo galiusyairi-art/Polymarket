@@ -3680,6 +3680,9 @@ class PaperTests:
         skip = max(0, (first - last_day).days - 1)  # (the days before the month: walked, not counted)
         vals = [v for d, v in rows[-(ORNN_WINDOW + 1):]]
         rets = [math.log(b / a) for a, b in zip(vals, vals[1:]) if a > 0 and b > 0]
+        if rets:  # (no drift: the window's trend taken out, the panel's design; with it, a rising quarter was carried on)
+            mu = sum(rets) / len(rets)
+            rets = [r - mu for r in rets]
         if len(rets) < ORNN_BLOCK:
             return None
         rng = random.Random(f"{gpu}{year}{month}{rows[-1][0]}")
