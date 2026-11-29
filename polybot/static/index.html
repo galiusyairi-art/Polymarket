@@ -6894,12 +6894,19 @@ function brainCard(V, now) {
   const C = V.compare || {}, T = C.tests || [], U = V.use || {}, D = V.today || {}, R = V.rules || {}, todo = V.todo || [];
   const prog = C.whole >= C.need ? `הוכרע אחרי ${C.whole} ימים שלמים` : (C.days || 0) < 0.05 ? `המדידה מתחילה בחצות הקרובה (${dayTurn()} אצלך), כדי שכל הגרסאות ייספרו על אותם ימים שלמים`
     : `יום ${Math.min(C.need, Math.floor(C.days) + 1)} מתוך ${C.need} · ההכרעה ב-${rhDate(C.ends)}, בעוד ${rhLeft(C.ends, now)}`;
+  // (the owner, 29.11.2026: "only the cheap side" read as a gain while its own net was below 0; the difference alone is
+  //  against its base, so each card shows its own net and its base's too)
+  const baseName = (k) => k === "step" ? "הגרסה הקודמת (באמצע אזור התגמול)" : (T.find((x) => x.key === k) || {}).name || k;
+  const netOf = (x) => x ? (x.reward || 0) + (x.fills_usd || 0) : null;
   const ideas = T.map((t) => {
+    const bn = baseName(t.base);
     const lead = t.per_day == null ? "עוד אין מספיק נתונים להשוואה"
-      : t.diff >= 0 ? `עד עכשיו <b class="pos"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> לטובת הרעיון` : `עד עכשיו <b class="neg"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b>: הרעיון מפסיד`;
+      : t.diff >= 0 ? `עד עכשיו <b class="pos"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> יותר טוב מ"${esc(bn)}"` : `עד עכשיו <b class="neg"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> פחות טוב מ"${esc(bn)}"`;
+    const nm = netOf(t.mine), nt = netOf(t.theirs);
+    const nets = nm == null || nt == null ? "" : `<br><b>הנטו של כל אחד</b> (תגמול פחות מילויים, מאז תחילת המדידה): הרעיון <b class="${nm >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nm)}</span></b> · "${esc(bn)}" <b class="${nt >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nt)}</span></b>${nm < 0 && t.diff >= 0 ? ". כלומר: טוב יותר מהבסיס, אבל עדיין במינוס" : ""}`;
     return `<div class="rc-idea"><h4>${esc(t.name)} ${rcChip(t.verdict)}</h4>
       <p class="rc-what">${esc(t.what)}</p>
-      <div class="f">${lead}.<br>ימים שבהם הוביל: <b>${t.days_ahead}</b> מתוך ${t.days_done} · מילויים ${t.mine.fills} מול ${t.theirs.fills}</div>
+      <div class="f">${lead}.${nets}<br>ימים שבהם הוביל: <b>${t.days_ahead}</b> מתוך ${t.days_done} · מילויים ${t.mine.fills} מול ${t.theirs.fills}</div>
       <div style="margin-top:6px"><span class="rc-chip ${U[t.key] ? "live" : ""}">${U[t.key] ? "💵 פועל בכסף האמיתי" : "⏸ כבוי בכסף האמיתי"}</span></div></div>`;
   }).join("");
   const senses = ["canary", "family", "jump", "stale", "unscored", "demote", "swap", "merge", "unload"].map((k) => `<span class="rc-sense" title="${BRAIN_EV[k][2]}">${BRAIN_EV[k][0]} ${BRAIN_EV[k][1]}<b>${D[k] || 0}</b></span>`).join("");

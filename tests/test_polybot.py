@@ -17878,7 +17878,8 @@ class LivingBrainTest(unittest.TestCase):
     def test_the_page_has_the_research_zone_and_its_button(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()
-        for x in ("function researchHub(", 'data-brain="push"', "/api/paper_tests/brain", "🔬 אזור המחקר", "rh-zone"):
+        for x in ("function researchHub(", 'data-brain="push"', "/api/paper_tests/brain", "🔬 אזור המחקר", "rh-zone",
+                  "הנטו של כל אחד", "פורקים מלאי תקוע"):
             self.assertIn(x, page)
         web = open(os.path.join(root, "web.py"), encoding="utf-8").read()
         self.assertEqual(web.count('"/api/paper_tests/brain"'), 2)
