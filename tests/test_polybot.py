@@ -17754,6 +17754,42 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual(T._rs_hit(T.mm["c2"], when + 3 * 3600), set())
             self.assertIn("error", T.rs_catalyst_add("(", "2026-12-10T15:00:00Z"))
 
+    def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
+        # (the owner, 29.11.2026: "a system that lets you see all the data, to the last second"; read only, its own key)
+        import threading, urllib.error, urllib.request
+        from http.server import ThreadingHTTPServer
+        from polybot.web import make_handler
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp)
+            T._live_trade(self.T0, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 10.0}, 5.0, "filled")
+            engine = type("E", (), {"papertests": T})()
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine, password="pw"))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_address[1]}/api/research/live"
+
+            def get(q="", key=None):
+                req = urllib.request.Request(url + q, headers={"X-Research-Token": key} if key else {})
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return r.status, json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    return e.code, json.loads(e.read())
+            try:
+                with mock.patch.dict(os.environ, {"RESEARCH_READ_TOKEN": ""}):
+                    self.assertEqual(get(key="x")[0], 503)  # (no key on the server: nothing)
+                with mock.patch.dict(os.environ, {"RESEARCH_READ_TOKEN": "k" * 40}):
+                    self.assertEqual(get()[0], 401)
+                    self.assertEqual(get(key="wrong")[0], 401)
+                    code, d = get(key="k" * 40)
+                    self.assertEqual(code, 200)
+                    self.assertIn("live_trades", d["tables"])
+                    code, d = get("?table=live_trades", key="k" * 40)
+                    self.assertEqual((code, len(d["rows"]), d["rows"][0]["status"]), (200, 1, "filled"))
+                    self.assertEqual(get("?table=meta", key="k" * 40)[0], 404)  # (only the light file's tables)
+                    self.assertTrue(get("?view=brain", key="k" * 40)[1]["on"])
+            finally:
+                server.shutdown()
+
     def test_the_page_has_the_research_zone_and_its_button(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()

@@ -204,6 +204,58 @@ def make_handler(engine, password=None):
                 self.end_headers()
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
 
+        def _research_live(self):
+            """The research's data, read only, for the assistant (the owner, 29.11.2026: "isn't it better to build a system
+            that lets you see all the data, to the last second?"): the key in RESEARCH_READ_TOKEN (a secret the owner sets
+            on the server; without it, nothing), in the X-Research-Token header. Nothing here trades, changes a setting or
+            shows a key: ?view=brain|maker (the maker's cards, as the page has them), or ?table=<one of the market maker's
+            tables in the light file>&since=<unix seconds> (its rows, at most 20,000), or nothing: the list of tables."""
+            key = os.environ.get("RESEARCH_READ_TOKEN") or ""
+            if not key:
+                self._send(503, {"error": "RESEARCH_READ_TOKEN not set on the server"})
+                return
+            if not hmac.compare_digest((self.headers.get("X-Research-Token") or "").encode(), key.encode()):
+                self._send(401, {"error": "bad token"})
+                return
+            from . import export as _export
+            T = engine.papertests
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            view = (q.get("view") or [""])[0]
+            try:
+                if view == "brain":
+                    self._send(200, T.brain_view())
+                    return
+                if view == "maker":
+                    W = T.winners()
+                    key_ = T._improve_key()
+                    self._send(200, T.winner_view(key_, W[key_], time.time()) if key_ in W else {"none": True})
+                    return
+                # (its own read-only connection: the bot's own, and its lock, are never held by a read from here)
+                import sqlite3
+                db = sqlite3.connect(f"file:{T.path}?mode=ro", uri=True, timeout=5)
+                try:
+                    tables = _export.maker_tables(db)
+                    name = (q.get("table") or [""])[0]
+                    if not name:
+                        self._send(200, {"tables": sorted(tables), "now": time.time()})
+                        return
+                    if name not in tables:
+                        self._send(404, {"error": "no such table", "tables": sorted(tables)})
+                        return
+                    sql, args = tables[name]
+                    since = float((q.get("since") or ["0"])[0] or 0)
+                    cur = db.execute(f"SELECT * FROM ({sql}) LIMIT 20000", args)
+                    cols = [d[0] for d in cur.description]
+                    rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+                finally:
+                    db.close()
+                ts_col = next((c for c in ("ts", "hour", "first") if c in cols), None)
+                if since and ts_col:
+                    rows = [r for r in rows if (r.get(ts_col) or 0) >= since]
+                self._send(200, {"table": name, "columns": cols, "rows": rows, "now": time.time()})
+            except Exception as e:
+                self._send(500, {"error": f"{type(e).__name__}: {e}"[:300]})
+
         def _mentor_inbox(self):
             """The mentor's messages from a relay (the owner's phone or computer): the key in MENTOR_INBOX_TOKEN
             (a secret the owner sets on the server), in the X-Mentor-Token header or ?token=. The body: JSON
@@ -267,6 +319,9 @@ def make_handler(engine, password=None):
                 # data not persisted), so a monitor can mail when the bot is in trouble or gone.
                 problems = engine._alerts(time.time())
                 self._send(503 if problems else 200, {"ok": not problems, "problems": len(problems)})
+                return
+            if self.route == "/api/research/live":  # (read only, by its own key: no sign-in; see _research_live)
+                self._research_live()
                 return
             if self.route == "/login":
                 if self._authorized():
