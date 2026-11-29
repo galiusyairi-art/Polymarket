@@ -279,6 +279,13 @@ BRAIN_SENSES = ("canary", "stale", "merge", "scoring", "sell")  # (on in real mo
 #  other side and merging, and the cash back the moment it fills), after the owner's hand check of that day: a No sale of 50
 #  at 38c rested with the cash untouched, no "Decreased rewards", the market's earnings rising while it rested.)
 BRAIN_HOLD_OFF = 350.0
+# The unload pass (1.477; the owner, 29.11.2026, after the panel's review of that day): while the holdings cap is on, the
+# markets held past a few dollars but outside the pick (the theme and family limits keep them out: the NVIDIA holdings,
+# about $430, sat 32-122 days with no resting sale, and the rewards fell near zero for 8 hours) each rest a maker SALE of
+# the shares held, never a buy. Outside the pick: no place taken, no stay rule, no re-entry ban, no score; not in a
+# market's last BRAIN_DAYS_LEFT days (held to its end there), nor while it is paused. The largest holdings first.
+UNLOAD_MAX = 10
+UNLOAD_MIN_VALUE = 5.0
 # The research card of 29.11.2026 (the owner: "and the rest, as usual, as a research card of 3 days that tests them, and then
 # we'll see what we do"). Five guards in SHADOW, real money trading as it does; each guard's keep rule was set beforehand by
 # the panel's statistician (and the news and fills panels), and a guard goes live only by the card's button:
@@ -295,6 +302,12 @@ BRAIN_HOLD_OFF = 350.0
 #     `pre` hours before to `post` hours after. The same rule as nvda.
 #   fill_rank: markets ranked by the reward expected less the lab's fills there in the last day times their pooled cost;
 #     a daily walk-forward on the lab's "near" way, PUSH if ahead on RS_RANK_WIN of RS_RANK_DAYS days and on the mean.
+#   cap_rest (1.477, its own window of RS_DAYS from when it was built; the owner, 29.11.2026: the cap counted the shares
+#     held only, and fills of buys resting when it was crossed took it from $400 to $550): the cap counting the resting
+#     buys' dollars too. Each market entered while it would have been on and the real one was not, holding under its
+#     limit, opens an episode (closed when it leaves), with the reward our orders earned there and its buys' fills, marked
+#     at the middle at the verdict. PUSH if those entries' reward plus their marked fills is below 0 (they cost more than
+#     they earned), HOLD if not; under 2 episodes or 2 fills, DEFAULT-HOLD.
 RS_DAYS = 3
 RS_RANK_DAYS = 7
 RS_RANK_WIN = 5
@@ -310,7 +323,8 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("unload", "רק הצד שסוגר כשהתקרה פעילה", "כשהתקרה הכללית פעילה, שוק שמחזיקים בו מעט לא מציע בצד שמוסיף לפוזיציה."),
              ("nvda", "מעקב אחרי מניית אנבידיה", "כשמניית אנבידיה זזה 1.5% תוך 5 דקות, או ברבע השעה הראשונה של המסחר בה, יוצאים משווקי אנבידיה."),
              ("catalyst", "לוח אירועים מתוכננים", "מ-6 שעות לפני אירוע ידוע (פרסום נתונים, מועד פוליטי) ועד שעתיים אחריו, יוצאים מהשווקים שלו."),
-             ("fill_rank", "דירוג לפי סיכון מילויים", "השווקים מדורגים לפי התגמול הצפוי פחות המילויים שהיו בהם אתמול כפול העלות הממוצעת של מילוי."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
+             ("fill_rank", "דירוג לפי סיכון מילויים", "השווקים מדורגים לפי התגמול הצפוי פחות המילויים שהיו בהם אתמול כפול העלות הממוצעת של מילוי."),
+             ("cap_rest", "תקרה שסופרת גם הוראות קנייה", "תקרת המלאי סופרת גם את הכסף שעומד בהוראות קנייה בספר, לא רק מניות שכבר נקנו. כך היא נדלקת לפני שמילויים מעבירים אותה."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -1414,9 +1428,13 @@ class PaperTests:
                 if q["na"] > 0 and not (-net * (1 - mid) >= MM_EXPOSURE * stake / MM_CAPITAL):
                     want[(s["m"]["cid"], "no")] = (s["m"]["no"], round(1 - q["ask"], 6), n)
                 self._live_pair_cap(want, s, net)
+            unload = []
+            if brain and use.get("sell") and not W.get("safe") and self.__dict__.get("_brain_full_on"):
+                unload = self._brain_unload(key, picked, want, sells, stake, qv, pause, now)
             if brain:
+                self._brain_unload_set([u["m"]["cid"] for u in unload], now)
                 self._rs_unload(picked, want, stake, use)
-                self._rs_pull(picked, use, now)
+                self._rs_pull(picked + unload, use, now)
         for k, o in list(self.live_orders.items()):
             self._live_check(k, o, now)
             if o.get("gone"):
@@ -1438,7 +1456,8 @@ class PaperTests:
             oid, err = t.place_maker(token, round(1 - price, 6), n, side="SELL") if sell else t.place_maker(token, price, n)
             if oid:
                 self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key,
-                                       **({"sell": True} if sell else {})}
+                                       **({"sell": True} if sell else {}),
+                                       **({"unload": True} if sell and k[0] in (self.__dict__.get("_unload") or ()) else {})}
                 if sell and not self.__dict__.get("_sold_once"):
                     self._sold_once = True
                     self._brain_event(now, k[0], "sell", {"price": round(1 - price, 6), "shares": round(n, 2)})
@@ -1972,6 +1991,9 @@ class PaperTests:
                 ep = self._rs["open"].get(cid)
                 if ep is not None:
                     ep["rew"] += share * s["m"]["rate"] * mins / 1440
+                ep = self._rs.setdefault("cr_open", {}).get(cid)
+                if ep is not None:
+                    ep["rew"] += share * s["m"]["rate"] * mins / 1440
                 zero = self.__dict__.setdefault("_live_zero", {})
                 zero[cid] = zero.get(cid, 0) + 1 if share <= 0 else 0
                 if zero[cid] >= MM_ZERO_MINUTES:  # (in the book and earning nothing)
@@ -2355,6 +2377,10 @@ class PaperTests:
         if n > 1e-9:
             yes_px = o["price"] if key[1] == "yes" else round(1 - o["price"], 6)
             sold = ({"sold": "no" if key[1] == "yes" else "yes"} if o.get("sell") else {})  # (a sale of the shares held)
+            if o.get("unload"):  # (the unload pass's: what the shares cost, Yes's price; P&L = the sale against it)
+                with self.lock:
+                    avg = self._live_avg(key[0])
+                sold.update(unload=True, avg=avg)
             # (under the name of the maker that placed it: by now it may be back in the simulation, its orders on their way out)
             self._live_trade(now, o.get("test") or "mm:" + self._live_var(), key[0],
                              {"side": "buy" if key[1] == "yes" else "sell", "price": yes_px, "shares": n, "token": o.get("token"),
@@ -2362,6 +2388,8 @@ class PaperTests:
                              -n * (1 - o["price"]) if o.get("sell") else n * o["price"], "filled")
             if key in (self.__dict__.get("_rs_strip") or ()):  # (the unload guard would have kept this side out)
                 self._rs_event(now, "unload", key[0], "fill", n * o["price"], {"side": key[1]})
+            if not o.get("sell") and key[0] in self._rs.setdefault("cr_open", {}):  # (cap_rest: a buy it would have kept out)
+                self._rs_event(now, "cap_rest", key[0], "fill", n * o["price"], {"side": key[1], "px": yes_px, "sh": n})
         return True
 
     def _live_drop(self, key, o, now, tries=1, save=False):
@@ -2867,6 +2895,39 @@ class PaperTests:
             return 0.0, None
         return m, dict(q, nb=q["nb"] if yes else 0.0, na=0.0 if yes else q["na"], one="bid" if yes else "ask")
 
+    def _brain_unload(self, key, picked, want, sells, stake, qv, pause, now):
+        """The unload pass (see UNLOAD_MAX): the markets held past UNLOAD_MIN_VALUE outside the pick, each a maker sale of
+        the shares held (_brain_sell_want, kept above what they cost by _live_pair_cap while in the band). Never a buy.
+        Returns the markets it quotes in."""
+        inpick = {s["m"]["cid"] for s in picked} | set(self.live_pick)
+        cands = []
+        for cid, val in self._brain_held(key).items():
+            s = self.mm.get(cid)
+            if cid in inpick or not s or val < UNLOAD_MIN_VALUE or pause.get(cid, 0) > now:
+                continue
+            if now >= s["m"]["end_ts"] - BRAIN_DAYS_LEFT * 86400:
+                continue  # (its last days: held to its end)
+            net = self._live_net(cid)
+            q = (s["v"].get(qv) or {}).get("quote")
+            if not q or abs(net) + 1e-9 < s["m"]["min_size"]:
+                continue
+            cands.append((val, s, q, net))
+        out = []
+        for val, s, q, net in sorted(cands, key=lambda x: -x[0])[:UNLOAD_MAX]:
+            k = self._brain_sell_want(want, s, q, net, stake)
+            if k:
+                sells.add(k)
+                self._live_pair_cap(want, s, net)
+                out.append(s)
+        return out
+
+    def _brain_unload_set(self, cids, now):
+        """The unload pass's markets now; each change kept as a brain event."""
+        was = self.__dict__.get("_unload") or []
+        self._unload = list(cids)
+        if set(was) != set(cids):
+            self._brain_event(now, None, "unload", {"in": [c for c in cids if c not in was], "out": [c for c in was if c not in cids]})
+
     def _brain_sell_want(self, want, s, q, net, stake):
         """A market holding past its limit: the side that pairs the holding, as a maker sale of the shares held (want's key
         and price as the pairing bid's, the held token, shares no more than held, nor than Polymarket says the account has).
@@ -3123,6 +3184,13 @@ class PaperTests:
         held = self._brain_held(key)
         tot = sum(held.values())
         full = tot >= BRAIN_HOLD_CAP or (self.__dict__.get("_brain_full_on", False) and tot >= BRAIN_HOLD_OFF)
+        # (cap_rest, the research card's: the cap counting the resting buys' dollars too)
+        rest = sum(o["price"] * max(0.0, o["shares"] - (o.get("matched") or 0.0)) for o in list(self.live_orders.values()) if not o.get("sell"))
+        shadow = tot + rest >= BRAIN_HOLD_CAP or (self.__dict__.get("_caprest_on", False) and tot + rest >= BRAIN_HOLD_OFF)
+        self._caprest_on = shadow
+        if (B.get("use") or {}).get("cap_rest"):
+            full = shadow
+        self._caprest_gap = shadow and not full
         self._brain_full_on = full
         # (1.472: past the cap a free place goes only to a market holding enough that its orders there pair what is held:
         #  past the per-market limit (MM_EXPOSURE at the stake), where only that side is quoted. Till then a market with a
@@ -3171,6 +3239,7 @@ class PaperTests:
             if fits(c, keep):
                 keep.append(c)
         self._rs_theme(now, keep, th_held)
+        self._rs_caprest(now, keep, held, pairing)
         if set(keep) != set(self.live_pick):
             gone = [c for c in self.live_pick if c not in keep]
             self._brain_event(now, None, "pick", {"in": [c for c in keep if c not in self.live_pick], "out": gone,
@@ -3299,6 +3368,29 @@ class PaperTests:
         for c in [c for c in op if c not in keep]:
             ep = op.pop(c)
             self._rs_event(now, "theme", c, "episode", round(ep["rew"], 4), dict(ep, end=now))
+
+    def rs_caprest_start(self):
+        """cap_rest's own window (1.477): from the first whole UTC hour after it was built."""
+        st = self.meta("rs_caprest_start")
+        if st is None:
+            st = (int(time.time() // 3600) + 1) * 3600.0
+            self.set_meta("rs_caprest_start", st)
+        return st
+
+    def _rs_caprest(self, now, keep, held, pairing):
+        """cap_rest's shadow: each market entered while the cap counting resting buys would have been on and the real one
+        was not, holding under its limit, opens an episode (closed when it leaves, with the reward our orders earned there)."""
+        if now < self.rs_caprest_start():
+            return
+        op = self._rs.setdefault("cr_open", {})
+        if self.__dict__.get("_caprest_gap"):
+            self._rs["n"]["caprest_min"] += 1
+            for c in keep:
+                if c not in self.live_pick and c not in op and held.get(c, 0.0) < pairing:
+                    op[c] = {"t": now, "rew": 0.0}
+        for c in [c for c in op if c not in keep]:
+            ep = op.pop(c)
+            self._rs_event(now, "cap_rest", c, "episode", round(ep["rew"], 4), dict(ep, end=now))
 
     def _rs_unload(self, picked, want, stake, use):
         """The unload guard: while the holdings cap is on, the side that adds to a small holding (under its limit). Shadow:
@@ -3536,12 +3628,36 @@ class PaperTests:
             verdict = "PUSH" if won >= RS_RANK_WIN and sum(diff) > 0 else "HOLD"
         cards.append({"key": "fill_rank", "verdict": verdict, "days": len(R), "need": RS_RANK_DAYS,
                       "facts": {"won": won, "days": len(R), "mean": round(sum(diff) / len(diff), 2) if diff else None, "rows": R[-7:]}})
+        # cap_rest (its own window)
+        st2 = self.rs_caprest_start()
+        d2 = max(0.0, (now - st2) / 86400)
+        eps2 = [{"rew": v, "cid": c} for c, v in self.db.execute(
+            "SELECT cid, value FROM rs_events WHERE guard='cap_rest' AND kind='episode' AND ts>=?", (st2,)).fetchall()]
+        eps2 += [{"rew": e["rew"], "cid": c} for c, e in (self._rs.get("cr_open") or {}).items()]
+        rew2 = sum(e["rew"] for e in eps2)
+        marked, nf = 0.0, 0
+        for c, d in self.db.execute("SELECT cid, detail FROM rs_events WHERE guard='cap_rest' AND kind='fill' AND ts>=?", (st2,)).fetchall():
+            x = json.loads(d or "{}")
+            s_ = self.mm.get(c)
+            mark = s_.get("mid") if s_ else None
+            if mark is None:
+                r = self.db.execute("SELECT mid, outcome FROM mm_markets WHERE cid=?", (c,)).fetchone()
+                mark = r and (r[1] if r[1] is not None else r[0])
+            if mark is not None and x.get("px") is not None:
+                marked += fill_pnl("buy" if x.get("side") == "yes" else "sell", x["px"], x.get("sh") or 0.0, mark)
+                nf += 1
+        verdict = "testing"
+        if d2 >= RS_DAYS:
+            verdict = ("PUSH" if rew2 + marked < 0 else "HOLD") if (len(eps2) >= 2 and nf >= 2) else "DEFAULT-HOLD"
+        cards.append({"key": "cap_rest", "verdict": verdict, "days": round(d2, 2), "need": RS_DAYS, "start": st2,
+                      "facts": {"hours": round(n.get("caprest_min", 0) / 60, 1), "episodes": len(eps2), "fills": nf,
+                                "reward": round(rew2, 2), "marked": round(marked, 2), "net": round(rew2 + marked, 2)}})
         names = {k: (nm, what) for k, nm, what in RS_GUARDS}
         for c in cards:
             c["name"], c["what"] = names[c["key"]]
             c["live"] = use.get("theme_cap") if c["key"] == "theme" else bool(use.get(c["key"]))
             c["progress"] = round(min(1.0, (c["days"] or 0) / c["need"]), 3)
-            c["ends"] = start + c["need"] * 86400
+            c["ends"] = c.get("start", start) + c["need"] * 86400
         return {"start": start, "now": now, "cards": cards, "nvda_now": bool(self._rs.get("nvda")),
                 "catalysts": self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]}
 
@@ -3627,7 +3743,7 @@ class PaperTests:
                 "fill_x": BRAIN_FILL_X, "reward_x": BRAIN_REWARD_X}
 
     BRAIN_KINDS = ("canary", "family", "jump", "stale", "unscored", "demote", "swap", "pick", "merge", "merge_failed", "no_reward",
-                   "cancel_stuck", "cancel_cleared", "cancel_orphan")
+                   "cancel_stuck", "cancel_cleared", "cancel_orphan", "unload")
 
     def brain_view(self, now=None):
         """The card "the living brain": what of it is on in real money, what its senses did today, the research's
@@ -3682,7 +3798,32 @@ class PaperTests:
                           "stale_s": BRAIN_WS_STALE, "per_family": BRAIN_PER_FAMILY},
                 "last_swap": (B or {}).get("last_swap"), "now": now,
                 "held": (self.__dict__.get("_brain_full") or (None, False))[0], "full": (self.__dict__.get("_brain_full") or (None, False))[1],
-                "hold_cap": BRAIN_HOLD_CAP, "per_theme": BRAIN_PER_THEME, "min_stay_h": BRAIN_MIN_STAY / 3600}
+                "hold_cap": BRAIN_HOLD_CAP, "per_theme": BRAIN_PER_THEME, "min_stay_h": BRAIN_MIN_STAY / 3600,
+                "unload": self._unload_view(key, now)}
+
+    def _unload_view(self, key, now):
+        """The unload pass on the card: its markets now (held, resting), and its fills today and since it began, with what
+        they made against what the shares cost."""
+        mk = []
+        for c in list(self.__dict__.get("_unload") or []):
+            s = self.mm.get(c)
+            if s:
+                mk.append({"cid": c, "q": s["m"]["q"], "net": round(self._live_net(c), 1),
+                           "resting": sum(1 for k in list(self.live_orders) if k[0] == c)})
+        day0 = _day_ts(_day(now))
+        fills = {"today": [0, 0.0, 0.0], "all": [0, 0.0, 0.0]}
+        if key:
+            for ts, d, cost in self.db.execute("SELECT ts, detail, cost FROM live_trades WHERE test=? AND status='filled' "
+                                               "AND json_extract(detail, '$.unload')", (key,)).fetchall():
+                x = json.loads(d)
+                sh, px, avg = float(x.get("shares") or 0), float(x.get("price") or 0), x.get("avg")
+                pnl = 0.0 if avg is None else (px - avg) * sh if x.get("side") == "sell" else (avg - px) * sh
+                for w in (("today", "all") if ts >= day0 else ("all",)):
+                    fills[w][0] += 1
+                    fills[w][1] += -(cost or 0.0)
+                    fills[w][2] += pnl
+        return {"markets": mk, "max": UNLOAD_MAX, "min_value": UNLOAD_MIN_VALUE,
+                "fills": {k: {"n": v[0], "cash": round(v[1], 2), "pnl": round(v[2], 2)} for k, v in fills.items()}}
 
     def brain_set(self, action, now=None):
         """The owner's buttons: "push" (each idea the research proved goes on in real money, each it failed goes off),
@@ -3821,7 +3962,9 @@ class PaperTests:
                        held=held and {"reason": held.get("reason"), "ts": held.get("ts")},
                        resting=len(self.live_orders) if w.get("live") else 0,
                        quoting=[{"q": self.mm[c]["m"]["q"], "rate": self.mm[c]["m"]["rate"], "net": round(self._live_net(c), 1),
-                                 "resting": sum(1 for k in list(self.live_orders) if k[0] == c)} for c in list(self.live_pick) if c in self.mm]
+                                 "resting": sum(1 for k in list(self.live_orders) if k[0] == c),
+                                 **({"unload": True} if c not in self.live_pick else {})}
+                                for c in list(dict.fromkeys(list(self.live_pick) + list(self.__dict__.get("_unload") or []))) if c in self.mm]
                        if w.get("live") else [])
             # (the share of today its orders were in the book, the owner's markets each: the reviews of 26.11.2026 found
             #  "step" out of the book much of the day, stepping aside after anyone's trade)

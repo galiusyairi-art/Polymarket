@@ -17740,7 +17740,8 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual(T._rs["open"]["c2"]["caps"], [120.0, 150.0])  # (the theme guard would have kept us out of it)
             V = T.rs_view(self.T0 + 60)
             self.assertEqual({c["key"]: c["verdict"] for c in V["cards"]},
-                             {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing"})
+                             {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
+                              "cap_rest": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -17753,6 +17754,84 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual(T._rs_hit(T.mm["c2"], when - 3600), {"catalyst"})
             self.assertEqual(T._rs_hit(T.mm["c2"], when + 3 * 3600), set())
             self.assertIn("error", T.rs_catalyst_add("(", "2026-12-10T15:00:00Z"))
+
+    def test_past_the_cap_the_holdings_outside_the_pick_rest_a_sale_never_a_buy(self):
+        # (the owner, 29.11.2026, after the panel's review: the NVIDIA holdings kept out of the pick by the theme and family
+        #  limits sat with no sale, and the rewards fell near zero for 8 hours)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=1)
+            T.trader.bal = 5.0  # (no cash for any buy)
+            T.trader.shares_of = {"Yc1": 1000.0, "Yc2": 100.0}
+            T._live_trade(self.T0 - 100, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 1000.0}, 500.0, "filled")
+            T._live_trade(self.T0 - 100, "mm:step", "c2", {"side": "buy", "price": 0.4, "shares": 100.0}, 40.0, "filled")
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}, self.T0)
+            self.assertEqual(len(T.live_pick), 1)
+            out = ({"c1", "c2"} - set(T.live_pick)).pop()
+            self.assertEqual(T._unload, [out])
+            o = T.live_orders[(out, "no")]
+            self.assertTrue(o["sell"] and o["unload"])  # (a sale of the Yes held, at our ask)
+            self.assertEqual(o["token"], "Y" + out)
+            self.assertFalse([k for k, v in T.live_orders.items() if k[0] == out and not v.get("sell")])  # (never a buy)
+            self.assertNotIn("c3", T._unload)  # (nothing held there)
+            ev = T.db.execute("SELECT detail FROM brain_events WHERE kind='unload'").fetchone()
+            self.assertEqual(json.loads(ev[0])["in"], [out])
+            mk = T.winner_view("mm:step", T.winners()["mm:step"], self.T0)["quoting"]
+            self.assertTrue(any(m.get("unload") for m in mk))
+            # 50 of them bought from us: recorded as the pass's, with what the shares cost
+            T.trader.matched[o["id"]] = 50.0
+            T.status["mm"]["ws"] = self.T0 + 60
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}, self.T0 + 60)
+            d = json.loads(T.db.execute("SELECT detail FROM live_trades WHERE status='filled' ORDER BY id DESC LIMIT 1").fetchone()[0])
+            self.assertTrue(d["unload"])
+            avg = 0.4 if out == "c2" else 0.5
+            self.assertAlmostEqual(d["avg"], avg)
+            F = T.brain_view(self.T0 + 60)["unload"]["fills"]["all"]
+            self.assertEqual((F["n"], F["cash"], F["pnl"]), (1, 26.0, round((0.52 - avg) * 50, 2)))
+            # the cap off (the shares sold elsewhere): the pass's sale is taken out
+            T._live_trade(self.T0 + 90, "mm:step", "c1", {"side": "sell", "price": 0.5, "shares": 950.0}, -475.0, "filled")
+            T.status["mm"]["ws"] = self.T0 + 120
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}, self.T0 + 120)
+            self.assertEqual(T._unload, [])
+            self.assertFalse([k for k, v in T.live_orders.items() if v.get("unload")])
+            self._settle()
+        with tempfile.TemporaryDirectory() as tmp:  # (a market in its last days: held to its end, no sale)
+            P, T = self._brain(tmp, ("c1", "c2"), n=1)
+            T.trader.bal = 5.0
+            T.trader.shares_of = {"Yc1": 1000.0, "Yc2": 1000.0}
+            T._live_trade(self.T0 - 100, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 1000.0}, 500.0, "filled")
+            T._live_trade(self.T0 - 100, "mm:step", "c2", {"side": "buy", "price": 0.5, "shares": 1000.0}, 500.0, "filled")
+            for c in ("c1", "c2"):
+                T.mm[c]["m"]["end_ts"] = self.T0 + 86400
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK}, self.T0)
+            self.assertEqual(T._unload, [])
+            self._settle()
+
+    def test_the_cap_counting_resting_buys_is_a_shadow_card_decided_by_its_rule(self):
+        # (the owner, 29.11.2026: the cap counted the shares held only, and fills of buys resting when it was crossed took
+        #  it from $400 to $550)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=2)
+            T.set_meta("rs_caprest_start", self.T0 - 10)
+            T._live_trade(self.T0 - 100, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 600.0}, 300.0, "filled")
+            T.live_orders[("c1", "yes")] = {"id": "x1", "price": 0.5, "shares": 300.0, "matched": 0.0, "token": "Yc1",
+                                            "since": self.T0 - 60, "test": "mm:step"}  # ($150 resting: $450 with what is held)
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}, self.T0)
+            self.assertFalse(T.brain_view(self.T0)["full"])  # (the real cap: $300 held, off)
+            self.assertTrue(T._caprest_on)
+            opened = [c for c in T._rs["cr_open"]]
+            self.assertTrue(opened and "c1" not in opened)  # (a market entered that the shadow cap would have kept out)
+            card = next(c for c in T.rs_view(self.T0 + 60)["cards"] if c["key"] == "cap_rest")
+            self.assertEqual((card["verdict"], card["facts"]["episodes"]), ("testing", len(opened)))
+            # three days on: its entries' fills cost more than they earned: PUSH, and the button turns it on
+            T._rs["cr_open"].clear()
+            for i, c in enumerate(("c2", "c3")):
+                T._rs_event(self.T0 + 100 + i, "cap_rest", c, "episode", 0.5, {})
+                T._rs_event(self.T0 + 100 + i, "cap_rest", c, "fill", 60.0, {"side": "yes", "px": 0.6, "sh": 100.0})
+            later = self.T0 + 3 * 86400 + 60
+            card = next(c for c in T.rs_view(later)["cards"] if c["key"] == "cap_rest")
+            self.assertEqual((card["verdict"], card["facts"]["net"]), ("PUSH", -19.0))
+            self.assertIn("cap_rest", [t["key"] for t in T.brain_view(later)["todo"]])
+            self._settle()
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
         # (the owner, 29.11.2026: "a system that lets you see all the data, to the last second"; read only, its own key)

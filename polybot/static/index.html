@@ -6884,7 +6884,8 @@ const BRAIN_EV = { canary: ["🐤", "הקנרית", "האחרים משכו את 
   demote: ["💤", "שילמו פחות", "פולימרקט שילמה פחות מחצי מהחישוב שלנו: השוק בהפסקה של יום"],
   swap: ["🔄", "החלפת שוק", "נמצא שוק טוב פי 2: הוחלף"], pick: ["📋", "בחירת שווקים", "רשימת השווקים עודכנה"],
   merge: ["🔗", "מיזוג", "זוגות כן+לא מוזגו חזרה ל-$1"], merge_failed: ["⚠️", "מיזוג נכשל", "המיזוג לא הצליח: ננסה שוב מחר"],
-  no_reward: ["⏸", "בלי תגמול", "ההוראות לא הרוויחו: יצאנו לחצי שעה"] };
+  no_reward: ["⏸", "בלי תגמול", "ההוראות לא הרוויחו: יצאנו לחצי שעה"],
+  unload: ["📤", "פריקת מלאי", "רשימת השווקים שבהם מוכרים מניות תקועות השתנתה"] };
 const rhBar = (f, tone) => `<div class="mk-bar ${tone || ""}"><i style="width:${Math.max(0, Math.min(100, (f || 0) * 100)).toFixed(1)}%"></i></div>`;
 const rhDate = (ts) => new Date(ts * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });
 const rhLeft = (ts, now) => { const d = (ts - now) / 86400; return d <= 0 ? "עכשיו" : d < 1 ? `${Math.max(1, Math.round(d * 24))} שעות` : `${Math.ceil(d)} ימים`; };
@@ -6901,7 +6902,7 @@ function brainCard(V, now) {
       <div class="f">${lead}.<br>ימים שבהם הוביל: <b>${t.days_ahead}</b> מתוך ${t.days_done} · מילויים ${t.mine.fills} מול ${t.theirs.fills}</div>
       <div style="margin-top:6px"><span class="rc-chip ${U[t.key] ? "live" : ""}">${U[t.key] ? "💵 פועל בכסף האמיתי" : "⏸ כבוי בכסף האמיתי"}</span></div></div>`;
   }).join("");
-  const senses = ["canary", "family", "jump", "stale", "unscored", "demote", "swap", "merge"].map((k) => `<span class="rc-sense" title="${BRAIN_EV[k][2]}">${BRAIN_EV[k][0]} ${BRAIN_EV[k][1]}<b>${D[k] || 0}</b></span>`).join("");
+  const senses = ["canary", "family", "jump", "stale", "unscored", "demote", "swap", "merge", "unload"].map((k) => `<span class="rc-sense" title="${BRAIN_EV[k][2]}">${BRAIN_EV[k][0]} ${BRAIN_EV[k][1]}<b>${D[k] || 0}</b></span>`).join("");
   const rules = [
     U.near ? "<b>איפה מציעים:</b> שורה אחת מאחורי המחיר הכי טוב בכל צד. לא ראשונים בתור (שם כל מוכר פוגע בנו קודם), ולפחות שורה וחצי בתוך אזור התגמול (בקצה שלו לא מקבלים כלום)." : "<b>איפה מציעים:</b> באמצע אזור התגמול.",
     U.cheap ? "<b>רק הצד הזול:</b> כשהמחיר בין 12¢ ל-35¢ (או בין 65¢ ל-88¢) מציעים רק על הצד הזול. לא קונים את הצד היקר, שבו המילויים הפסידו הכי הרבה." : null,
@@ -6910,6 +6911,10 @@ function brainCard(V, now) {
     `<b>תקרת מלאי:</b> כשהמניות שמחזיקים (לא כולל זוגות) שוות יותר מ-${usd(V.hold_cap || 400)}, לא נכנסים לשווקים חדשים: מקום פנוי הולך רק לשוק שכבר מחזיקים בו מניות, שם ההוראות סוגרות זוגות שממוזגים חזרה לכסף. עכשיו: ${V.held == null ? "–" : usd(V.held)}${V.full ? " · <b class='neg'>התקרה הושגה</b>" : ""}.`,
     `<b>שומרים על התגמול:</b> שוק שפולימרקט משלמת בו פחות מחצי מהחישוב שלנו יוצא להפסקה של ${R.demote_h || 24} שעות. פעם ב-5 דקות שואלים את פולימרקט על כל הוראה אם היא מזכה, והוראה שלא, פעמיים ברצף, יוצאת לחצי שעה.`,
     `<b>סוגרים בלי מזומן:</b> בשוק שמחזיקים בו מעבר למגבלה, ההוראה שסוגרת את הפוזיציה היא הצעת מכירה של המניות שמחזיקים (שורה אחת מאחורי המחיר הכי טוב). היא לא צריכה מזומן, מזכה באותו תגמול, והכסף חוזר כשקונים מאיתנו.`,
+    (() => { const L = V.unload || {}, M = L.markets || [], F = L.fills || {}, t = F.today || {}, a = F.all || {};
+      return `<b>פורקים מלאי תקוע:</b> כשהתקרה פעילה, בשווקים שמחזיקים בהם מניות (מעל ${usd(L.min_value || 5)}) אבל הם מחוץ לרשימה, עומדת הצעת מכירה של המניות. אף פעם לא קנייה. לכל היותר ${L.max || 10} שווקים, הגדולים קודם, לא ב-${R.days_left || 3} הימים האחרונים של שוק. `
+        + (M.length ? `עכשיו ב-${M.length}: ${M.map((m) => esc(m.q)).join(" · ")}.` : "עכשיו: אין.")
+        + ` נמכר היום: ${t.n || 0} מילויים, ${usd(t.cash || 0)} חזרו למזומן (${signedUsd(t.pnl || 0)} מול מה שהמניות עלו). מאז ההתחלה: ${a.n || 0}, ${usd(a.cash || 0)}, ${signedUsd(a.pnl || 0)}.`; })(),
     `<b>ממזגים זוגות:</b> כל זוג כן + לא שנקנה חוזר ל-$1, בלי עמלה. מוזגו ${Number(V.merged || 0).toFixed(0)} זוגות; מחכים למיזוג: ${Number(V.pairs || 0).toFixed(0)}.`,
   ].filter(Boolean).map((x) => `<li>${x}</li>`).join("");
   const why = Object.entries(V.left_why || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="rc-sense">${esc(k)}<b>${n}</b></span>`).join("");
@@ -6944,6 +6949,7 @@ function rsFacts(c) {
   if (c.key === "theme") return `${F.episodes} כניסות שהשומר היה חוסם, ${F.hours} שעות בשווקים האלה. התגמול שהיו מכניסות: בתקרה של $120: ${usd((F.cost || {})["120.0"] || 0)}, בתקרה של $150: ${usd((F.cost || {})["150.0"] || 0)}, מול ${usd(F.paid || 0)} תגמול בסך הכול. ${F.sample ? "יש מספיק נתונים." : "עוד אין מספיק נתונים (צריך 4 כניסות, 24 שעות, ביומיים שונים)."}`;
   if (c.key === "unload") return `${F.hours} שעות שבהן הצד שמוסיף היה יוצא · ${F.fills} מילויים שהיו נמנעים (${usd(F.avoided || 0)}) · תגמול שהיה הולך לאיבוד, בהערכה: ${usd(F.cost || 0)}.`;
   if (c.key === "nvda" || c.key === "catalyst") return F.flagged ? `${(F.flagged * 100).toFixed(1)}% מהזמן מסומן, ובו ${(F.loss_share * 100).toFixed(1)}% מההפסד של המילויים במעבדה${F.ratio != null ? ` (פי ${F.ratio})` : ""}. נשמר אם פי 3 ומעלה, ופחות מ-10% מהזמן.` : "עוד לא היה זמן מסומן.";
+  if (c.key === "cap_rest") return `${F.hours} שעות שבהן התקרה הייתה דולקת רק בזכות הוראות הקנייה · ${F.episodes} כניסות לשווקים שהיא הייתה חוסמת · ${F.fills} מילויי קנייה שם (${signedUsd(F.marked || 0)} לפי המחיר עכשיו) · תגמול שהרוויחו: ${usd(F.reward || 0)} · יחד: ${signedUsd(F.net || 0)}. נכנס אם יחד במינוס (הכניסות עלו יותר ממה שהרוויחו); צריך לפחות 2 כניסות ו-2 מילויים.`;
   if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
   return "";
 }
@@ -6958,7 +6964,7 @@ function rsCard(R, now) {
   const cats = (R.catalysts || []).map((x) => `<li>${esc(x.what || x.q)} · <span dir="ltr">${esc(x.when)}</span> (מ-${x.pre} שעות לפני עד ${x.post} אחרי)</li>`).join("");
   return `<div class="rc">
     <div class="rc-top"><h3>🧪 שומרים חדשים · בצל</h3><span class="rc-chip">${R.nvda_now ? "📈 אנבידיה מסומנת עכשיו" : "המסחר לא משתנה"}</span></div>
-    <p class="rc-what">חמישה שומרים שהצוות הציע. הם רצים לצד הבוט ורושמים מה היו עושים, בלי לגעת במסחר. כל אחד נשפט לפי כלל שנקבע מראש, ומה שהוכח נכנס לכסף האמיתי בכפתור "דחוף" שלמעלה.</p>
+    <p class="rc-what">שישה שומרים שהצוות הציע. הם רצים לצד הבוט ורושמים מה היו עושים, בלי לגעת במסחר. כל אחד נשפט לפי כלל שנקבע מראש, ומה שהוכח נכנס לכסף האמיתי בכפתור "דחוף" שלמעלה.</p>
     <div class="rc-ideas">${rows}</div>
     <details><summary>לוח האירועים (${(R.catalysts || []).length})</summary><ul class="rc-rules">${cats}</ul>
       <div class="rc-acts"><input id="rs-cq" placeholder="מילים מהשאלה (למשל israel.*government)" style="min-width:220px"><input id="rs-cw" type="datetime-local" title="שעת האירוע, UTC"><input id="rs-cd" placeholder="מה האירוע"><button class="btn small" data-rs-add="1">➕ הוסף אירוע</button></div>
@@ -7703,7 +7709,7 @@ function winReal(w) {
       ${ptStat("שולם מתוך החזוי", R.ratio == null ? "–" : `${Math.round(R.ratio * 100)}%`)}${ptStat("החלק שלנו בקופה: אנחנו / פולימרקט", `<bdi dir="ltr">${pct(R.share_mine)} / ${pct(R.share_theirs)}</bdi>`)}
       ${ptStat(`מילויים אמיתיים (${R.fills})`, signedUsd(R.fills_pnl), R.fills_pnl < 0 ? "neg" : "pos")}${ptStat("נטו אמיתי: תגמולים ששולמו + מילויים", signedUsd(R.net), R.net < 0 ? "neg" : "pos")}</div>
     ${verdict}
-    ${w.live ? `<p class="help" style="margin:6px 0 0">${w.resting} הוראות עומדות עכשיו בספרים${(w.quoting || []).length ? ` · השווקים: ${w.quoting.map((m) => `${esc(m.q)}${m.net ? ` (מחזיק ${m.net > 0 ? "כן" : "לא"} ${Math.abs(m.net)})` : ""}`).join(" · ")}` : ""}</p>` : ""}
+    ${w.live ? `<p class="help" style="margin:6px 0 0">${w.resting} הוראות עומדות עכשיו בספרים${(w.quoting || []).length ? ` · השווקים: ${w.quoting.map((m) => `${m.unload ? "📤 " : ""}${esc(m.q)}${m.net ? ` (מחזיק ${m.net > 0 ? "כן" : "לא"} ${Math.abs(m.net)}${m.unload ? ", בפריקה" : ""})` : ""}`).join(" · ")}` : ""}</p>` : ""}
     ${(R.days || []).length ? `<table class="pt-table"><tr><th>יום (UTC)</th><th>דקות בספר</th><th>חזינו</th><th>שולם</th></tr>${R.days.map((d) => `<tr><td class="nowrap">${d.day}</td><td>${d.minutes.toLocaleString("en-US")}</td><td>${usd(d.predicted)}</td><td>${d.paid == null ? "ממתין" : usd(d.paid)}${d.done ? "" : " ⏳"}</td></tr>`).join("")}</table>` : ""}`;
 }
 function winnersRender() {
