@@ -2310,8 +2310,19 @@ class PaperTests:
             # (25.11.2026: Polymarket didn't confirm the cancel, so it may still rest in the book. Until then it was
             #  forgotten here; now it stays the market's order: nothing new is placed on that side of that market, the
             #  cancel is tried again at the next minute, and what sellers take of it meanwhile is recorded)
+            # (1.472: each such order recorded once, with what Polymarket answered, and again when it is cleared: the owner,
+            #  29.11.2026, of "6 orders whose cancel Polymarket didn't confirm" shown for days)
+            if not o.get("out"):
+                self._brain_event(now, key[0], "cancel_stuck", {"side": key[1], "price": o["price"], "order": str(o["id"])[:18],
+                                                                "error": str(getattr(self.trader, "last_error", "") or "")[-240:]})
             o["out"] = o.get("out") or now
-            self.live_orders.setdefault(key, o)
+            o["tries"] = (o.get("tries") or 0) + 1
+            other = self.live_orders.setdefault(key, o)
+            if other is not o and not o.get("orphan"):
+                o["orphan"] = True  # (a new order took its place meanwhile: this one is no longer followed)
+                self._brain_event(now, key[0], "cancel_orphan", {"side": key[1], "order": str(o["id"])[:18]})
+        elif o.get("out"):
+            self._brain_event(now, key[0], "cancel_cleared", {"side": key[1], "after": round(now - o["out"]), "tries": o.get("tries") or 0})
         if save:
             self._live_save()
 
@@ -2923,8 +2934,12 @@ class PaperTests:
                 continue
             s = self.mm.get(cid)
             mid = s.get("mid") if s else None
-            if s is None or mid is None:
-                continue  # (settled or let go: not held in a running market)
+            if mid is None:  # (1.472: a market let go, its pool gone, is still held: its last price. Till then it fell out of
+                #  the count and the cap could lift with nothing really less held; the audit of 29.11.2026)
+                r = self.db.execute("SELECT mid, outcome FROM mm_markets WHERE cid=?", (cid,)).fetchone()
+                if not r or r[1] is not None or r[0] is None:
+                    continue  # (settled: no longer held in a running market)
+                mid = r[0]
             out[cid] = abs(n) * (mid if n > 0 else 1 - mid)
         return out
 
@@ -2951,12 +2966,22 @@ class PaperTests:
         rank = sorted(S, key=lambda c: -S[c])
         top = set(rank[:2 * n])
         entered, left = B.setdefault("entered", {}), B.setdefault("left", {})
+        # (1.472: a market picked before the stay rule began had no time of entry, and counted as entered "now" at every
+        #  look: young for ever, never ranked out, never swapped; the audit of 29.11.2026. Its stay starts at the first look)
+        for c in self.live_pick:
+            if c not in entered:
+                entered[c] = now
+                changed = True
         t0 = self.__dict__.setdefault("_brain_t0", now)
         rested = self.__dict__.setdefault("_brain_rested", {})
         for k in list(self.live_orders):
             rested[k[0]] = now
         held = self._brain_held(key)
         full = sum(held.values()) >= BRAIN_HOLD_CAP
+        # (1.472: past the cap a free place goes only to a market holding enough that its orders there pair what is held:
+        #  past the per-market limit (MM_EXPOSURE at the stake), where only that side is quoted. Till then a market with a
+        #  few shares counted as held, quoted both sides in full and could add a whole order; the audit of 29.11.2026)
+        pairing = MM_EXPOSURE * stake / MM_CAPITAL
         self._brain_full = (round(sum(held.values()), 2), full)
         fam = lambda c: self.mm[c]["m"].get("fam") or c
         theme = {c: self._brain_theme(c) for c in set(S) | set(self.live_pick) if c in self.mm}
@@ -2987,7 +3012,7 @@ class PaperTests:
         for c in rank:
             if len(keep) >= n:
                 break
-            if c in keep or S[c] <= 0 or now - left.get(c, 0) < BRAIN_REENTER or (full and c not in held):
+            if c in keep or S[c] <= 0 or now - left.get(c, 0) < BRAIN_REENTER or (full and held.get(c, 0.0) < pairing):
                 continue
             if fits(c, keep):
                 keep.append(c)
@@ -3159,7 +3184,8 @@ class PaperTests:
                 "ends": t0 + BRAIN_TEST_DAYS * 86400, "progress": round(min(1.0, days / BRAIN_TEST_DAYS), 3), "tests": tests,
                 "fill_x": BRAIN_FILL_X, "reward_x": BRAIN_REWARD_X}
 
-    BRAIN_KINDS = ("canary", "family", "jump", "stale", "unscored", "demote", "swap", "pick", "merge", "merge_failed", "no_reward")
+    BRAIN_KINDS = ("canary", "family", "jump", "stale", "unscored", "demote", "swap", "pick", "merge", "merge_failed", "no_reward",
+                   "cancel_stuck", "cancel_cleared", "cancel_orphan")
 
     def brain_view(self, now=None):
         """The card "the living brain": what of it is on in real money, what its senses did today, the research's

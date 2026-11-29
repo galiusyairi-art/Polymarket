@@ -17523,6 +17523,25 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual(T.live_pick, ["c3"])  # ($500 held, past the $400 cap: only where shares are held)
             self.assertTrue(T.brain_view(self.T0)["full"])
 
+    def test_the_caps_three_holes_closed(self):
+        # (the audit of 29.11.2026: a few shares counted as held; a market let go fell out of the count; a market picked before
+        #  the stay rule began was young for ever)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3", "c4"), n=2)
+            T._live_trade(self.T0 - 100, "mm:step", "c3", {"side": "buy", "price": 0.5, "shares": 900.0}, 450.0, "filled")
+            T._live_trade(self.T0 - 100, "mm:step", "c2", {"side": "buy", "price": 0.5, "shares": 10.0}, 5.0, "filled")  # ($5 held)
+            T.mm_read({"Yc" + str(i): self.BOOK for i in range(1, 5)}, self.T0)
+            self.assertEqual(T.live_pick, ["c3"])  # (c2's $5 doesn't make it a market that pairs: not taken past the cap)
+            # c3 let go (its pool gone): still held, at its last price
+            T.mm.pop("c3")
+            T.db.execute("UPDATE mm_markets SET mid=0.5 WHERE cid='c3'")
+            self.assertAlmostEqual(T._brain_held("mm:step")["c3"], 450.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2"), n=1)
+            T.live_pick = ["c1"]  # (picked before the stay rule: no time of entry)
+            T.mm_read({"Yc1": self.BOOK, "Yc2": self.BOOK}, self.T0)
+            self.assertEqual(T.winners()["mm:step"]["brain"]["entered"]["c1"], self.T0)
+
     def test_pairs_are_merged_back_into_cash_and_kept_out_of_the_trades(self):
         with tempfile.TemporaryDirectory() as tmp:
             P, T = self._brain(tmp)
