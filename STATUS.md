@@ -1,8 +1,30 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.488. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.489. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## flat_exit (1.489, shadow only): the owner's "never stuck"
+- **The panel's answer:** a rewards maker can't be flat all the time. The realistic target is inventory
+  of about $150–250, with most of it closed within about a day.
+- **The card:** each lab "near" fill from 1.12 is sold in the shadow, as a maker at the best price on the
+  other side, 6 h (E6) or 24 h (E24) after the fill. The order is re-joined every 10 min and only fills
+  past the queue; an optimistic count is kept beside it. It is compared with HOLD.
+- **The rule:** after 7 days (up to 14), with 40 fills at least a day old over 5 days and 2 themes:
+  - PUSH if the arm's P&L ≥ HOLD − 1% of the money bought, the median time to flat is ≤ 24 h, 90% are
+    flat within 72 h, and both halves of the window agree;
+  - HOLD if P&L < HOLD − 2.5%.
+- **If it is pushed,** with the owner's yes, the live package is:
+  - a stepped maker sale;
+  - smaller orders (min_size);
+  - a total cap of $250 and a per-market limit counted in shares;
+  - the unload pass always on, selling at cost + 1c or better.
+- **Research round of 30.11** (practitioners, literature, our data):
+  - Rewards ≈ fill losses is the textbook equilibrium. Any surplus comes only from market selection
+    (toxicity per reward dollar, competition).
+  - Practitioners exclude thin, trending price-level markets like ours.
+  - Proposed shadow cards: a per-market net(δ) optimiser, a sweep guard, GLFT skew with the 1/3 rule,
+    queue keeping, and a toxicity score.
 
 ## IB Gateway login (30.11, 1.485–1.486)
 - **The owner wants** a smooth reconnect using only what exists, with no new user. He is fine approving

@@ -17798,7 +17798,7 @@ class LivingBrainTest(unittest.TestCase):
                              {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
                               "cap_rest": "testing", "theme_jump": "testing", "pol_deadline": "testing", "ornn_fv": "testing",
                               "nvda_fv": "testing", "unload_pass": "testing", "ornn_drift": "testing", "ornn_stale": "testing",
-                              "ornn_brier": "testing"})
+                              "ornn_brier": "testing", "flat_exit": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -17963,6 +17963,36 @@ class LivingBrainTest(unittest.TestCase):
             day = P._day_ts(P._day(P.RS2_START + 86400))
             self.assertEqual(T._rs_hit(T.mm["c1"], day + 5 * 3600), {"catalyst"} | ({"nvda"} if T._rs.get("nvda") else set()))
             self.assertEqual(T._rs_hit(T.mm["c1"], day + 8 * 3600) - {"nvda"}, set())
+
+    def test_flat_exit_sells_each_lab_fill_in_the_shadow_after_hours_past_the_queue(self):
+        # (the owner, 30.11.2026: "never invested, the money never stuck"; shadow only)
+        from polybot import papertests as PT
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1",), n=1)
+            t0 = PT.FLAT_START + 3600
+            T.mm["c1"]["st"] = {"bb": 0.49, "ba": 0.51, "bbs": 500.0, "bas": 300.0, "mid": 0.5}
+            T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, m60, var) VALUES (?,?,?,?,?,?,?)", (t0, "c1", "buy", 0.49, 100.0, -1.0, "near"))
+            T._flat_minute(t0 + 3 * 3600)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM flat_exit").fetchone()[0], 0)  # (not 6 hours yet)
+            T._rs["flat_at"] = 0.0
+            T._flat_minute(t0 + 6 * 3600 + 60)
+            row = T.db.execute("SELECT arm, price, queue, left FROM flat_exit").fetchone()
+            self.assertEqual(row[:3], ("E6", 0.51, 300.0))  # (Yes held: sold at the best ask, behind its 300)
+            k = row[3]
+            T._flat_print("c1", 0.51, 200, "BUY", t0 + 6 * 3600 + 120)  # (at our price, inside the queue: optimistic only)
+            left, left_opt = T.db.execute("SELECT left, left_opt FROM flat_exit").fetchone()
+            self.assertEqual((round(left, 6), left_opt), (round(k, 6), 0.0))
+            T._flat_print("c1", 0.49, 50, "SELL", t0 + 6 * 3600 + 150)  # (the other side: nothing)
+            T._flat_print("c1", 0.52, 10, "BUY", t0 + 6 * 3600 + 180)  # (through our price: all that is left)
+            left, got, tf = T.db.execute("SELECT left, got, t_flat FROM flat_exit").fetchone()
+            self.assertEqual((left, round(got, 4), tf), (0.0, round(0.51 * k, 4), t0 + 6 * 3600 + 180))
+            T.db.execute("UPDATE mm_markets SET mid=0.45 WHERE cid='c1'")
+            v, F = T._flat_view(t0 + 86400 + 60)
+            A = F["arms"]["E6"]
+            self.assertEqual(A["fills"], 1)
+            self.assertAlmostEqual(A["pnl"], round((0.51 - 0.49) * k, 2))  # (sold at 0.51: +2c a share)
+            self.assertAlmostEqual(A["hold"], round((0.45 - 0.49) * k, 2))  # (held, marked at 0.45: -4c)
+            self.assertEqual((v, A["median_h"]), ("testing", 6.0))
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
         # (the owner, 29.11.2026: "a system that lets you see all the data, to the last second"; read only, its own key)

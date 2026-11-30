@@ -345,10 +345,25 @@ RS_DAYS = 3
 #   unload_pass: the unload pass (1.477), checked RS_DAYS after it began: KEEP with 3 fills of its own and the holdings under
 #     BRAIN_HOLD_OFF; else ESCALATE (a sale at the best ask after a day held, to be tried in the shadow).
 RS_LONG_DAYS = 7
+FLAT_START = 1796083200.0  # (1.12.2026 00:00 UTC, with the brain's new comparison)
+FLAT_ARMS = (("E6", 6), ("E24", 24))
+FLAT_REPEG = 600
+FLAT_DAYS = 7
+FLAT_MAX = 14
+FLAT_MIN_FILLS = 40
 RS_MIN_FLAGGED = 10
 RS_TJ_COOL = 600
 RS_POL_DAYS = 14
-RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass", "ornn_drift", "ornn_stale", "ornn_brier")
+RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass", "ornn_drift", "ornn_stale", "ornn_brier",
+                  "flat_exit")
+# flat_exit (1.489; the owner, 30.11.2026: "a mechanism where we are never invested, the money never stuck", the panel's
+# design, his "yes, build the shadow card"): each of the lab's "near" fills from FLAT_START, its shares at a real order's
+# size, sold back as a maker in the shadow: E6 / E24 join the best price on the other side FLAT_ARMS hours after the fill
+# (re-joined every FLAT_REPEG while unfilled), against HOLD (kept, marked at the middle). A shadow sale fills only past the
+# queue that stood at its price (a print through it fills all that is left); the optimistic count (any print at it) beside.
+# After FLAT_DAYS days (to FLAT_MAX), with FLAT_MIN_FILLS fills a day old or more on 5 days and 2 themes: PUSH an arm if its
+# P&L is at least HOLD's less 1% of the money bought, its median time to flat 24 hours or less, 90% flat within 72 hours,
+# and both halves of the window say so; HOLD if it is under HOLD's by more than 2.5%. Live only with the owner's yes.
 # The Ornn backtest of 30.11.2026 (8 resolved months: no proven edge; about 20% of a publication's move came in the 12 hours
 # after it) and the owner's "yes to all":
 #   ornn_drift: each new index day, a market whose fair value moved ORNN_JUMP or more is bought in the shadow on the move's
@@ -413,7 +428,8 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("unload_pass", "בדיקת פריקת המלאי", "האם שלב המכירה החדש באמת מוכר: לפחות 3 מכירות והמלאי מתחת ל-$350 תוך 3 ימים. אם לא, נבדוק בצל מכירה במחיר הטוב בספר אחרי יום."),
              ("ornn_drift", "קנייה אחרי פרסום המדד", "כשיום חדש של מדד Ornn מזיז את השווי ההוגן של שוק ב-10¢ ומעלה, קונים בצל לכיוון התנועה ומוכרים אחרי 12 שעות. בבדיקה לאחור כ-20% מהתנועה הגיעו רק אחרי הפרסום."),
              ("ornn_stale", "לא להישאר מאחור אחרי פרסום", "12 שעות אחרי קפיצה כזו לא מציעים בצד שנשאר מאחור: אחרי עלייה לא מוכרים כן, אחרי ירידה לא קונים כן."),
-             ("ornn_brier", "המודל מול השוק בסוף דצמבר", "כשהשווקים של ממוצע דצמבר נסגרים, משווים את דיוק המודל לדיוק השוק ב-1, 8, 15 ו-22 בדצמבר, לכל סוג כרטיס."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
+             ("ornn_brier", "המודל מול השוק בסוף דצמבר", "כשהשווקים של ממוצע דצמבר נסגרים, משווים את דיוק המודל לדיוק השוק ב-1, 8, 15 ו-22 בדצמבר, לכל סוג כרטיס."),
+             ("flat_exit", "יציאה מהחזקות", "כל מילוי של המעבדה נמכר בצל בהוראה שמחכה בספר, במחיר הטוב ביותר, 6 או 24 שעות אחרי המילוי, מול החזקה כמו היום. השאלה: כמה עולה לא להיות תקועים, וכמה מהר הכסף חוזר."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -508,6 +524,9 @@ CREATE TABLE IF NOT EXISTS day_marks (day TEXT, cid TEXT, mid REAL, PRIMARY KEY 
 CREATE TABLE IF NOT EXISTS rs_events (ts REAL, guard TEXT, cid TEXT, kind TEXT, value REAL, detail TEXT);
 CREATE TABLE IF NOT EXISTS ornn_index (gpu TEXT, day TEXT, value REAL, seen REAL, PRIMARY KEY (gpu, day));
 CREATE TABLE IF NOT EXISTS fv_log (ts REAL, cid TEXT, model TEXT, fair REAL, bb REAL, ba REAL, mid REAL);
+CREATE TABLE IF NOT EXISTS flat_exit (fill_id INTEGER, arm TEXT, cid TEXT, side TEXT, sh REAL, px REAL, t0 REAL, t_place REAL,
+    price REAL, queue REAL, left REAL, left_opt REAL, got REAL, got_opt REAL, t_flat REAL, t_flat_opt REAL, PRIMARY KEY (fill_id, arm));
+CREATE INDEX IF NOT EXISTS flat_exit_cid ON flat_exit (cid);
 CREATE INDEX IF NOT EXISTS fv_log_cid_ts ON fv_log (cid, ts);
 CREATE INDEX IF NOT EXISTS brain_events_ts ON brain_events (ts);
 CREATE TABLE IF NOT EXISTS mm_rates (cid TEXT, ts REAL, rate REAL);
@@ -534,7 +553,8 @@ def book_state(bids, asks, min_size, v):
     mid = ((max(qb) if qb else bb) + (min(qa) if qa else ba)) / 2
     q1 = sum(((v - (mid - p)) / v) ** 2 * s for p, s in bids if 0 <= mid - p < v)
     q2 = sum(((v - (p - mid)) / v) ** 2 * s for p, s in asks if 0 <= p - mid < v)
-    return {"mid": mid, "bb": bb, "ba": ba, "others": qmin(q1, q2, mid), "q1": q1, "q2": q2}
+    return {"mid": mid, "bb": bb, "ba": ba, "others": qmin(q1, q2, mid), "q1": q1, "q2": q2,
+            "bbs": sum(s for p, s in bids if p == bb), "bas": sum(s for p, s in asks if p == ba)}  # (the size at each best: the queue)
 
 
 def live_share(st, v, min_size, orders):
@@ -1410,6 +1430,7 @@ class PaperTests:
                 if how:  # (a fill of its own: out now, not at the next minute)
                     V.update(fill_t=ts, fill_side=ours, steady=0)
                     V["quote"] = one_side_out(V["quote"], ours) if how == "side" else None
+            self._flat_print(m["cid"], price, size, side, ts)
             self.db.execute("INSERT INTO mm_prints VALUES (?,?,1,?) ON CONFLICT(cid, day) DO UPDATE SET n=n+1, vol=vol+excluded.vol",
                             (m["cid"], _day(ts), size * price))
             mid0 = s["mid"]
@@ -3594,6 +3615,8 @@ class PaperTests:
             n["catalyst_flag"] += "catalyst" in hit
         if now >= RS2_START:
             self._rs2_minute(now)
+        if now >= FLAT_START:
+            self._flat_minute(now)
         hour = int(now // 3600)
         if self._rs["hour"] is None:
             self._rs["hour"] = hour
@@ -3952,6 +3975,9 @@ class PaperTests:
             cards.append({"key": g, "verdict": verdict, "days": round(d2, 2), "need": need, "start": RS2_START, "facts": F})
         v, F = self._ornn_drift_view(now)
         cards.append({"key": "ornn_drift", "verdict": v, "days": round(d2, 2), "need": 30, "start": RS2_START, "facts": F})
+        v, F = self._flat_view(now)
+        cards.append({"key": "flat_exit", "verdict": v, "days": round(max(0.0, (now - FLAT_START) / 86400), 2), "need": FLAT_DAYS,
+                      "start": FLAT_START, "facts": F})
         v, F = self._ornn_brier_view(now)
         cards.append({"key": "ornn_brier", "verdict": v, "days": round(d2, 2), "need": round((ORNN_BRIER_END - RS2_START) / 86400),
                       "start": RS2_START, "facts": F})
@@ -3996,6 +4022,108 @@ class PaperTests:
         return {"takes": len(marks), "take_days": len(days), "take_gpus": len(gpus), "take_mean": mean and round(mean * 100, 2),
                 "take_t": t and round(t, 2), "take_ready": len(marks) >= 40 and len(days) >= 10 and len(gpus) >= 2
                 and (mean or 0) >= 0.02 and (t or 0) >= 2}
+
+    # --- flat_exit (1.489, see RS_SHADOW_ONLY) ---
+    def _flat_minute(self, now):
+        """Every 5 minutes: each "near" fill FLAT_ARMS hours old gets its shadow sale at the best price on the other side;
+        an unfilled one is re-joined to the best price every FLAT_REPEG (its queue then the size standing there)."""
+        if now - self._rs.get("flat_at", 0.0) < 300:
+            return
+        self._rs["flat_at"] = now
+        f, shares = self._at_stake()
+        for arm, hours in FLAT_ARMS:
+            due = self.db.execute("SELECT f.id, f.cid, f.side, f.px, f.sh, f.ts FROM mm_fills f LEFT JOIN flat_exit x ON x.fill_id=f.id AND x.arm=? "
+                                  "WHERE f.var='near' AND f.ts>=? AND f.ts<=? AND x.fill_id IS NULL", (arm, FLAT_START, now - hours * 3600)).fetchall()
+            for fid, cid, side, px, sh, t0 in due:
+                st = (self.mm.get(cid) or {}).get("st") or {}
+                price, queue = self._flat_join(st, side)
+                k = shares(cid, sh)
+                self.db.execute("INSERT OR IGNORE INTO flat_exit VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (fid, arm, cid, side, k, px, t0, now, price, queue, k, k, 0.0, 0.0, None, None))
+        for row in self.db.execute("SELECT fill_id, arm, cid, side, t_place FROM flat_exit WHERE left>1e-9 AND t_place<=?", (now - FLAT_REPEG,)).fetchall():
+            fid, arm, cid, side, tp = row
+            st = (self.mm.get(cid) or {}).get("st") or {}
+            price, queue = self._flat_join(st, side)
+            if price is not None:
+                self.db.execute("UPDATE flat_exit SET price=?, queue=?, t_place=? WHERE fill_id=? AND arm=?", (price, queue, now, fid, arm))
+
+    @staticmethod
+    def _flat_join(st, side):
+        """The shadow sale's Yes price and the queue ahead of it: Yes held (a "buy" fill) sold at the best ask; No held
+        (a "sell" fill) sold at No's best ask, Yes's best bid."""
+        if side == "buy":
+            return st.get("ba"), float(st.get("bas") or 0.0)
+        return st.get("bb"), float(st.get("bbs") or 0.0)
+
+    def _flat_print(self, cid, price, size, side, ts):
+        """A print against the shadow sales resting in its market: past their queue (through: all that is left), and the
+        optimistic count beside."""
+        if ts < FLAT_START:
+            return
+        rows = self.db.execute("SELECT fill_id, arm, side, price, queue, left, left_opt FROM flat_exit WHERE cid=? AND (left>1e-9 OR left_opt>1e-9) "
+                               "AND price IS NOT NULL", (cid,)).fetchall()
+        for fid, arm, held, px, queue, left, left_opt in rows:
+            ask = held == "buy"  # (our Yes sale rests on the ask: a buyer takes it; our No sale is Yes's bid: a seller)
+            if (side == "BUY") != ask or (price < px - 1e-9 if ask else price > px + 1e-9):
+                continue
+            through = (price > px + 1e-9) if ask else (price < px - 1e-9)
+            n = left if through else max(0.0, min(left, size - queue))
+            q2 = queue if through else max(0.0, queue - size)
+            n_opt = left_opt
+            unit = px if ask else 1 - px  # (what a share sold brings: Yes at its price; No at one minus Yes's bid)
+            self.db.execute("UPDATE flat_exit SET left=left-?, got=got+?, queue=?, left_opt=0, got_opt=got_opt+?, "
+                            "t_flat=CASE WHEN left-?<=1e-9 AND t_flat IS NULL THEN ? ELSE t_flat END, "
+                            "t_flat_opt=CASE WHEN t_flat_opt IS NULL THEN ? ELSE t_flat_opt END WHERE fill_id=? AND arm=?",
+                            (n, n * unit, q2, n_opt * unit, n, ts, ts, fid, arm))
+
+    def _flat_view(self, now):
+        """flat_exit's card: each arm against HOLD on the fills a day old or more (P&L in $ at a real order's size, marked
+        at the middle now), the time to flat, and the verdict by its rule."""
+        mids = {r[0]: (r[1] if r[2] is None else r[2]) for r in self.db.execute("SELECT cid, mid, outcome FROM mm_markets").fetchall()}
+        rows = self.db.execute("SELECT fill_id, arm, cid, side, sh, px, t0, left, got, t_flat, left_opt, got_opt FROM flat_exit WHERE t0<=?",
+                               (now - 86400,)).fetchall()
+        by = {}
+        for fid, arm, cid, side, k, px, t0, left, got, t_flat, left_opt, got_opt in rows:
+            mark = mids.get(cid)
+            if mark is None:
+                continue
+            cost = px if side == "buy" else 1 - px  # (a share's price: Yes bought at px, or No at one minus it)
+            held = mark if side == "buy" else 1 - mark
+            hold = (held - cost) * k
+            sold = k - left
+            pnl = got - cost * sold + (held - cost) * left
+            pnl_opt = got_opt - cost * (k - left_opt) + (held - cost) * left_opt
+            by.setdefault(arm, []).append({"t0": t0, "cid": cid, "hold": hold, "pnl": pnl, "pnl_opt": pnl_opt, "money": cost * k,
+                                           "flat_h": (t_flat - t0) / 3600 if t_flat else None})
+        d = max(0.0, (now - FLAT_START) / 86400)
+        out, verdicts = {}, {}
+        for arm, xs in by.items():
+            n = len(xs)
+            money = sum(x["money"] for x in xs) or 1.0
+            hold, pnl = sum(x["hold"] for x in xs), sum(x["pnl"] for x in xs)
+            fl = sorted(x["flat_h"] if x["flat_h"] is not None else 1e9 for x in xs)
+            med = fl[n // 2] if n else None
+            in72 = sum(1 for h in fl if h <= 72) / n if n else 0.0
+            xs.sort(key=lambda x: x["t0"])
+            halves = [xs[:n // 2], xs[n // 2:]]
+            half_ok = all(h and sum(x["pnl"] for x in h) >= sum(x["hold"] for x in h) - 0.01 * sum(x["money"] for x in h) for h in halves)
+            days = len({_day(x["t0"]) for x in xs})
+            themes = len({self._brain_theme(x["cid"]) for x in xs})
+            ok = pnl >= hold - 0.01 * money and med is not None and med <= 24 and in72 >= 0.9 and half_ok
+            v = "testing"
+            if d >= FLAT_DAYS and n >= FLAT_MIN_FILLS and days >= 5 and themes >= 2:
+                v = "PUSH" if ok else "HOLD" if pnl < hold - 0.025 * money else ("DEFAULT-HOLD" if d >= FLAT_MAX else "testing")
+            elif d >= FLAT_MAX:
+                v = "DEFAULT-HOLD"
+            verdicts[arm] = v
+            out[arm] = {"fills": n, "hold": round(hold, 2), "pnl": round(pnl, 2), "pnl_opt": round(sum(x["pnl_opt"] for x in xs), 2),
+                        "diff_pct": round((pnl - hold) / money * 100, 2), "median_h": None if med is None or med >= 1e9 else round(med, 1),
+                        "flat72": round(in72, 3), "days": days, "themes": themes, "verdict": v}
+        pushed = [a for a, _ in FLAT_ARMS if verdicts.get(a) == "PUSH"]
+        verdict = "PUSH" if pushed else ("HOLD" if verdicts and all(v == "HOLD" for v in verdicts.values()) else
+                                         "DEFAULT-HOLD" if verdicts and all(v in ("HOLD", "DEFAULT-HOLD") for v in verdicts.values()) else "testing")
+        return verdict, {"arms": out, "push_arm": pushed[0] if pushed else None,
+                         "open": self.db.execute("SELECT COUNT(*) FROM flat_exit WHERE left>1e-9").fetchone()[0]}
 
     def _rs_pull(self, picked, use, now, want=None):
         """The nvda and catalyst guards, live (by the card's button): their markets out while flagged."""

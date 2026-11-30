@@ -6967,6 +6967,9 @@ function rsFacts(c) {
   if (c.key === "ornn_drift") return `${F.trades || 0} קניות בצל שכבר נמכרו (${F.days_seen || 0} ימי פרסום, ${F.gpus || 0} סוגי כרטיסים)${F.mean != null ? `, בממוצע ${F.mean > 0 ? "+" : ""}${F.mean}¢ למניה${F.t != null ? ` (t=${F.t})` : ""}` : ""}. מכריעים ב-40 קניות: צריך 15 ימים, 3 סוגים, +1¢ בממוצע, t≥2 ושני החצאים ברווח.`;
   if (c.key === "ornn_brier") { const G = F.gpus || {}; const k = Object.keys(G);
     return k.length ? k.map((g) => `${g}: המודל ${G[g].model} מול השוק ${G[g].market}`).join(" · ") + ` (נמוך יותר = מדויק יותר). המודל ניצח ב-${F.wins} מתוך ${k.length}.` : "מחכים לסגירת השווקים של דצמבר (בתחילת ינואר)."; }
+  if (c.key === "flat_exit") { const A = F.arms || {}; const k = Object.keys(A);
+    return (k.length ? k.map((a) => `${a === "E6" ? "מכירה אחרי 6 שעות" : "מכירה אחרי 24 שעות"}: ${signedUsd(A[a].pnl)} מול החזקה ${signedUsd(A[a].hold)} (${A[a].diff_pct > 0 ? "+" : ""}${A[a].diff_pct}% מהכסף), חצי מהפוזיציות נסגרו תוך ${A[a].median_h == null ? "–" : A[a].median_h + " שעות"}, ${Math.round((A[a].flat72 || 0) * 100)}% תוך 3 ימים · ${A[a].fills} מילויים`).join(" · ") : "מתחיל ב-1.12; מילוי נכנס לחשבון אחרי יום.")
+      + ` נדחף אם עולה לכל היותר 1% יותר מהחזקה, חצי נסגרים תוך יום ו-90% תוך 3 ימים, בשני חצאי התקופה.`; }
   if (c.key === "unload_pass") return `${F.fills || 0} מכירות של שלב הפריקה · המלאי עכשיו ${F.held == null ? "–" : usd(F.held)}, הכי נמוך ${F.low == null ? "–" : usd(F.low)}. עובד אם לפחות 3 מכירות והמלאי ירד מתחת ל-${usd(F.off || 350)}.`;
   if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
   return "";
