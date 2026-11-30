@@ -1433,15 +1433,15 @@ class PaperTests:
                                         "minutes=minutes+excluded.minutes, reward=reward+excluded.reward, contested=contested+excluded.contested",
                                         (m["cid"], var, day, mins, rew, rew if s["others"] > 0 else 0.0))
                     if s["t"] >= POLY2_START:
-                        self._p2_minute(s, mins, day, s["t"])
+                        self._shadow(self._p2_minute, s, mins, day, s["t"])
                 full = book_state(bids, asks, m["min_size"], m["v"]) if m["v"] > 0 else None
                 mine = own.get(m["cid"])
                 if mine:
                     bids, asks = strip_own(bids, mine[0]), strip_own(asks, mine[1])
                 st = (book_state(bids, asks, m["min_size"], m["v"]) if m["v"] > 0 else None) if mine else full
                 prev = s["mid"]
-                if prev is not None and abs(st["mid"] - prev) >= GUARD_MOVE - 1e-9:  # (guard's new rule: a move of 5c)
-                    self._guard_flag(s, "ask" if st["mid"] > prev else "bid", now, "gmove")
+                if st and prev is not None and abs(st["mid"] - prev) >= GUARD_MOVE - 1e-9:  # (guard's new rule: a move of 5c)
+                    self._shadow(self._guard_flag, s, "ask" if st["mid"] > prev else "bid", now, "gmove")
                 s["t"] = now
                 s["st"] = full  # (with ours in it: our real share is scored on it, ours taken out of each side there)
                 s["tick"] = tick
@@ -1476,7 +1476,7 @@ class PaperTests:
                     else:
                         away = cool and s["last_print"] is not None and now - s["last_print"] < cool
                     if var in NEAR_WAYS or var == "skew":
-                        q = self._skew_quote(s, V, st, tick, bids, asks, now) if var == "skew" else quote_near(st, m["v"], tick, V["net"], bids, asks)
+                        q = self._shadow(self._skew_quote, s, V, st, tick, bids, asks, now) if var == "skew" else quote_near(st, m["v"], tick, V["net"], bids, asks)
                         if var == "cheap":
                             q = cheap_only(q)
                         if q is not None:
@@ -1491,7 +1491,7 @@ class PaperTests:
             self._mem_save(now)
             self._day_marks(now)
             self._rs_minute(now)
-            self._sel_pick(now)
+            self._shadow(self._sel_pick, now)
             self.db.commit()
         live = [k for k in self.winners() if k.startswith("mm:") and self.winner_live(k)]
         try:
@@ -1539,7 +1539,7 @@ class PaperTests:
                                             "m1": None, "m10": None, "m60": None}
                     self.pending.append(row)
                     if var == "near" and ts >= POLY2_START:
-                        self._p2_tag(s, row, ts)
+                        self._shadow(self._p2_tag, s, row, ts)
                 V["net"] += n if ours == "buy" else -n
                 if ts >= POLY2_START and var in ("near", "skew"):
                     V["net2"] = V.get("net2", 0.0) + (n if ours == "buy" else -n)
@@ -1558,12 +1558,12 @@ class PaperTests:
                 if how:  # (a fill of its own: out now, not at the next minute)
                     V.update(fill_t=ts, fill_side=ours, steady=0)
                     V["quote"] = one_side_out(V["quote"], ours) if how == "side" else None
-            self._flat_print(m["cid"], price, size, side, ts)
+            self._shadow(self._flat_print, m["cid"], price, size, side, ts)
             lv = sw.setdefault("lv", set())  # (guard's new rule: a sweep through GUARD_LEVELS price levels, after its fills)
             lv.add(round(price, 6))
             if len(lv) >= GUARD_LEVELS and not sw.get("flagged"):
                 sw["flagged"] = True
-                self._guard_flag(s, "bid" if side == "SELL" else "ask", ts, "gsweep")
+                self._shadow(self._guard_flag, s, "bid" if side == "SELL" else "ask", ts, "gsweep")
             self.db.execute("INSERT INTO mm_prints VALUES (?,?,1,?) ON CONFLICT(cid, day) DO UPDATE SET n=n+1, vol=vol+excluded.vol",
                             (m["cid"], _day(ts), size * price))
             mid0 = s["mid"]
@@ -1579,7 +1579,7 @@ class PaperTests:
                     x["fam_until"] = ts + BRAIN_FAM_COOL
                     x["v"]["fam"]["quote"] = None
                 self._brain_jump(s, sib, ts)
-                self._rs_theme_jump(s, ts)
+                self._shadow(self._rs_theme_jump, s, ts)
             self.db.commit()
             s["last_print"] = ts
             pt = s.setdefault("prints", collections.deque(maxlen=2000))  # (a day's trades, for the safe way's calm markets)
@@ -2967,7 +2967,7 @@ class PaperTests:
                     self.mm_resolve(t0)
                     self._late_marks(t0)
                 self._rs_nvda(time.time())
-                self._ornn_poll(time.time())
+                self._shadow(self._ornn_poll, time.time())
                 self._nvda_vol(time.time())
                 self._note("mm", True)
             except Exception as e:
@@ -3774,9 +3774,9 @@ class PaperTests:
                 n["nvda_flag"] += "nvda" in hit
             n["catalyst_flag"] += "catalyst" in hit
         if now >= RS2_START:
-            self._rs2_minute(now)
+            self._shadow(self._rs2_minute, now)
         if now >= FLAT_START:
-            self._flat_minute(now)
+            self._shadow(self._flat_minute, now)
         hour = int(now // 3600)
         if self._rs["hour"] is None:
             self._rs["hour"] = hour
@@ -4293,6 +4293,15 @@ class PaperTests:
         if not c or c[0] != k:
             c = self._rs["wins"] = (k, self._rs_windows(now))
         return c[1]
+
+    def _shadow(self, fn, *a):
+        """A shadow card's step inside the market loop: a failure of it is noted, and the loop (and real money's
+        quoting, which reads the same minute) goes on (1.491)."""
+        try:
+            return fn(*a)
+        except Exception as e:
+            self._note("mm", False, f"shadow {getattr(fn, '__name__', fn)}: {type(e).__name__}: {e}")
+            return None
 
     def _guard_flag(self, s, side, ts, why):
         """guard's new rule: a sweep through GUARD_LEVELS price levels, or a move of the middle of GUARD_MOVE, flags that
