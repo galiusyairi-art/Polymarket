@@ -348,13 +348,30 @@ RS_LONG_DAYS = 7
 RS_MIN_FLAGGED = 10
 RS_TJ_COOL = 600
 RS_POL_DAYS = 14
-RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass")
+RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass", "ornn_drift", "ornn_stale", "ornn_brier")
+# The Ornn backtest of 30.11.2026 (8 resolved months: no proven edge; about 20% of a publication's move came in the 12 hours
+# after it) and the owner's "yes to all":
+#   ornn_drift: each new index day, a market whose fair value moved ORNN_JUMP or more is bought in the shadow on the move's
+#     side at the ask, sold at the bid ORNN_HOLD later. PUSH (to a small live test, with the owner's yes) with 40 trades on
+#     15 publication days and 3 GPUs, a mean of +1c a share or more, t >= 2 over the days and both halves positive; HOLD
+#     at 40 trades without it.
+#   ornn_stale: for ORNN_HOLD after such a move, the lab's quote on the side left behind (its ask after a rise, its bid after
+#     a fall) is flagged; decided as nvda is (7 days, 10 flagged fills).
+#   ornn_brier: when December 2026's average markets are settled (or 10.1.2027), the fair value against the market's
+#     middle at 12:00 UTC on 1, 8, 15 and 22.12, by GPU: PUSH (go further) if the model's Brier is lower on 3 of 4 GPUs
+#     and in all; HOLD if not.
 RS2_START = 1796000400.0  # (30.11.2026 01:00 UTC: the first whole hour after 1.480 went out)
 UNLOAD_START = 1795986000.0  # (29.11.2026 21:00 UTC: the unload pass's first hour)
 ORNN_URL = "https://data.ornn.com/api/public-index/gpu/{}/index-history"
 ORNN_GPUS = {"H200": "H200", "B200": "B200", "B300": "B300", "H100": "H100%20SXM", "A100": "A100%20SXM4"}  # (1.482: H100 and A100 too:
 #  H100's average markets trade the most)
 ORNN_EVERY = 1800
+ORNN_FAST = 120  # (between ORNN_FAST_H UTC, when the index's new day comes out: read every 2 minutes)
+ORNN_FAST_H = (4.5, 6.5)
+ORNN_JUMP = 0.10
+ORNN_HOLD = 12 * 3600
+ORNN_BRIER_DAYS = ("2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22")
+ORNN_BRIER_END = 1799539200.0  # (10.1.2027 00:00 UTC)
 ORNN_WINDOW = 60
 ORNN_BLOCK = 5
 ORNN_SIMS = 2000
@@ -393,7 +410,10 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("pol_deadline", "פוליטיקה לפני תאריך היעד", "בשבועיים האחרונים לפני תאריך היעד של שוק פוליטי (כמו הפסקת האש באיראן) לא מציעים בו."),
              ("ornn_fv", "השווי ההוגן של Ornn", "מחשבים מהמדד הציבורי של Ornn, שלפיו השווקים נפתרים, מה הסיכוי האמיתי שהממוצע החודשי יעבור את הרף. לא מציעים בצד שהחישוב אומר שהוא שגוי ב-3¢ ומעלה, ובצל קונים ב-$20 כשהמחיר רחוק ממנו ב-6¢."),
              ("nvda_fv", "השווי ההוגן של אנבידיה", "מחשבים ממחיר מניית אנבידיה ומהתנודתיות שלה את הסיכוי שהשווי שלה יהיה מתחת לרף בסוף השנה. לא מציעים בצד שהחישוב אומר שהוא שגוי ב-2¢ ומעלה."),
-             ("unload_pass", "בדיקת פריקת המלאי", "האם שלב המכירה החדש באמת מוכר: לפחות 3 מכירות והמלאי מתחת ל-$350 תוך 3 ימים. אם לא, נבדוק בצל מכירה במחיר הטוב בספר אחרי יום."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
+             ("unload_pass", "בדיקת פריקת המלאי", "האם שלב המכירה החדש באמת מוכר: לפחות 3 מכירות והמלאי מתחת ל-$350 תוך 3 ימים. אם לא, נבדוק בצל מכירה במחיר הטוב בספר אחרי יום."),
+             ("ornn_drift", "קנייה אחרי פרסום המדד", "כשיום חדש של מדד Ornn מזיז את השווי ההוגן של שוק ב-10¢ ומעלה, קונים בצל לכיוון התנועה ומוכרים אחרי 12 שעות. בבדיקה לאחור כ-20% מהתנועה הגיעו רק אחרי הפרסום."),
+             ("ornn_stale", "לא להישאר מאחור אחרי פרסום", "12 שעות אחרי קפיצה כזו לא מציעים בצד שנשאר מאחור: אחרי עלייה לא מוכרים כן, אחרי ירידה לא קונים כן."),
+             ("ornn_brier", "המודל מול השוק בסוף דצמבר", "כשהשווקים של ממוצע דצמבר נסגרים, משווים את דיוק המודל לדיוק השוק ב-1, 8, 15 ו-22 בדצמבר, לכל סוג כרטיס."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -3631,6 +3651,11 @@ class PaperTests:
             if log:
                 self.db.execute("INSERT INTO fv_log VALUES (?,?,?,?,?,?,?)", (now, m["cid"], model, round(fair, 4), bb, ba, s.get("mid")))
             gap = ORNN_GAP if model == "ornn" else NVDA_GAP
+            w = (self._rs.get("ostale") or {}).get(m["cid"])
+            if q and model == "ornn":
+                n["ostale_tot"] += 2
+                if w and now <= w[0]:
+                    n["ostale_flag"] += (q.get("na", 1) > 0) if w[1] else (q.get("nb", 1) > 0)
             if q:
                 n[model + "fv_tot"] += 2
                 n[model + "fv_flag"] += (q.get("nb", 1) > 0 and q["bid"] >= fair + gap) + (q.get("na", 1) > 0 and q["ask"] <= fair - gap)
@@ -3663,7 +3688,9 @@ class PaperTests:
     def _ornn_poll(self, now):
         """The Ornn index, each GPU's published days, every ORNN_EVERY (when a day was first seen is kept: when it is
         published). A read that fails waits for the next time."""
-        if now - self._rs.get("ornn_at", 0.0) < ORNN_EVERY:
+        h = (now % 86400) / 3600
+        every = ORNN_FAST if ORNN_FAST_H[0] <= h <= ORNN_FAST_H[1] else ORNN_EVERY
+        if now - self._rs.get("ornn_at", 0.0) < every:
             return
         self._rs["ornn_at"] = now
         for g, path in ORNN_GPUS.items():
@@ -3674,10 +3701,94 @@ class PaperTests:
                 self._note("mm", False, f"ornn {g}: {e}")
                 continue
             with self.lock:
+                last = self.db.execute("SELECT MAX(day) FROM ornn_index WHERE gpu=?", (g,)).fetchone()[0]
+                new = bool(last) and any(day > last for day, v in rows)
+                mk = [x for x in self.mm.values() if (lambda r: r and r.group(1).upper() == g)(ORNN_RE.search(x["m"].get("q") or ""))] if new else []
+                pre = {x["m"]["cid"]: (self._fair(x, now) or (None, None))[1] for x in mk}
                 for day, v in rows:
                     self.db.execute("INSERT INTO ornn_index VALUES (?,?,?,?) ON CONFLICT(gpu, day) DO UPDATE SET value=excluded.value",
                                     (g, day, v, now))
                 self.db.commit()
+                if new:
+                    self._ornn_jumps(g, mk, pre, now)
+
+    def _ornn_jumps(self, gpu, mk, pre, now):
+        """A new index day: each market whose fair value moved ORNN_JUMP or more. ornn_stale's window opens on it, and
+        ornn_drift buys in the shadow on the move's side at the ask (sold at the bid ORNN_HOLD later, at its verdict)."""
+        stale = self._rs.setdefault("ostale", {})
+        for x in mk:
+            cid = x["m"]["cid"]
+            a, b = pre.get(cid), (self._fair(x, now) or (None, None))[1]
+            if a is None or b is None or abs(b - a) < ORNN_JUMP:
+                continue
+            up = b > a
+            stale[cid] = (now + ORNN_HOLD, up)
+            if now < RS2_START:
+                continue
+            st = x.get("st") or {}
+            self._rs_event(now, "ornn_stale", cid, "jump", round(b - a, 4), {"gpu": gpu, "up": up, "until": now + ORNN_HOLD})
+            px = st.get("ba") if up else st.get("bb")
+            if px:
+                self._rs_event(now, "ornn_drift", cid, "trade", round(b - a, 4), {"gpu": gpu, "side": "yes" if up else "no", "px": px,
+                                                                                  "pre": round(a, 4), "post": round(b, 4)})
+
+    def _ornn_drift_view(self, now):
+        """ornn_drift's trades, each sold at the bid ORNN_HOLD after it (from fv_log), in Yes cents a share."""
+        by_day, gpus, rows = {}, set(), []
+        for ts, cid, d in self.db.execute("SELECT ts, cid, detail FROM rs_events WHERE guard='ornn_drift' AND kind='trade' AND ts>=? ORDER BY ts",
+                                          (RS2_START,)).fetchall():
+            if now - ts < ORNN_HOLD:
+                continue
+            x = json.loads(d or "{}")
+            r = self.db.execute("SELECT bb, ba FROM fv_log WHERE cid=? AND ts>=? AND ts<=? ORDER BY ts LIMIT 1",
+                                (cid, ts + ORNN_HOLD, ts + ORNN_HOLD + FV_LOG_EVERY * 1.5)).fetchone()
+            if not r or r[0] is None or r[1] is None:
+                continue
+            pnl = (r[0] - x["px"]) if x.get("side") == "yes" else (x["px"] - r[1])  # (Yes sold at its bid; No at one minus Yes's ask)
+            rows.append((ts, pnl))
+            by_day.setdefault(_day(ts), []).append(pnl)
+            gpus.add(x.get("gpu"))
+        n = len(rows)
+        mean = sum(p for t, p in rows) / n if n else None
+        dm = [sum(v) / len(v) for v in by_day.values()]
+        t = None
+        if len(dm) >= 2:
+            mu = sum(dm) / len(dm)
+            sd = math.sqrt(sum((x - mu) ** 2 for x in dm) / (len(dm) - 1))
+            t = mu / (sd / math.sqrt(len(dm))) if sd > 0 else None
+        half = n // 2
+        halves = (sum(p for t_, p in rows[:half]) > 0 and sum(p for t_, p in rows[half:]) > 0) if n >= 2 else False
+        verdict = "testing"
+        if n >= 40:
+            verdict = "PUSH" if (len(by_day) >= 15 and len(gpus) >= 3 and (mean or 0) >= 0.01 and (t or 0) >= 2 and halves) else "HOLD"
+        return verdict, {"trades": n, "days_seen": len(by_day), "gpus": len(gpus), "mean": mean and round(mean * 100, 2),
+                         "t": t and round(t, 2), "halves": halves}
+
+    def _ornn_brier_view(self, now):
+        """ornn_brier: December 2026's average markets, settled: the model's Brier and the market's, by GPU."""
+        out = {}
+        for cid, q, outcome in self.db.execute("SELECT cid, q, outcome FROM mm_markets WHERE outcome IS NOT NULL").fetchall():
+            r = ORNN_RE.search(q or "")
+            if not r or r.group(2).lower() != "december" or r.group(3) != "2026":
+                continue
+            g = r.group(1).upper()
+            for day in ORNN_BRIER_DAYS:
+                t = _day_ts(day) + 12 * 3600
+                row = self.db.execute("SELECT fair, mid FROM fv_log WHERE cid=? AND ts>=? AND ts<=? ORDER BY ABS(ts-?) LIMIT 1",
+                                      (cid, t - 900, t + 900, t)).fetchone()
+                if not row or row[1] is None:
+                    continue
+                o = out.setdefault(g, [0.0, 0.0, 0])
+                o[0] += (row[0] - outcome) ** 2
+                o[1] += (row[1] - outcome) ** 2
+                o[2] += 1
+        per = {g: {"model": round(a / n, 4), "market": round(b / n, 4), "n": n} for g, (a, b, n) in out.items() if n}
+        wins = sum(1 for v in per.values() if v["model"] < v["market"])
+        tot_m, tot_k = sum(v["model"] * v["n"] for v in per.values()), sum(v["market"] * v["n"] for v in per.values())
+        verdict = "testing"
+        if now >= ORNN_BRIER_END and per:
+            verdict = "PUSH" if wins >= min(3, len(per)) and len(per) >= 3 and tot_m < tot_k else "HOLD"
+        return verdict, {"gpus": per, "wins": wins}
 
     def _ornn_sims(self, gpu, year, month):
         """The month's average, ORNN_SIMS times: its published days as they are, the days left as block-bootstrapped paths
@@ -3771,6 +3882,12 @@ class PaperTests:
             for ts, c, d in self.db.execute("SELECT ts, cid, detail FROM rs_events WHERE guard='theme_jump' AND kind='on' AND ts>=?",
                                             (start - RS_TJ_COOL,)).fetchall():
                 tj.setdefault(json.loads(d or "{}").get("theme"), []).append((ts, c, ts))
+        ostale = {}
+        if guard == "ornn_stale":
+            for ts, c, d in self.db.execute("SELECT ts, cid, detail FROM rs_events WHERE guard='ornn_stale' AND kind='jump' AND ts>=?",
+                                            (start - ORNN_HOLD,)).fetchall():
+                x = json.loads(d or "{}")
+                ostale.setdefault(c, []).append((ts, x.get("until", ts + ORNN_HOLD), bool(x.get("up"))))
         mk = {r[0]: {"q": r[1], "cat": r[2], "end_ts": r[3]} for r in self.db.execute("SELECT cid, q, cat, end_ts FROM mm_markets").fetchall()}
         inside = total = 0.0
         n_in = n_all = 0
@@ -3787,6 +3904,10 @@ class PaperTests:
                 hit = px >= fv[0] + gap if side == "buy" else px <= fv[0] - gap
             elif guard == "theme_jump":
                 hit = self._tj_hit(cid, ts, tj)
+            elif guard == "ornn_stale":
+                if cid not in ostale:
+                    continue
+                hit = any(a <= ts <= b and (side == ("sell" if up else "buy")) for a, b, up in ostale[cid])
             else:
                 hit = self._pol_hit(m, ts)
             loss = -m60 * (shares(cid, sh) / sh if sh else 0.0)
@@ -3804,7 +3925,8 @@ class PaperTests:
         for g, flag_k, tot_k, need, minf in (("theme_jump", "tj_flag", "rs2_mins", RS_LONG_DAYS, RS_MIN_FLAGGED),
                                              ("pol_deadline", "pol_flag", "rs2_mins", RS_LONG_DAYS, RS_MIN_FLAGGED),
                                              ("nvda_fv", "nvdafv_flag", "nvdafv_tot", RS_LONG_DAYS, RS_MIN_FLAGGED),
-                                             ("ornn_fv", "ornnfv_flag", "ornnfv_tot", ORNN_DAYS, ORNN_MIN_FILLS)):
+                                             ("ornn_fv", "ornnfv_flag", "ornnfv_tot", ORNN_DAYS, ORNN_MIN_FILLS),
+                                             ("ornn_stale", "ostale_flag", "ostale_tot", RS_LONG_DAYS, RS_MIN_FLAGGED)):
             T = n.get(flag_k, 0) / n[tot_k] if n.get(tot_k) else 0.0
             inside, total, n_in, n_all = self._rs2_fills(RS2_START, g)
             C = inside / total if total > 0 else 0.0
@@ -3828,6 +3950,11 @@ class PaperTests:
                 F["index"] = {r[0]: {"day": r[1], "value": r[2]} for r in self.db.execute(
                     "SELECT gpu, MAX(day), value FROM ornn_index GROUP BY gpu").fetchall()}
             cards.append({"key": g, "verdict": verdict, "days": round(d2, 2), "need": need, "start": RS2_START, "facts": F})
+        v, F = self._ornn_drift_view(now)
+        cards.append({"key": "ornn_drift", "verdict": v, "days": round(d2, 2), "need": 30, "start": RS2_START, "facts": F})
+        v, F = self._ornn_brier_view(now)
+        cards.append({"key": "ornn_brier", "verdict": v, "days": round(d2, 2), "need": round((ORNN_BRIER_END - RS2_START) / 86400),
+                      "start": RS2_START, "facts": F})
         # unload_pass
         du = max(0.0, (now - UNLOAD_START) / 86400)
         key = self._improve_key()

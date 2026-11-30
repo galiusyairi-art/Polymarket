@@ -17774,7 +17774,8 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual({c["key"]: c["verdict"] for c in V["cards"]},
                              {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
                               "cap_rest": "testing", "theme_jump": "testing", "pol_deadline": "testing", "ornn_fv": "testing",
-                              "nvda_fv": "testing", "unload_pass": "testing"})
+                              "nvda_fv": "testing", "unload_pass": "testing", "ornn_drift": "testing", "ornn_stale": "testing",
+                              "ornn_brier": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -17917,6 +17918,24 @@ class LivingBrainTest(unittest.TestCase):
             keys = {c["key"] for c in V["cards"]}
             self.assertTrue({"theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass"} <= keys)
             self.assertIn("H200", next(c for c in V["cards"] if c["key"] == "ornn_fv")["facts"]["index"])
+            # a new index day that moves a market's fair value 10c: ornn_stale's window and ornn_drift's shadow buy
+            T.mm["c1"]["st"] = {"bb": 0.40, "ba": 0.42}
+            T.mm["c1"]["m"]["q"] = "Will the average Ornn H200 rental price in December 2026 be above $7.00?"
+            t1 = P.RS2_START + 3600
+            jumped = rows + [{"timestamp": "2026-11-29T05:00:00.000Z", "index_value": 8.0}]
+            T.get = lambda url, **k: {"success": True, "data": jumped} if "H200" in url else None
+            T._rs["ornn_at"] = 0.0
+            T._ornn_poll(t1)
+            ev = T.db.execute("SELECT kind, detail FROM rs_events WHERE guard IN ('ornn_drift', 'ornn_stale') ORDER BY kind").fetchall()
+            kinds = [k for k, d in ev]
+            self.assertEqual(kinds, ["jump", "trade"])
+            self.assertEqual(json.loads(ev[1][1])["side"], "yes")  # (up: Yes bought at the ask)
+            self.assertEqual(json.loads(ev[1][1])["px"], 0.42)
+            self.assertTrue(T._rs["ostale"]["c1"][1])
+            # sold at the bid 12 hours on: from the fair values' log
+            T.db.execute("INSERT INTO fv_log VALUES (?,?,?,?,?,?,?)", (t1 + P.ORNN_HOLD + 60, "c1", "ornn", 0.6, 0.47, 0.49, 0.48))
+            v, F = T._ornn_drift_view(t1 + P.ORNN_HOLD + 120)
+            self.assertEqual((v, F["trades"], F["mean"]), ("testing", 1, 5.0))  # (0.47 - 0.42: +5c a share)
             # the catalyst calendar: the Ornn index's publication window, each day
             day = P._day_ts(P._day(P.RS2_START + 86400))
             self.assertEqual(T._rs_hit(T.mm["c1"], day + 5 * 3600), {"catalyst"} | ({"nvda"} if T._rs.get("nvda") else set()))

@@ -6963,6 +6963,10 @@ function rsFacts(c) {
   if (c.key === "ornn_fv") { const I = F.index || {};
     return `מדד Ornn: ${Object.entries(I).map(([g, x]) => `${g} $${x.value} (${x.day})`).join(" · ") || "עוד לא נקרא"}. ` + lab(", ופחות מ-15% מהזמן")
       + ` קניות בצל: ${F.takes || 0} (${F.take_days || 0} ימים, ${F.take_gpus || 0} סוגי כרטיסים)${F.take_mean != null ? `, בממוצע ${F.take_mean > 0 ? "+" : ""}${F.take_mean}¢ למניה אחרי יום${F.take_t != null ? ` (t=${F.take_t})` : ""}` : ""}. כדי להמשיך: 40 קניות, 10 ימים, 2 סוגים, +2¢ בממוצע ו-t≥2.`; }
+  if (c.key === "ornn_stale") return lab(", ופחות מ-10% מהזמן");
+  if (c.key === "ornn_drift") return `${F.trades || 0} קניות בצל שכבר נמכרו (${F.days_seen || 0} ימי פרסום, ${F.gpus || 0} סוגי כרטיסים)${F.mean != null ? `, בממוצע ${F.mean > 0 ? "+" : ""}${F.mean}¢ למניה${F.t != null ? ` (t=${F.t})` : ""}` : ""}. מכריעים ב-40 קניות: צריך 15 ימים, 3 סוגים, +1¢ בממוצע, t≥2 ושני החצאים ברווח.`;
+  if (c.key === "ornn_brier") { const G = F.gpus || {}; const k = Object.keys(G);
+    return k.length ? k.map((g) => `${g}: המודל ${G[g].model} מול השוק ${G[g].market}`).join(" · ") + ` (נמוך יותר = מדויק יותר). המודל ניצח ב-${F.wins} מתוך ${k.length}.` : "מחכים לסגירת השווקים של דצמבר (בתחילת ינואר)."; }
   if (c.key === "unload_pass") return `${F.fills || 0} מכירות של שלב הפריקה · המלאי עכשיו ${F.held == null ? "–" : usd(F.held)}, הכי נמוך ${F.low == null ? "–" : usd(F.low)}. עובד אם לפחות 3 מכירות והמלאי ירד מתחת ל-${usd(F.off || 350)}.`;
   if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
   return "";

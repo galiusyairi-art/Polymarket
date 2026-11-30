@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.482. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.483. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -60,11 +60,17 @@ portfolio value until then.
   - Only about 20% of a publication jump drifts in during the 12 h after it.
   - Informed traders move before the public data, which comes to us about a day late.
   - The model's gaps on the current markets amount to one bet that GPU prices won't fall.
-  - Proposed and waiting on the owner:
-    - an "ornn_drift" shadow card;
-    - a stale-side guard for 12 h after a jump of 10c or more;
-    - a December Brier check per GPU;
-    - no fair-value skew on the maker.
+  - Built in 1.483 after the owner's yes, all shadow only:
+    - **ornn_drift:** every 2 minutes between 04:30 and 06:30 UTC, a fair-value move of 10c or more
+      on a new index day starts a shadow buy on the move's side at the ask, sold at the bid 12 h later.
+      PUSH needs 40 trades over 15 days and 3 GPUs, a mean of +1c or better, t ≥ 2 over the days, and
+      both halves positive.
+    - **ornn_stale:** for 12 h after such a move, the lab's quotes on the side left behind are flagged.
+      Decided after 7 days with 10 flagged fills, using the 3× / 1.5× rule.
+    - **ornn_brier:** December model vs market Brier at 12:00 UTC on 1, 8, 15 and 22.12, by GPU, decided
+      on 10.1.2027. The model must win on 3 of 4 GPUs and in total.
+  - No fair-value skew on the maker.
+  - Ornn's paid hourly data: the team's cost/benefit review is running.
   - H100 and A100 are now logged too (1.482).
 
 ## The second research card (1.480–1.481; the owner said "yes to all" on 29.11)
