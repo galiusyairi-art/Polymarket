@@ -82,7 +82,9 @@ MM_VARIANTS = (("mid", 0.5, 0, "באמצע הטווח"), ("far", 0.9, 0, "בקצ
                ("calm", 0.5, 600, "זז אחרי מילוי שלנו וחוזר כשהמחיר נרגע"),
                ("safe", 0.9, 0, "בטוחה: רחוק מהמחיר, נועלת כל מילוי"),
                ("near", 0.0, 600, "צמוד: שורה אחת מאחורי הראשונים"), ("fam", 0.0, 600, "צמוד, ובורח גם כשזז שוק אח"),
-               ("cheap", 0.0, 600, "צמוד, רק על הצד הזול"), ("wait45", 0.0, 600, "צמוד, ו-45 דק' בצד אחרי קפיצה"))
+               ("cheap", 0.0, 600, "צמוד, רק על הצד הזול"), ("wait45", 0.0, 600, "צמוד, ו-45 דק' בצד אחרי קפיצה"),
+               ("skew", 0.0, 600, "צמוד, ומרחיק את הצד שמוסיף למלאי"))  # (1.491: SKEW, see POLY2_START; not of NEAR_WAYS, whose
+#  start sets the brain's comparison's)
 # The three after them (the owner, 26.11.2026, of the real "step" after its first days: "there is something here, and I
 # think it can be made more precise and improved ... you have my approval to do what you see fit to start"). Three
 # independent reviews found that "step" steps aside after any trade in the market, anyone's, not only after a fill of
@@ -370,7 +372,7 @@ RS_MIN_FLAGGED = 10
 RS_TJ_COOL = 600
 RS_POL_DAYS = 14
 RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass", "ornn_drift", "ornn_stale", "ornn_brier",
-                  "flat_exit")
+                  "flat_exit", "select", "skew", "guard")
 # flat_exit (1.489; the owner, 30.11.2026: "a mechanism where we are never invested, the money never stuck", the panel's
 # design, his "yes, build the shadow card"): each of the lab's "near" fills from FLAT_START, its shares at a real order's
 # size, sold back as a maker in the shadow: E6 / E24 join the best price on the other side FLAT_ARMS hours after the fill
@@ -379,6 +381,68 @@ RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pa
 # After FLAT_DAYS days (to FLAT_MAX), with FLAT_MIN_FILLS fills a day old or more on 5 days and 2 themes: PUSH an arm if its
 # P&L is at least HOLD's less 1% of the money bought, its median time to flat 24 hours or less, 90% flat within 72 hours,
 # and both halves of the window say so; HOLD if it is under HOLD's by more than 2.5%. Live only with the owner's yes.
+# Polybot 2's three shadow cards (1.491; the panel's strategy of 30.11.2026, the owner's "yes to all": "any edge is market
+# selection"). Shadow only, no push button (RS_SHADOW_ONLY): one proven goes live only once its live part is built with the
+# owner's yes. Their window from POLY2_START, the verdict after POLY2_DAYS whole days (to POLY2_MAX if the sample is short,
+# then DEFAULT-HOLD); measured at a real order's money (_at_stake), the reward times BRAIN_REWARD_X less the fills marked a day
+# on (m1d; a fill younger than that at the middle now), per $1k-day quoted (a market's $PILOT_STAKE quoted a whole day: 0.1).
+#   select: every SEL_EVERY a shadow pick of as many markets as the live maker's, by score = R - C: R the pool times our
+#     order's share (the lab's "near" quote's price, our order's size: _p2_rexp, as _brain_scores scores it), C the lab's
+#     "near" fills a day there (the last SEL_FILL_DAYS) times a fill's expected cost, p(1-p) times its bucket's multiplier
+#     (_p2_buckets: the "near" fills' day-on markouts by category x price band x trades a day, shrunk toward all of them by
+#     SEL_SHRINK fills' weight). Hard filters (_sel_why): a pool, not its last BRAIN_DAYS_LEFT days, not "say / mention",
+#     not politics nor no category, the price in SEL_BANDS, its least size SEL_MAX_SIZE or under, the band SEL_MIN_BAND or
+#     wider, SEL_MAX_TRADES trades a day or fewer, no sport, weather or crypto price; out when C > SEL_COST_X R; SEL_PER_THEME
+#     of a theme, a theme SEL_THEME_SHARE of the pick's R at most. Measured: the lab's "near" reward and fills (each tagged
+#     at its fill) in the shadow pick's markets against the live pick's, while in each (p2_min, p2_tags). PUSH if ahead on
+#     the mean and on 7 of 10 days (70% of them), the 90% market-clustered bootstrap's lower bound of the difference over 0,
+#     both halves ahead and no theme over SEL_THEME_SHARE of its reward; needs POLY2_MIN_FILLS fills a day old over
+#     SEL_MIN_THEMES themes, else DEFAULT-HOLD.
+#   skew: the lab's way "skew", "near" with inventory skew on its own holding: each SKEW_STEP real dollars held moves the
+#     side that adds one tick further from the best price (never out of the band); past SKEW_CAP, or when that side's fills
+#     a day (the last day's "near" fills there) times a fill's cost pass SKEW_AS_X of the reward a day, only the side that
+#     reduces (outside 0.10-0.90, where one side scores nothing: none). Against "near" on the same days: PUSH if its net is
+#     no worse, its inventory-days per reward dollar SKEW_INV_CUT lower, both halves so; HOLD (killed) if it loses
+#     SKEW_KILL_REW of near's reward with no gain in net; POLY2_MIN_FILLS fills a day old.
+#   guard: one toxic flag per market side (_guard_sides): theme_jump, nvda, catalyst, pol_deadline, ornn_stale, and new:
+#     after a sweep through GUARD_LEVELS price levels (one side, MM_SWEEP_S) or a move of the middle of GUARD_MOVE, that
+#     market's side and its theme for GUARD_COOL. On the lab's "near": the side-minutes flagged, the fills' loss inside
+#     them (each fill tagged as it came, before its own sweep), and the reward lost there. PUSH if they carry RS_KEEP_RATIO
+#     times their share of the loss, are RS_KEEP_SHARE of the time or less and the reward lost is under half the loss
+#     avoided; HOLD under RS_KILL_RATIO or over RS_KILL_SHARE; GUARD_MIN_FLAGGED flagged fills.
+# And the owner's metric on the brain card (display only, _net1d): NET1D, the last 7 days' rewards paid less real money's
+# fills marked at the middle a day on (live_marks; younger: at the middle now, counted apart), the holdings, the median days
+# to flat (FIFO by market, from FLAT_START) and the portfolio's change since its first reading from 1.12.
+POLY2_START = 1796256000.0  # (3.12.2026 00:00 UTC)
+POLY2_DAYS = 10
+POLY2_MAX = 14
+POLY2_MIN_FILLS = 60
+SEL_EVERY = 300
+SEL_BANDS = ((0.10, 0.40), (0.60, 0.90))
+SEL_MIN_BAND = 0.035
+SEL_MAX_SIZE = 100.0
+SEL_MAX_TRADES = 100
+SEL_TRADE_BUCKETS = (20, 100)
+SEL_FILL_DAYS = 3
+SEL_SHRINK = 20.0
+SEL_BUCKET_DAYS = 14
+SEL_COST_X = 0.8
+SEL_PER_THEME = 2
+SEL_THEME_SHARE = 0.40
+SEL_MIN_THEMES = 3
+SEL_WIN_SHARE = 0.7
+SEL_BOOT = 1000
+SEL_OUT_RE = re.compile(r"\bvs\.?\s|\bO/U\b|weather|temperature|\brain(fall)?\b|\bsnow|hurricane|°[CF]|"
+                        r"(bitcoin|\bbtc\b|ethereum|\beth\b|solana|\bxrp\b|dogecoin).{0,60}(price|above|below|\$[\d,.]+[kK]?|reach|hit|dip)", re.I)
+SKEW_STEP = 15.0
+SKEW_CAP = 40.0
+SKEW_AS_X = 2.0 / 3.0
+SKEW_INV_CUT = 0.20
+SKEW_KILL_REW = 0.25
+GUARD_LEVELS = 2
+GUARD_MOVE = 0.05
+GUARD_COOL = 600
+GUARD_MIN_FLAGGED = 15
 # The Ornn backtest of 30.11.2026 (8 resolved months: no proven edge; about 20% of a publication's move came in the 12 hours
 # after it) and the owner's "yes to all":
 #   ornn_drift: each new index day, a market whose fair value moved ORNN_JUMP or more is bought in the shadow on the move's
@@ -444,7 +508,10 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("ornn_drift", "קנייה אחרי פרסום המדד", "כשיום חדש של מדד Ornn מזיז את השווי ההוגן של שוק ב-10¢ ומעלה, קונים בצל לכיוון התנועה ומוכרים אחרי 12 שעות. בבדיקה לאחור כ-20% מהתנועה הגיעו רק אחרי הפרסום."),
              ("ornn_stale", "לא להישאר מאחור אחרי פרסום", "12 שעות אחרי קפיצה כזו לא מציעים בצד שנשאר מאחור: אחרי עלייה לא מוכרים כן, אחרי ירידה לא קונים כן."),
              ("ornn_brier", "המודל מול השוק בסוף דצמבר", "כשהשווקים של ממוצע דצמבר נסגרים, משווים את דיוק המודל לדיוק השוק ב-1, 8, 15 ו-22 בדצמבר, לכל סוג כרטיס."),
-             ("flat_exit", "יציאה מהחזקות", "כל מילוי של המעבדה נמכר בצל בהוראה שמחכה בספר, במחיר הטוב ביותר, 6 או 24 שעות אחרי המילוי, מול החזקה כמו היום. השאלה: כמה עולה לא להיות תקועים, וכמה מהר הכסף חוזר."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
+             ("flat_exit", "יציאה מהחזקות", "כל מילוי של המעבדה נמכר בצל בהוראה שמחכה בספר, במחיר הטוב ביותר, 6 או 24 שעות אחרי המילוי, מול החזקה כמו היום. השאלה: כמה עולה לא להיות תקועים, וכמה מהר הכסף חוזר."),
+             ("select", "בחירת שווקים לפי ציון", "כל 5 דקות בוחרים בצל אותו מספר שווקים לפי התגמול הצפוי פחות העלות הצפויה של המילויים, בלי פוליטיקה, ספורט, מזג אוויר ומחירי קריפטו ורק במחיר 10¢–40¢ או 60¢–90¢, ומשווים לשווקים שנבחרו באמת."),
+             ("skew", "הטיה לפי המלאי", "גרסת מעבדה שעל כל $15 שמחזיקים בשוק מרחיקה בשורה את הצד שמוסיף למלאי, ומעל $40 (או כשהמילויים צפויים לעלות יותר משני שלישים מהתגמול) מציעה רק בצד שסוגר."),
+             ("guard", "דגל דקות מסוכנות", "דגל אחד לכל שוק שמאחד את כל השומרים, ועוד כלל חדש: אחרי עסקה ששטפה שתי שורות מחיר או תזוזה של 5¢, הצד הזה והנושא שלו מסומנים ל-10 דקות."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
 # the research's go rules (§5)
@@ -546,6 +613,9 @@ CREATE INDEX IF NOT EXISTS fv_log_cid_ts ON fv_log (cid, ts);
 CREATE INDEX IF NOT EXISTS brain_events_ts ON brain_events (ts);
 CREATE TABLE IF NOT EXISTS mm_rates (cid TEXT, ts REAL, rate REAL);
 CREATE TABLE IF NOT EXISTS live_prints (ts REAL, cid TEXT, price REAL, size REAL, side TEXT, mid REAL);
+CREATE TABLE IF NOT EXISTS p2_min (day TEXT, cid TEXT, arm TEXT, minutes REAL, reward REAL, inv REAL, PRIMARY KEY (day, cid, arm));
+CREATE TABLE IF NOT EXISTS p2_tags (fill_id INTEGER, arm TEXT, PRIMARY KEY (fill_id, arm));
+CREATE TABLE IF NOT EXISTS live_marks (id INTEGER PRIMARY KEY, ts REAL, mid REAL);
 """
 
 
@@ -724,6 +794,32 @@ def one_side_out(q, side):
         return None
     mine = qmin(q["m1"], q["m2"], q["mid"])
     q["share"] = mine / (mine + q["others"]) if mine + q["others"] > 0 else 0.0
+    return q
+
+
+def skew_quote(q, add, held, tick, bids, asks, reduce=False):
+    """skew's quote (1.491, see POLY2_START): the "near" quote q with its side that adds to the holding (add: "buy", our
+    bid; "sell", our ask) one tick further from the best price for each SKEW_STEP real dollars held, never out of the band
+    (BRAIN_EDGE ticks inside its edge, as quote_near); reduce: that side out, the other quoted alone where one side scores
+    (0.10-0.90), else no quote at all (both or none). Scored again as quote_near."""
+    q = dict(q)
+    v, mid = q["v"], q["mid"]
+    edge = (BRAIN_EDGE if v >= 3 * tick - 1e-9 else 0.5) * tick
+    steps = int(held / SKEW_STEP + 1e-9)
+    if add == "buy":
+        lo = round(math.ceil((mid - v + edge) / tick - 1e-9) * tick, 6)
+        bid = round(max(tick, q["bid"] - steps * tick, min(q["bid"], lo)), 6)
+        q.update(bid=bid, m1=((v - (mid - bid)) / v) ** 2 * q["nb"], qa_bid=sum(x for p, x in bids if abs(p - bid) < 1e-9))
+    else:
+        hi = round(math.floor((mid + v - edge) / tick + 1e-9) * tick, 6)
+        ask = round(min(1 - tick, q["ask"] + steps * tick, max(q["ask"], hi)), 6)
+        q.update(ask=ask, m2=((v - (ask - mid)) / v) ** 2 * q["na"], qa_ask=sum(x for p, x in asks if abs(p - ask) < 1e-9))
+    if reduce:
+        if not 0.10 <= mid <= 0.90:
+            return None
+        q.update(**({"nb": 0.0, "m1": 0.0} if add == "buy" else {"na": 0.0, "m2": 0.0}))
+    mine = qmin(q["m1"], q["m2"], mid)
+    q.update(share=mine / (mine + q["others"]) if mine + q["others"] > 0 else 0.0, skew=steps, reduce=bool(reduce))
     return q
 
 
@@ -939,7 +1035,8 @@ TITLES = {"mm:safe": "עושה שוק · הגרסה הבטוחה", "mm:own": "ע
           "mm:mid": "עושה שוק · באמצע הטווח", "mm:far": "עושה שוק · בקצה הרחוק", "mm:step": "עושה שוק · זז הצידה אחרי עסקה",
           "mm:farstep": "עושה שוק · קצה רחוק וזז הצידה",
           "mm:near": "עושה שוק · צמוד לראשונים", "mm:fam": "עושה שוק · צמוד ובורח עם שווקים אחים", "mm:cheap": "עושה שוק · צמוד, רק הצד הזול",
-          "mm:wait45": "עושה שוק · צמוד ו-45 דק' בצד אחרי קפיצה", "ladder": "ביטקוין מעל X מול Deribit", "arb": "ארביטראז' בפולימרקט"}
+          "mm:wait45": "עושה שוק · צמוד ו-45 דק' בצד אחרי קפיצה", "mm:skew": "עושה שוק · צמוד ומוטה לפי המלאי",
+          "ladder": "ביטקוין מעל X מול Deribit", "arb": "ארביטראז' בפולימרקט"}
 WINNER_NAMES = {"arb": "המנצחת · ארביטראז'", "ladder": "המנצחת · ביטקוין מול Deribit"}
 STAKES = {"arb": 100.0, "ladder": 20.0, "mm": 100.0}  # the winner's money: a set, a signal, a market's quote
 
@@ -1003,6 +1100,7 @@ class PaperTests:
         self._rs = {"open": {}, "n": collections.Counter(), "hour": None, "nvda": False, "nvda_at": 0.0}  # (the research card)
         self._load()
         self._rs["cr_open"] = dict(self.meta("rs_cr_open") or {})
+        self._rs["sel"] = list(self.meta("p2_sel") or [])  # (select's shadow pick, kept across a restart)
         # (the orders resting when the machine went down are still in Polymarket's books: they are ours again)
         kept = self.meta("live_state") or {}
         self.live_orders = {(c, side): o for c, side, o in kept.get("orders") or []}
@@ -1043,6 +1141,12 @@ class PaperTests:
             for cid, side, sh, var in self.db.execute("SELECT cid, side, sh, COALESCE(var, 'mid') FROM mm_fills"):
                 if cid in self.mm and var in self.mm[cid]["v"]:
                     self.mm[cid]["v"][var]["net"] += sh if side == "buy" else -sh
+            # (1.491: "near"'s and "skew"'s holdings from POLY2_START only, the skew card's inventory-days on the same footing)
+            for cid, side, sh, var in self.db.execute("SELECT cid, side, sh, var FROM mm_fills WHERE ts>=? AND var IN ('near', 'skew')",
+                                                      (POLY2_START,)):
+                if cid in self.mm and var in self.mm[cid]["v"]:
+                    V = self.mm[cid]["v"][var]
+                    V["net2"] = V.get("net2", 0.0) + (sh if side == "buy" else -sh)
             for r in self.db.execute("SELECT id, cid, ts, side, px, sh, m1, m10, m60 FROM mm_fills WHERE m60 IS NULL AND ts > ?",
                                      (now - 3600 - 300,)).fetchall():
                 self.pending.append({"id": r[0], "cid": r[1], "t": r[2], "side": r[3], "px": r[4], "sh": r[5],
@@ -1328,12 +1432,16 @@ class PaperTests:
                         self.db.execute("INSERT INTO mm_rew VALUES (?,?,?,?,?,?) ON CONFLICT(cid, var, day) DO UPDATE SET "
                                         "minutes=minutes+excluded.minutes, reward=reward+excluded.reward, contested=contested+excluded.contested",
                                         (m["cid"], var, day, mins, rew, rew if s["others"] > 0 else 0.0))
+                    if s["t"] >= POLY2_START:
+                        self._p2_minute(s, mins, day, s["t"])
                 full = book_state(bids, asks, m["min_size"], m["v"]) if m["v"] > 0 else None
                 mine = own.get(m["cid"])
                 if mine:
                     bids, asks = strip_own(bids, mine[0]), strip_own(asks, mine[1])
                 st = (book_state(bids, asks, m["min_size"], m["v"]) if m["v"] > 0 else None) if mine else full
                 prev = s["mid"]
+                if prev is not None and abs(st["mid"] - prev) >= GUARD_MOVE - 1e-9:  # (guard's new rule: a move of 5c)
+                    self._guard_flag(s, "ask" if st["mid"] > prev else "bid", now, "gmove")
                 s["t"] = now
                 s["st"] = full  # (with ours in it: our real share is scored on it, ours taken out of each side there)
                 s["tick"] = tick
@@ -1367,8 +1475,8 @@ class PaperTests:
                         away = recent and (how == "both" or (how == "calm" and (V.get("steady") or 0) < MM_CALM))
                     else:
                         away = cool and s["last_print"] is not None and now - s["last_print"] < cool
-                    if var in NEAR_WAYS:
-                        q = quote_near(st, m["v"], tick, V["net"], bids, asks)
+                    if var in NEAR_WAYS or var == "skew":
+                        q = self._skew_quote(s, V, st, tick, bids, asks, now) if var == "skew" else quote_near(st, m["v"], tick, V["net"], bids, asks)
                         if var == "cheap":
                             q = cheap_only(q)
                         if q is not None:
@@ -1383,6 +1491,7 @@ class PaperTests:
             self._mem_save(now)
             self._day_marks(now)
             self._rs_minute(now)
+            self._sel_pick(now)
             self.db.commit()
         live = [k for k in self.winners() if k.startswith("mm:") and self.winner_live(k)]
         try:
@@ -1409,7 +1518,7 @@ class PaperTests:
             # (1.482: a sweep, see MM_SWEEP_S: each way's order as it stood at the sweep's first print)
             sw = s.get("sweep")
             if not (sw and sw["side"] == side and 0 <= ts - sw["t"] <= MM_SWEEP_S):
-                sw = s["sweep"] = {"side": side, "t": ts, "row": {}, "q": {v: V["quote"] for v, V in s["v"].items() if V["quote"]}}
+                sw = s["sweep"] = {"side": side, "t": ts, "row": {}, "q": {v: V["quote"] for v, V in s["v"].items() if V["quote"]}, "lv": set()}
             for var, V in s["v"].items():
                 q = sw["q"].get(var)
                 if not fresh or not q:
@@ -1429,7 +1538,11 @@ class PaperTests:
                     row = sw["row"][var] = {"id": cur.lastrowid, "cid": m["cid"], "t": ts, "side": ours, "px": px, "sh": n,
                                             "m1": None, "m10": None, "m60": None}
                     self.pending.append(row)
+                    if var == "near" and ts >= POLY2_START:
+                        self._p2_tag(s, row, ts)
                 V["net"] += n if ours == "buy" else -n
+                if ts >= POLY2_START and var in ("near", "skew"):
+                    V["net2"] = V.get("net2", 0.0) + (n if ours == "buy" else -n)
                 out.append((var, ours, px, n))
                 if var == "safe":  # (the price the holding was bought at, for its lock)
                     d = n if ours == "buy" else -n
@@ -1446,6 +1559,11 @@ class PaperTests:
                     V.update(fill_t=ts, fill_side=ours, steady=0)
                     V["quote"] = one_side_out(V["quote"], ours) if how == "side" else None
             self._flat_print(m["cid"], price, size, side, ts)
+            lv = sw.setdefault("lv", set())  # (guard's new rule: a sweep through GUARD_LEVELS price levels, after its fills)
+            lv.add(round(price, 6))
+            if len(lv) >= GUARD_LEVELS and not sw.get("flagged"):
+                sw["flagged"] = True
+                self._guard_flag(s, "bid" if side == "SELL" else "ask", ts, "gsweep")
             self.db.execute("INSERT INTO mm_prints VALUES (?,?,1,?) ON CONFLICT(cid, day) DO UPDATE SET n=n+1, vol=vol+excluded.vol",
                             (m["cid"], _day(ts), size * price))
             mid0 = s["mid"]
@@ -4167,6 +4285,500 @@ class PaperTests:
         return verdict, {"arms": out, "push_arm": pushed[0] if pushed else None,
                          "open": self.db.execute("SELECT COUNT(*) FROM flat_exit WHERE left>1e-9").fetchone()[0]}
 
+    # --- Polybot 2's shadow cards (1.491, see POLY2_START) ---
+    def _wins(self, now):
+        """The catalysts' windows (_rs_windows), worked out once a minute: guard asks for them at every print."""
+        k = int(now // 60)
+        c = self._rs.get("wins")
+        if not c or c[0] != k:
+            c = self._rs["wins"] = (k, self._rs_windows(now))
+        return c[1]
+
+    def _guard_flag(self, s, side, ts, why):
+        """guard's new rule: a sweep through GUARD_LEVELS price levels, or a move of the middle of GUARD_MOVE, flags that
+        market's side ("bid": the sellers' side, "ask": the buyers') and its theme's other markets for GUARD_COOL."""
+        cid = s["m"]["cid"]
+        self._rs.setdefault("gsw", {}).setdefault(cid, {})[side] = ts + GUARD_COOL
+        self._rs.setdefault("gth", {})[self._brain_theme(cid)] = (ts + GUARD_COOL, cid)
+        if ts >= POLY2_START:
+            self._rs["n"][why] += 1
+
+    def _guard_sides(self, s, ts):
+        """guard's one toxic flag on a market at ts, by side ({"bid", "ask"}): theme_jump, pol_deadline, nvda and catalyst
+        flag both, ornn_stale the side left behind, the sweep / move rule its side, and its theme's other markets both."""
+        cid = s["m"]["cid"]
+        if self._tj_hit(cid, ts) or self._pol_hit(s["m"], ts) or self._rs_hit(s, ts, self._wins(ts)):
+            return {"bid", "ask"}
+        th = (self._rs.get("gth") or {}).get(self._brain_theme(cid))
+        if th and ts <= th[0] and th[1] != cid:
+            return {"bid", "ask"}
+        out = {k for k, until in ((self._rs.get("gsw") or {}).get(cid) or {}).items() if ts <= until}
+        w = (self._rs.get("ostale") or {}).get(cid)
+        if w and ts <= w[0]:
+            out.add("ask" if w[1] else "bid")
+        return out
+
+    def _p2_tag(self, s, row, ts):
+        """A lab "near" fill as it came (p2_tags): in select's shadow pick ("sel"), in the live pick ("live"), on a side
+        guard flags ("gflag", as the flag stood before this print's own sweep)."""
+        cid = s["m"]["cid"]
+        for arm, hit in (("sel", cid in (self._rs.get("sel") or ())), ("live", cid in self.live_pick),
+                         ("gflag", ("bid" if row["side"] == "buy" else "ask") in self._guard_sides(s, ts))):
+            if hit:
+                self.db.execute("INSERT OR IGNORE INTO p2_tags VALUES (?,?)", (row["id"], arm))
+
+    def _p2_minute(self, s, mins, day, t):
+        """The minute that passed, for the three cards (p2_min, by day, market and arm): the lab's "near" reward in select's
+        shadow pick ("sel") and in the live pick ("live"); its side-minutes and reward ("gtot"), and those guard flags with
+        the reward the flag would have cost ("gflag": both sides flagged, all of it; one, what the other alone wouldn't
+        earn); "near"'s and "skew"'s holdings from POLY2_START, real dollars times the minutes' share of a day ("inv:")."""
+        cid, rate = s["m"]["cid"], s["m"]["rate"]
+        rows = []
+        q = s["v"]["near"]["quote"]
+        if q:
+            rew = q["share"] * rate * mins / 1440
+            if cid in (self._rs.get("sel") or ()):
+                rows.append(("sel", mins, rew, 0.0))
+            if cid in self.live_pick:
+                rows.append(("live", mins, rew, 0.0))
+            sides = {x for x, k in (("bid", "nb"), ("ask", "na")) if q.get(k, 0) > 0}
+            rows.append(("gtot", mins * len(sides), rew, 0.0))
+            fl = self._guard_sides(s, t) & sides
+            if fl:
+                rest = one_side_out(q, "buy" if "bid" in fl else "sell") if len(fl) < len(sides) else None
+                rows.append(("gflag", mins * len(fl), max(0.0, rew - (rest["share"] * rate * mins / 1440 if rest else 0.0)), 0.0))
+        mid = s.get("mid")
+        if mid is not None:
+            for var in ("near", "skew"):
+                n2 = (s["v"].get(var) or {}).get("net2") or 0.0
+                if abs(n2) > 1e-9:
+                    held = abs(n2) * (mid if n2 > 0 else 1 - mid) * PILOT_STAKE / MM_CAPITAL
+                    rows.append(("inv:" + var, mins, 0.0, held * mins / 1440))
+        for arm, mi, rw, inv in rows:
+            self.db.execute("INSERT INTO p2_min VALUES (?,?,?,?,?,?) ON CONFLICT(day, cid, arm) DO UPDATE SET minutes=minutes+excluded.minutes, "
+                            "reward=reward+excluded.reward, inv=inv+excluded.inv", (day, cid, arm, mi, rw, inv))
+
+    def _p2_size(self, s, q):
+        """Our real order's shares at the quote q: the stake over the pair's price, the reward's least size under 1.490's rule."""
+        k = PILOT_STAKE / max(0.5, q["bid"] + 1 - q["ask"])
+        return min(k, float(s["m"].get("min_size") or k)) if BRAIN_MIN_ORDERS else k
+
+    def _p2_rexp(self, s, q):
+        """R: the reward a day our real order would get at the lab's "near" quote q's prices: the pool times our share of
+        the band's score against the others' in it (as _brain_scores scores it)."""
+        k, v, mid = self._p2_size(s, q), q["v"], q["mid"]
+        mine = qmin(((v - (mid - q["bid"])) / v) ** 2 * k, ((v - (q["ask"] - mid)) / v) ** 2 * k, mid)
+        return (mine / (mine + q["others"]) if mine + q["others"] > 0 else 0.0) * (s["m"].get("rate") or 0.0)
+
+    @staticmethod
+    def _p2_bucket(cat, mid, trades):
+        """A market's bucket for a fill's cost: its category, its price in SEL_BANDS or not, its trades a day by SEL_TRADE_BUCKETS."""
+        band = "in" if any(a <= mid <= b for a, b in SEL_BANDS) else "out"
+        tr = "lo" if trades < SEL_TRADE_BUCKETS[0] else "mid" if trades <= SEL_TRADE_BUCKETS[1] else "hi"
+        return f"{str(cat or 'none').lower()}|{band}|{tr}"
+
+    def _p2_buckets(self, now):
+        """Each bucket's multiplier: the lab's "near" fills' loss a share a day on (-m1d over the shares) over p(1-p) at the
+        fill, their mean by bucket over the last SEL_BUCKET_DAYS, shrunk toward all of them by SEL_SHRINK fills' weight. An
+        hour kept."""
+        c = self.__dict__.get("_p2_bk")
+        if c and 0 <= now - c[0] < 3600:
+            return c[1]
+        cat = dict(self.db.execute("SELECT cid, cat FROM mm_markets").fetchall())
+        prints = {(c_, d): n for c_, d, n in self.db.execute("SELECT cid, day, n FROM mm_prints WHERE day>=?",
+                                                              (_day(now - SEL_BUCKET_DAYS * 86400),)).fetchall()}
+        by, allk = collections.defaultdict(list), []
+        for cid, ts, px, sh, mid0, m1d in self.db.execute("SELECT cid, ts, px, sh, mid0, m1d FROM mm_fills WHERE var='near' AND m1d IS NOT NULL "
+                                                          "AND ts>=? AND sh>0", (now - SEL_BUCKET_DAYS * 86400,)).fetchall():
+            p = mid0 if mid0 is not None else px
+            k = (-m1d / sh) / max(0.01, p * (1 - p))
+            by[self._p2_bucket(cat.get(cid), p, prints.get((cid, _day(ts)), 0))].append(k)
+            allk.append(k)
+        g = sum(allk) / len(allk) if allk else 0.0
+        T = {"all": g, "n": len(allk), "b": {b: ((sum(x) + SEL_SHRINK * g) / (len(x) + SEL_SHRINK), len(x)) for b, x in by.items()}}
+        self._p2_bk = (now, T)
+        return T
+
+    def _p2_cost(self, s, q, now):
+        """A fill's expected cost at our real order's size, $: p(1-p) times its bucket's multiplier (never below 0: no fill
+        is counted a gain) times the shares."""
+        B = self._p2_buckets(now)
+        mid = q["mid"]
+        mult = (B["b"].get(self._p2_bucket(s["m"].get("cat"), mid, self._prints_day(s, now))) or (B["all"], 0))[0]
+        return max(0.0, mult) * mid * (1 - mid) * self._p2_size(s, q)
+
+    def _p2_fills_day(self, now, days):
+        """The lab's "near" fills a day by market and side ({(cid, "buy" | "sell"): n}) over the last `days`; a minute kept."""
+        c = self.__dict__.setdefault("_p2_fd", {})
+        hit = c.get(days)
+        if not hit or hit[0] != int(now // 60):
+            d = collections.Counter()
+            for cid, side, n in self.db.execute("SELECT cid, side, COUNT(*) FROM mm_fills WHERE var='near' AND ts>=? GROUP BY cid, side",
+                                                (now - days * 86400,)).fetchall():
+                d[(cid, side)] = n / days
+            hit = c[days] = (int(now // 60), d)
+        return hit[1]
+
+    def _skew_quote(self, s, V, st, tick, bids, asks, now):
+        """skew's quote: "near"'s on both sides whatever it holds, skewed on its own holding (skew_quote); the side that
+        reduces alone past SKEW_CAP, or when the adding side's fills a day (the last day's "near" fills there) times a
+        fill's cost (_p2_cost) pass SKEW_AS_X of the reward a day (_p2_rexp)."""
+        q = quote_near(st, s["m"]["v"], tick, 0.0, bids, asks)
+        net = V["net"]
+        if q is None or abs(net) < 1e-9:
+            return q
+        mid = q["mid"]
+        held = abs(net) * (mid if net > 0 else 1 - mid) * PILOT_STAKE / MM_CAPITAL
+        add = "buy" if net > 0 else "sell"
+        lam = self._p2_fills_day(now, 1).get((s["m"]["cid"], add), 0.0)
+        reduce = held > SKEW_CAP or lam * self._p2_cost(s, q, now) > SKEW_AS_X * self._p2_rexp(s, q)
+        return skew_quote(q, add, held, tick, bids, asks, reduce)
+
+    def _sel_why(self, s, now):
+        """Why select's hard filters keep a market out of its pick, or None."""
+        m, mid = s["m"], s.get("mid")
+        cat = str(m.get("cat") or "none").lower()
+        q = m.get("q") or ""
+        return ("no pool" if (m.get("rate") or 0) <= 0
+                else "ends" if now >= (m.get("end_ts") or 0) - BRAIN_DAYS_LEFT * 86400
+                else "mentions" if cat == "mentions" or MENTIONS.search(q)
+                else "category" if "politic" in cat or cat in ("none", "")
+                else "price" if mid is None or not any(a <= mid <= b for a, b in SEL_BANDS)
+                else "min_size" if (m.get("min_size") or 0) > SEL_MAX_SIZE
+                else "band" if (m.get("v") or 0) < SEL_MIN_BAND - 1e-9
+                else "busy" if self._prints_day(s, now) > SEL_MAX_TRADES
+                else "sport/weather/crypto" if any(k in cat for k in ("sport", "weather", "crypto")) or SEL_OUT_RE.search(q)
+                else None)
+
+    def _sel_pick(self, now):
+        """select's shadow pick, every SEL_EVERY: as many markets as the live maker's, by score R - C (_p2_rexp; C the last
+        SEL_FILL_DAYS' "near" fills a day there times _p2_cost), past the hard filters (_sel_why) and C <= SEL_COST_X R;
+        SEL_PER_THEME of a theme, and while a theme holds over SEL_THEME_SHARE of the pick's R its weakest makes way (as long
+        as another takes its place). Kept across a restart; each change an event."""
+        if now - self._rs.get("sel_at", 0.0) < SEL_EVERY:
+            return
+        self._rs["sel_at"] = now
+        self._wallet_mark(now)
+        n = int((self.winners().get(self._improve_key() or "") or {}).get("markets") or LIVE_MM_MARKETS)
+        fd = self._p2_fills_day(now, SEL_FILL_DAYS)
+        cand, why = {}, collections.Counter()
+        for cid, s in self.mm.items():
+            q = s["v"]["near"].get("last") if "near" in s["v"] else None
+            r = "no quote" if not q or not s.get("t") or now - s["t"] > MM_GAP else self._sel_why(s, now)
+            if r is None:
+                R = self._p2_rexp(s, q)
+                C = (fd.get((cid, "buy"), 0.0) + fd.get((cid, "sell"), 0.0)) * self._p2_cost(s, q, now)
+                r = "cost" if C > SEL_COST_X * R else "score" if R - C <= 0 else None
+            if r:
+                why[r] += 1
+                continue
+            cand[cid] = {"score": R - C, "R": R, "C": C, "theme": self._brain_theme(cid)}
+        rank = sorted(cand, key=lambda c: -cand[c]["score"])
+        banned, pick = set(), []
+        while True:
+            new = []
+            for c in rank:
+                if len(new) >= n:
+                    break
+                if c not in banned and sum(1 for k in new if cand[k]["theme"] == cand[c]["theme"]) < SEL_PER_THEME:
+                    new.append(c)
+            if pick and len(new) < len(pick):
+                break  # (a theme's share can't come down without fewer markets: the pick before stands)
+            pick = new
+            tot = sum(cand[c]["R"] for c in pick)
+            th = collections.Counter()
+            for c in pick:
+                th[cand[c]["theme"]] += cand[c]["R"]
+            over = [t for t, r in th.items() if tot > 0 and r > SEL_THEME_SHARE * tot]
+            if not over:
+                break
+            t = max(over, key=lambda t: th[t])
+            banned.add(min((c for c in pick if cand[c]["theme"] == t), key=lambda c: cand[c]["score"]))
+        old = list(self._rs.get("sel") or [])
+        if set(pick) != set(old):
+            if now >= POLY2_START - 86400:
+                self._rs_event(now, "select", None, "pick", float(len(pick)), {"in": [c for c in pick if c not in old],
+                                                                                "out": [c for c in old if c not in pick]})
+            self.set_meta("p2_sel", pick)
+        self._rs["sel"] = pick
+        self._rs["sel_info"] = {"at": now, "n": n, "why": dict(why), "cand": len(cand),
+                                "pick": [dict(cand[c], cid=c, score=round(cand[c]["score"], 4), R=round(cand[c]["R"], 4),
+                                              C=round(cand[c]["C"], 4)) for c in pick]}
+
+    @staticmethod
+    def _p2_val(mids, shares, cid, side, px, sh, m1d):
+        """A lab fill's worth at a real order's size a day on (m1d; younger, at the middle now), times BRAIN_FILL_X."""
+        k = shares(cid, sh)
+        if m1d is not None and sh:
+            return m1d * k / sh * BRAIN_FILL_X
+        return fill_pnl(side, px, k, mids[cid]) * BRAIN_FILL_X if mids.get(cid) is not None else 0.0
+
+    @staticmethod
+    def _p2_verdict(n_days, sample, rule):
+        """By the window's rule: "testing" before POLY2_DAYS whole days; then rule() with the sample (its verdict, or None
+        when it decides nothing); short of the sample, or undecided, on to POLY2_MAX, then DEFAULT-HOLD."""
+        if n_days < POLY2_DAYS:
+            return "testing"
+        v = rule() if sample else None
+        return v or ("DEFAULT-HOLD" if n_days >= POLY2_MAX else "testing")
+
+    def _p2_cards(self, now, n):
+        """Polybot 2's three shadow cards (select, skew, guard), each its facts and its verdict by its rule."""
+        d = max(0.0, (now - POLY2_START) / 86400)
+        days = [_day(POLY2_START + i * 86400) for i in range(min(int(d), POLY2_MAX))]
+        f, shares = self._at_stake()
+        mids = {r[0]: (r[1] if r[2] is None else r[2]) for r in self.db.execute("SELECT cid, mid, outcome FROM mm_markets").fetchall()}
+        for c, s in self.mm.items():
+            if s.get("mid") is not None:
+                mids[c] = s["mid"]
+        out = []
+        for key, fn in (("select", self._sel_view), ("skew", self._skew_view), ("guard", self._guard_view)):
+            v, F = fn(now, days, f, shares, mids, n)
+            out.append({"key": key, "verdict": v, "days": round(d, 2), "need": POLY2_DAYS, "start": POLY2_START, "facts": F})
+        return out
+
+    def _sel_view(self, now, days, f, shares, mids, n):
+        """select: the shadow pick's markets against the live pick's, while in each, by the whole day, per $1k-day quoted."""
+        dset, d0 = set(days), _day(POLY2_START)
+        net = {a: collections.Counter() for a in ("sel", "live")}  # (arm) -> {(cid, day): $}
+        qd = {a: collections.Counter() for a in ("sel", "live")}  # (arm) -> {(cid, day): $1k-days quoted}
+        rew_th = collections.Counter()
+        for day, cid, arm, mins, rew in self.db.execute("SELECT day, cid, arm, minutes, reward FROM p2_min WHERE arm IN ('sel', 'live') AND day>=?",
+                                                        (d0,)).fetchall():
+            if day in dset:
+                net[arm][(cid, day)] += (rew or 0.0) * f * BRAIN_REWARD_X
+                qd[arm][(cid, day)] += (mins or 0.0) / 1440 * PILOT_STAKE / 1000
+                if arm == "sel":
+                    rew_th[self._brain_theme(cid)] += rew or 0.0
+        old, young, themes = set(), set(), set()
+        for fid, arm, cid, ts, side, px, sh, m1d in self.db.execute(
+                "SELECT f.id, t.arm, f.cid, f.ts, f.side, f.px, f.sh, f.m1d FROM p2_tags t JOIN mm_fills f ON f.id=t.fill_id "
+                "WHERE t.arm IN ('sel', 'live') AND f.ts>=?", (POLY2_START,)).fetchall():
+            day = _day(ts)
+            if day not in dset:
+                continue
+            net[arm][(cid, day)] += self._p2_val(mids, shares, cid, side, px, sh, m1d)
+            (old if m1d is not None else young).add(fid)
+            if m1d is not None:
+                themes.add(self._brain_theme(cid))
+        per = lambda arm, d: (sum(v for (c, x), v in net[arm].items() if x == d), sum(v for (c, x), v in qd[arm].items() if x == d))
+        rows, diff = [], []
+        for d in days:
+            (a, qa), (b, qb) = per("sel", d), per("live", d)
+            x, y = (a / qa if qa else 0.0), (b / qb if qb else 0.0)
+            diff.append(x - y)
+            rows.append({"day": d, "shadow": round(x, 2), "live": round(y, 2)})
+        cl = {}  # (the bootstrap's clusters: each market's totals, both arms)
+        for i, arm in ((0, "sel"), (2, "live")):
+            for (c, x), v in net[arm].items():
+                cl.setdefault(c, [0.0] * 4)[i] += v
+            for (c, x), v in qd[arm].items():
+                cl.setdefault(c, [0.0] * 4)[i + 1] += v
+
+        def stat(xs):
+            t = [sum(x[i] for x in xs) for i in range(4)]
+            return (t[0] / t[1] if t[1] else 0.0) - (t[2] / t[3] if t[3] else 0.0)
+        C = list(cl.values())
+        rng = random.Random(1491)
+        boots = sorted(stat([rng.choice(C) for _ in C]) for _ in range(SEL_BOOT)) if C else []
+        lb = boots[int(0.05 * len(boots))] if boots else None  # (the 90% interval's lower end)
+        nd = len(days)
+        mean = sum(diff) / nd if nd else None
+        ahead = sum(1 for x in diff if x > 0)
+        half = nd // 2
+        halves = [sum(diff[:half]), sum(diff[half:])] if nd else []
+        tot_th = sum(rew_th.values())
+        theme_max = max(rew_th.values()) / tot_th if tot_th > 0 else 0.0
+        sample = len(old) >= POLY2_MIN_FILLS and len(themes) >= SEL_MIN_THEMES
+        rule = lambda: ("PUSH" if mean is not None and mean > 0 and ahead >= math.ceil(SEL_WIN_SHARE * nd - 1e-9) and lb is not None and lb > 0
+                        and all(h > 0 for h in halves) and theme_max <= SEL_THEME_SHARE else "HOLD")
+        info = self._rs.get("sel_info") or {}
+        pick = [{"cid": x["cid"], "q": ((self.mm.get(x["cid"]) or {}).get("m") or {}).get("q") or x["cid"], "score": x["score"], "R": x["R"],
+                 "C": x["C"], "in_live": x["cid"] in self.live_pick} for x in info.get("pick") or []]
+        tot = lambda arm: (sum(net[arm].values()), sum(qd[arm].values()))
+        (ns, qs), (nl, ql) = tot("sel"), tot("live")
+        return self._p2_verdict(nd, sample, rule), {
+            "days": nd, "mean": mean and round(mean, 2), "ahead": ahead, "lb": lb and round(lb, 2), "halves": [round(h, 2) for h in halves],
+            "theme_max": round(theme_max, 3), "fills": len(old), "young": len(young), "themes": len(themes), "min_fills": POLY2_MIN_FILLS,
+            "shadow": {"net": round(ns, 2), "k_days": round(qs, 2), "per_k": round(ns / qs, 2) if qs else None},
+            "live": {"net": round(nl, 2), "k_days": round(ql, 2), "per_k": round(nl / ql, 2) if ql else None},
+            "rows": rows[-7:], "pick": pick, "n": info.get("n"), "same": sum(1 for x in pick if x["in_live"]), "out_why": info.get("why") or {}}
+
+    def _skew_view(self, now, days, f, shares, mids, n):
+        """skew against "near" on the same whole days: the net (reward less the fills a day on), and the inventory-days per
+        reward dollar."""
+        dset, d0 = set(days), _day(POLY2_START)
+        rew = {w: collections.Counter() for w in ("near", "skew")}
+        fl = {w: collections.Counter() for w in ("near", "skew")}
+        inv = {w: collections.Counter() for w in ("near", "skew")}
+        mins = collections.Counter()
+        for w, day, mi, r in self.db.execute("SELECT var, day, SUM(minutes), SUM(reward) FROM mm_rew WHERE var IN ('near', 'skew') AND day>=? "
+                                             "GROUP BY var, day", (d0,)).fetchall():
+            if day in dset:
+                rew[w][day] += (r or 0.0) * f * BRAIN_REWARD_X
+                mins[w] += mi or 0.0
+        cnt, old = collections.Counter(), collections.Counter()
+        for w, cid, ts, side, px, sh, m1d in self.db.execute("SELECT var, cid, ts, side, px, sh, m1d FROM mm_fills WHERE var IN ('near', 'skew') AND ts>=?",
+                                                             (POLY2_START,)).fetchall():
+            if _day(ts) in dset:
+                fl[w][_day(ts)] += self._p2_val(mids, shares, cid, side, px, sh, m1d)
+                cnt[w] += 1
+                old[w] += m1d is not None
+        for arm, day, x in self.db.execute("SELECT arm, day, SUM(inv) FROM p2_min WHERE arm IN ('inv:near', 'inv:skew') AND day>=? GROUP BY arm, day",
+                                           (d0,)).fetchall():
+            if day in dset:
+                inv[arm[4:]][day] += x or 0.0
+
+        def tot(w, ds):
+            r = sum(rew[w][d] for d in ds)
+            return {"reward": r, "net": r + sum(fl[w][d] for d in ds), "inv": sum(inv[w][d] for d in ds)}
+
+        def ok(ds):
+            a, b = tot("skew", ds), tot("near", ds)
+            ia = a["inv"] / a["reward"] if a["reward"] > 0 else None
+            ib = b["inv"] / b["reward"] if b["reward"] > 0 else None
+            return bool(ds) and a["net"] >= b["net"] and ia is not None and ib is not None and ia <= (1 - SKEW_INV_CUT) * ib
+        half = len(days) // 2
+        S, N = tot("skew", days), tot("near", days)
+
+        def rule():
+            if ok(days) and ok(days[:half]) and ok(days[half:]):
+                return "PUSH"
+            if S["reward"] < (1 - SKEW_KILL_REW) * N["reward"] and S["net"] <= N["net"]:
+                return "HOLD"
+            return None
+        sample = old["near"] + old["skew"] >= POLY2_MIN_FILLS
+        F = {"days": len(days), "fills_old": old["near"] + old["skew"], "min_fills": POLY2_MIN_FILLS}
+        for w, X in (("skew", S), ("near", N)):
+            kd = mins[w] / 1440 * PILOT_STAKE / 1000
+            F[w] = {"reward": round(X["reward"], 2), "fills_usd": round(X["net"] - X["reward"], 2), "net": round(X["net"], 2),
+                    "per_k": round(X["net"] / kd, 2) if kd else None, "inv_days": round(X["inv"], 2),
+                    "inv_per_rew": round(X["inv"] / X["reward"], 2) if X["reward"] > 0 else None, "fills": cnt[w]}
+        F["reward_kept"] = round(S["reward"] / N["reward"], 3) if N["reward"] > 0 else None
+        F["halves"] = [ok(days[:half]), ok(days[half:])] if days else []
+        return self._p2_verdict(len(days), sample, rule), F
+
+    def _guard_view(self, now, days, f, shares, mids, n):
+        """guard on the lab's "near": the side-minutes flagged, the share of the fills' loss (a day on) inside them, and the
+        reward lost there against the loss avoided."""
+        dset, d0 = set(days), _day(POLY2_START)
+        m = {"gtot": [0.0, 0.0], "gflag": [0.0, 0.0]}
+        for arm, day, mi, r in self.db.execute("SELECT arm, day, SUM(minutes), SUM(reward) FROM p2_min WHERE arm IN ('gtot', 'gflag') AND day>=? "
+                                               "GROUP BY arm, day", (d0,)).fetchall():
+            if day in dset:
+                m[arm][0] += mi or 0.0
+                m[arm][1] += r or 0.0
+        T = m["gflag"][0] / m["gtot"][0] if m["gtot"][0] else 0.0
+        inside = total = 0.0
+        n_in = n_all = 0
+        for cid, ts, side, px, sh, m1d, tag in self.db.execute(
+                "SELECT f.cid, f.ts, f.side, f.px, f.sh, f.m1d, t.arm FROM mm_fills f LEFT JOIN p2_tags t ON t.fill_id=f.id AND t.arm='gflag' "
+                "WHERE f.var='near' AND f.ts>=?", (POLY2_START,)).fetchall():
+            if _day(ts) not in dset:
+                continue
+            loss = -self._p2_val(mids, shares, cid, side, px, sh, m1d)
+            total += loss
+            n_all += 1
+            if tag:
+                inside += loss
+                n_in += m1d is not None
+        C = inside / total if total > 0 else 0.0
+        ratio = C / T if T > 0 else None
+        lost = m["gflag"][1] * f * BRAIN_REWARD_X
+
+        def rule():
+            if ratio is not None and ratio >= RS_KEEP_RATIO and T <= RS_KEEP_SHARE and lost < 0.5 * inside:
+                return "PUSH"
+            if (ratio is not None and ratio < RS_KILL_RATIO) or T > RS_KILL_SHARE:
+                return "HOLD"
+            return "DEFAULT-HOLD"
+        return self._p2_verdict(len(days), n_in >= GUARD_MIN_FLAGGED and T > 0, rule), {
+            "flagged": round(T, 4), "loss_share": round(C, 4), "ratio": ratio and round(ratio, 2), "fill_loss": round(total, 2),
+            "avoided": round(inside, 2), "reward_lost": round(lost, 2), "fills_in": n_in, "fills": n_all, "min_fills": GUARD_MIN_FLAGGED,
+            "sweeps": n.get("gsweep", 0), "moves": n.get("gmove", 0)}
+
+    # --- the owner's metric (1.491, display only) ---
+    def _wallet_mark(self, now):
+        """The portfolio (cash and positions) as the trader last read it, and its change since its first reading from 1.12
+        (BRAIN_FILL_T0), kept; {} when not read."""
+        w = getattr(self.trader, "wallet", None)
+        tot = w.get("total") if isinstance(w, dict) else None
+        if tot is None:
+            return {}
+        ts = w.get("ts") or now
+        mk = self.meta("p2_wallet_mark")
+        if mk is None and ts >= BRAIN_FILL_T0:
+            mk = {"ts": ts, "total": float(tot)}
+            self.set_meta("p2_wallet_mark", mk)
+        out = {"wallet": round(float(tot), 2)}
+        if mk:
+            out.update(wallet_change=round(float(tot) - mk["total"], 2), wallet_since=mk["ts"])
+        return out
+
+    def _flat_days(self, key):
+        """Real money's fills, first in first out by market: of the shares bought or sold from FLAT_START, the median days
+        to flat (by shares; one still open counts as not flat yet, a settled market's left out) and the share flat."""
+        settled = {r[0] for r in self.db.execute("SELECT cid FROM mm_markets WHERE outcome IS NOT NULL").fetchall()}
+        lots, done = {}, []
+        for ts, cid, d in self.db.execute("SELECT ts, key, detail FROM live_trades WHERE test=? AND status='filled' ORDER BY ts, id", (key,)).fetchall():
+            x = json.loads(d or "{}")
+            sh = float(x.get("shares") or 0)
+            if sh <= 0:
+                continue
+            sign = 1 if x.get("side") == "buy" else -1
+            L = lots.setdefault(cid, collections.deque())
+            while sh > 1e-9 and L and L[0][1] * sign < 0:
+                take = min(sh, abs(L[0][1]))
+                if L[0][0] >= FLAT_START:
+                    done.append(((ts - L[0][0]) / 86400, take))
+                sh -= take
+                L[0][1] -= take * (1 if L[0][1] > 0 else -1)
+                if abs(L[0][1]) <= 1e-9:
+                    L.popleft()
+            if sh > 1e-9:
+                L.append([ts, sign * sh])
+        xs = sorted(done + [(math.inf, abs(n)) for c, L in lots.items() if c not in settled for t0, n in L if t0 >= FLAT_START])
+        tot = sum(w for _, w in xs)
+        med, acc = None, 0.0
+        for dd, w in xs:
+            acc += w
+            if acc >= tot / 2:
+                med = dd
+                break
+        return {"flat_days": None if med is None or med == math.inf else round(med, 2),
+                "flat_share": round(sum(w for _, w in done) / tot, 3) if tot else None}
+
+    def _net1d(self, key, now):
+        """The owner's metric, NET1D: the last 7 days' rewards Polymarket paid less real money's fills marked a day on
+        (live_marks; before it was kept, the market's price at the turn of the day after; a fill younger than a day, at the
+        middle now: counted apart), beside the holdings, the median days to flat and the portfolio since 1.12."""
+        if not key:
+            return None
+        paid = self.db.execute("SELECT COALESCE(SUM(paid), 0) FROM live_rew WHERE test=? AND day>=? AND paid IS NOT NULL",
+                               (key, _day(now - 6 * 86400))).fetchone()[0]
+        mids = {r[0]: (r[1] if r[2] is None else r[2]) for r in self.db.execute("SELECT cid, mid, outcome FROM mm_markets").fetchall()}
+        turns = {(d, c): v for d, c, v in self.db.execute("SELECT day, cid, mid FROM day_marks WHERE day>=?", (_day(now - 8 * 86400),)).fetchall()}
+        cost, nf, at_now, at_turn = 0.0, 0, 0, 0
+        for ts, cid, d, mk in self.db.execute("SELECT t.ts, t.key, t.detail, k.mid FROM live_trades t LEFT JOIN live_marks k ON k.id=t.id "
+                                              "WHERE t.test=? AND t.status='filled' AND t.ts>=?", (key, now - 7 * 86400)).fetchall():
+            x = json.loads(d or "{}")
+            sh, px = float(x.get("shares") or 0), x.get("price")
+            if px is None or sh <= 0:
+                continue
+            if mk is None and now - ts >= 86400:
+                mk = turns.get((_day(ts + 86400), cid))
+                at_turn += mk is not None
+            if mk is None:
+                mk = (self.mm.get(cid) or {}).get("mid")
+                mk = mids.get(cid) if mk is None else mk
+                at_now += mk is not None
+            if mk is None:
+                continue
+            cost += fill_pnl(x.get("side"), float(px), sh, mk)
+            nf += 1
+        return {"net": round(paid + cost, 2), "paid": round(paid, 2), "fills_usd": round(cost, 2), "fills": nf, "at_now": at_now,
+                "at_turn": at_turn, "held": round(sum(self._brain_held(key).values()), 2), **self._flat_days(key), **self._wallet_mark(now)}
+
     def _rs_pull(self, picked, use, now, want=None):
         """The nvda and catalyst guards, live (by the card's button): their markets out while flagged."""
         if not (use.get("nvda") or use.get("catalyst")):
@@ -4372,6 +4984,7 @@ class PaperTests:
                                 "reward": round(rew2, 2), "ratio": round(ratio, 3), "marked": round(marked, 2),
                                 "net": round(rew2 + marked, 2), "sample": sample2}})
         cards += self._rs2_cards(now, n)
+        cards += self._p2_cards(now, n)
         names = {k: (nm, what) for k, nm, what in RS_GUARDS}
         for c in cards:
             c["name"], c["what"] = names[c["key"]]
@@ -4403,6 +5016,13 @@ class PaperTests:
                                                             (now - age, now - age - 3 * 86400)).fetchall():
                     if mids.get(cid) is not None:
                         self.db.execute(f"UPDATE mm_fills SET {col}=? WHERE id=?", (fill_pnl(side, px, sh, mids[cid]), i))
+            # (1.491: real money's fills, their market's middle a day on, for the owner's NET1D: _net1d)
+            for i, cid in self.db.execute("SELECT t.id, t.key FROM live_trades t LEFT JOIN live_marks k ON k.id=t.id WHERE t.status='filled' "
+                                          "AND k.id IS NULL AND t.ts<=? AND t.ts>?", (now - 86400, now - 4 * 86400)).fetchall():
+                mid = (self.mm.get(cid) or {}).get("mid")
+                mid = mids.get(cid) if mid is None else mid
+                if mid is not None:
+                    self.db.execute("INSERT OR IGNORE INTO live_marks VALUES (?,?,?)", (i, now, mid))
             self.db.commit()
 
     def brain_compare(self, now=None):
@@ -4521,7 +5141,7 @@ class PaperTests:
                 "last_swap": (B or {}).get("last_swap"), "now": now,
                 "held": (self.__dict__.get("_brain_full") or (None, False))[0], "full": (self.__dict__.get("_brain_full") or (None, False))[1],
                 "hold_cap": BRAIN_HOLD_CAP, "per_theme": BRAIN_PER_THEME, "min_stay_h": BRAIN_MIN_STAY / 3600,
-                "unload": self._unload_view(key, now)}
+                "unload": self._unload_view(key, now), "net1d": self._net1d(key, now)}
 
     def _unload_view(self, key, now):
         """The unload pass on the card: its markets now (held, resting), and its fills today and since it began, with what

@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.490. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.491. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -18,15 +18,32 @@ portfolio value until then.
     holdings rest a maker sale of everything held at the best opposite price (`_brain_sell_want`
     `join=True`, no pair cap). The unload pass keeps running for them under the cap.
   - Targets: under $350 by about 5.12, and about $250 by about 9.12.
-- **Shadow cards to build next:** SELECT (score-based market selection vs the current pick), SKEW
-  (inventory skew lab arm) and GUARD (one toxic-minute flag merging theme_jump, nvda, catalyst,
-  pol_deadline and ornn_stale, plus a sweep/5c rule).
-  - Window 3.12 → 13.12, extended to 17.12 if short.
-  - Metric: reward − fill cost at a 24 h markout, per $1k-day.
-  - Rules set beforehand in the panel's report.
+- **The three shadow cards, built in 1.491 (shadow only, no push button: `RS_SHADOW_ONLY`):**
+  - Window 3.12 → 13.12 (`POLY2_START`, 10 whole days), extended to 17.12 if the sample is short, then DEFAULT-HOLD.
+  - Metric: reward × 1.25 − lab fills marked a day on (`m1d`; younger ones at the middle now), at a real order's
+    size, per $1k-day quoted.
+  - **SELECT** (`_sel_pick`, `_sel_view`): every 5 min a shadow pick of as many markets as the live maker's, by
+    R − C (R: the pool × our min-size order's share at the lab's near prices; C: near fills a day over the last
+    3 days × p(1−p) × a bucket multiplier from near fills' day-on markouts, category × price band × trades/day,
+    shrunk toward all). Hard filters: no politics/none, 10–40c or 60–90c, min size ≤ 100, band ≥ 3.5c,
+    ≤ 100 trades a day, no sport/weather/crypto price, not mentions, not the last 3 days; C ≤ 0.8 R; 2 a theme,
+    a theme ≤ 40% of R. Measured on lab near (reward and fills tagged at the fill) in the shadow's markets vs the
+    live pick's. PUSH: ahead on the mean and on 70% of days, 90% market-clustered bootstrap lower bound > 0, both
+    halves, no theme > 40%; needs 60 fills a day old over 3 themes.
+  - **SKEW** (lab way `skew`, `skew_quote`): near, with the adding side a tick further per $15 held (real $),
+    the reducing side alone past $40 or when the adding side's fills a day × a fill's cost > 2/3 of R (none
+    outside 10–90c). PUSH: net ≥ near's, inventory-days per reward $ down 20%, both halves; HOLD if it loses
+    25% of near's reward with no gain in net.
+  - **GUARD** (`_guard_sides`): theme_jump, nvda, catalyst, pol_deadline, ornn_stale, and a sweep through 2
+    price levels or a 5c move of the middle flags that side and its theme for 10 min. 3× / 10% / reward lost
+    < half the loss avoided → PUSH; < 1.5× or > 15% → HOLD; 15 flagged fills. Note: near already steps aside
+    10 min after any trade in a market, so the sweep rule adds mostly through the theme.
   - fill_rank is superseded by SELECT. own/oneside/calm are dropped.
-- **The owner's metric** (to add to the brain card): 7-day rolling NET1D = rewards paid − fill cost at a 24 h
-  markout. Beside it: inventory $, median days to flat, and portfolio change since 1.12.
+- **The owner's metric** (on the brain card since 1.491, `_net1d`): 7-day NET1D = rewards paid − real fills
+  marked at the middle a day on (`live_marks`, kept from 1.491; older fills at the next day turn's mark; younger
+  than a day at the middle now, counted apart). Beside it: inventory $, median days to flat (FIFO by market,
+  from 1.12) and the portfolio change since its first reading from 1.12 (kept from the first reading after
+  the deploy, so the mark's date is shown).
 - **Kill criteria:**
   - Portfolio more than $40 below its 1.12 mark → exits only, and the owner is told.
   - Inventory over $300 for 48 h, or any theme over $150 → exits only.

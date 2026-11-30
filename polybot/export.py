@@ -129,7 +129,11 @@ def maker_tables(db, now=None):
            # (1.480: the Ornn index as published, and the fair values logged every ten minutes)
            "ornn_index": ("SELECT * FROM ornn_index ORDER BY gpu, day", ()),
            "fv_log": ("SELECT * FROM fv_log WHERE ts >= ? ORDER BY ts", (since,)),
-           "flat_exit": ("SELECT * FROM flat_exit ORDER BY t0", ())}
+           "flat_exit": ("SELECT * FROM flat_exit ORDER BY t0", ()),
+           # (1.491: Polybot 2's shadow cards' minutes by market and arm, the lab fills' tags, and real fills' marks a day on)
+           "p2_min": ("SELECT * FROM p2_min WHERE day >= ? ORDER BY day, cid, arm", (day,)),
+           "p2_tags": ("SELECT * FROM p2_tags ORDER BY fill_id", ()),
+           "live_marks": ("SELECT * FROM live_marks ORDER BY id", ())}
     return {k: v for k, v in out.items() if k in have}
 
 

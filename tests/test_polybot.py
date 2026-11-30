@@ -17806,7 +17806,7 @@ class LivingBrainTest(unittest.TestCase):
                              {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
                               "cap_rest": "testing", "theme_jump": "testing", "pol_deadline": "testing", "ornn_fv": "testing",
                               "nvda_fv": "testing", "unload_pass": "testing", "ornn_drift": "testing", "ornn_stale": "testing",
-                              "ornn_brier": "testing", "flat_exit": "testing"})
+                              "ornn_brier": "testing", "flat_exit": "testing", "select": "testing", "skew": "testing", "guard": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -18001,6 +18001,216 @@ class LivingBrainTest(unittest.TestCase):
             self.assertAlmostEqual(A["pnl"], round((0.51 - 0.49) * k, 2))  # (sold at 0.51: +2c a share)
             self.assertAlmostEqual(A["hold"], round((0.45 - 0.49) * k, 2))  # (held, marked at 0.45: -4c)
             self.assertEqual((v, A["median_h"]), ("testing", 6.0))
+
+    def _p2_card(self, T, key, now):
+        return next(c for c in T.rs_view(now)["cards"] if c["key"] == key)
+
+    def test_select_picks_by_score_past_its_hard_filters_and_is_decided_against_the_live_pick(self):
+        # (1.491, Polybot 2's SELECT: the panel's "any edge is market selection"; shadow only)
+        from polybot import papertests as PT
+        low = {"bids": [{"price": "0.29", "size": "500"}], "asks": [{"price": "0.31", "size": "500"}], "tick_size": "0.01"}
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3", "c4", "c5"), n=2, c1={"cat": "tech"}, c2={"cat": "tech"},
+                               c4={"cat": "tech", "q": "Will Bitcoin reach $150k in December?"}, c5={"cat": "tech"})
+            t = PT.POLY2_START + 60
+            books = {"Yc1": low, "Yc2": low, "Yc3": low, "Yc4": low, "Yc5": self.BOOK}
+            T.status["mm"]["ws"] = t
+            T.mm_read(books, t)
+            self.assertEqual(set(T._rs["sel"]), {"c1", "c2"})  # (as many as the live maker's markets)
+            why = T._rs["sel_info"]["why"]
+            self.assertEqual((why.get("category"), why.get("sport/weather/crypto"), why.get("price")), (1, 1, 1))  # (politics, crypto, 50c)
+            self.assertEqual(T.meta("p2_sel"), T._rs["sel"])  # (kept across a restart)
+            # the next minute: the lab's "near" reward in each set's markets, and a fill in the shadow's tagged as its
+            T.status["mm"]["ws"] = t + 60
+            T.mm_read(books, t + 60)
+            arms = {(c, a) for c, a in T.db.execute("SELECT cid, arm FROM p2_min").fetchall()}
+            self.assertTrue({("c1", "sel"), ("c2", "sel")} <= arms)
+            self.assertTrue({(c, "live") for c in T.live_pick} <= arms)
+            T.mm_print("Yc1", 0.28, 50, "SELL", t + 90)
+            self.assertIn("sel", [a for a, in T.db.execute("SELECT arm FROM p2_tags").fetchall()])
+            T.db.execute("DELETE FROM mm_fills WHERE cid='c1'")  # (its cost apart: c1's bucket is c2's)
+            # a market whose fills a day cost more than 0.8 of its reward is out: 10 a day, each 50c a share lost a day on
+            for i in range(30):
+                T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, mid0, m1d, var) VALUES (?,?,?,?,?,?,?,?)",
+                             (t - 86400 - i * 3600, "c2", "buy", 0.29, 100.0, 0.30, -50.0, "near"))
+            T._p2_bk, T._rs["sel_at"] = None, 0.0
+            T.status["mm"]["ws"] = t + 120
+            T.mm_read(books, t + 120)
+            self.assertEqual(T._rs["sel"], ["c1"])
+            self.assertEqual(T._rs["sel_info"]["why"].get("cost"), 1)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM rs_events WHERE guard='select' AND kind='pick'").fetchone()[0], 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            # the rule, on 10 whole days: the shadow's three markets against the live pick's three, a day each, two fills
+            P, T = self._brain(tmp, ("c1",), n=1)
+            for i in range(10):
+                day, ts = PT._day(PT.POLY2_START + i * 86400), PT.POLY2_START + i * 86400 + 3600
+                for arm, cids, m1d in (("sel", ("a1", "a2", "a3"), -0.5), ("live", ("b1", "b2", "b3"), -1.0)):
+                    for c in cids:
+                        T.db.execute("INSERT INTO p2_min VALUES (?,?,?,?,?,?)", (day, c, arm, 1440.0, 10.0, 0.0))
+                        for j in range(2):
+                            cur = T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, m1d, var) VALUES (?,?,?,?,?,?,?)",
+                                               (ts + j, c, "buy", 0.3, 100.0, m1d, "near"))
+                            T.db.execute("INSERT INTO p2_tags VALUES (?,?)", (cur.lastrowid, arm))
+            self.assertEqual(self._p2_card(T, "select", PT.POLY2_START + 9 * 86400 + 60)["verdict"], "testing")
+            c = self._p2_card(T, "select", PT.POLY2_START + 10 * 86400 + 60)
+            F = c["facts"]
+            # (a day: the shadow's $3.75 of reward less $3 of fills over $300 quoted, against $3.75 less $6)
+            self.assertEqual((c["verdict"], F["ahead"], F["fills"], F["shadow"]["per_k"], F["live"]["per_k"]), ("PUSH", 10, 120, 2.5, -7.5))
+            self.assertGreater(F["lb"], 0)
+            self.assertAlmostEqual(F["theme_max"], 0.333, places=3)
+            # two of the shadow's three in one theme: two thirds of its reward, over 40%
+            for c_ in ("a1", "a2"):
+                T.db.execute("INSERT INTO mm_markets (cid, q) VALUES (?, 'Will Nvidia ship X?')", (c_,))
+            self.assertEqual(self._p2_card(T, "select", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "HOLD")
+            T.db.execute("DELETE FROM mm_markets WHERE cid IN ('a1', 'a2')")
+            T.db.execute("UPDATE mm_fills SET m1d=0 WHERE cid LIKE 'b%'")  # (the live pick's fills cost nothing: it is ahead)
+            self.assertEqual(self._p2_card(T, "select", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "HOLD")
+            T.db.execute("UPDATE mm_fills SET m1d=NULL")  # (no fill a day old: short of the sample, on to 14 days)
+            self.assertEqual(self._p2_card(T, "select", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "testing")
+            self.assertEqual(self._p2_card(T, "select", PT.POLY2_START + 14 * 86400 + 60)["verdict"], "DEFAULT-HOLD")
+            self.assertNotIn("select", [t["key"] for t in T.brain_view(PT.POLY2_START + 14 * 86400 + 60)["todo"]])  # (no push button)
+
+    def test_skew_moves_the_adding_side_a_tick_per_15_dollars_and_past_its_limit_quotes_the_side_that_reduces(self):
+        # (1.491, Polybot 2's SKEW: a lab way beside "near"; shadow only)
+        from polybot import papertests as PT
+        bids, asks = [(0.49, 500.0)], [(0.51, 500.0)]
+        q = PT.quote_near(PT.book_state(bids, asks, 20.0, 0.065), 0.065, 0.01, 0.0, bids, asks)
+        self.assertEqual((q["bid"], q["ask"]), (0.48, 0.52))
+        a = PT.skew_quote(q, "buy", 32.0, 0.01, bids, asks)
+        self.assertEqual((a["bid"], a["ask"], a["skew"]), (0.46, 0.52, 2))  # ($32 of Yes held: the bid two ticks back)
+        self.assertLess(a["share"], q["share"])
+        self.assertEqual(PT.skew_quote(q, "sell", 100.0, 0.01, bids, asks)["ask"], 0.55)  # (never out of the band)
+        r = PT.skew_quote(q, "buy", 50.0, 0.01, bids, asks, reduce=True)
+        self.assertEqual(r["nb"], 0.0)
+        self.assertTrue(r["na"] > 0 and r["share"] > 0)  # (the side that reduces alone: a third of the score)
+        hq = PT.quote_near(PT.book_state([(0.94, 500.0)], [(0.96, 500.0)], 20.0, 0.065), 0.065, 0.01, 0.0, [], [])
+        self.assertIsNone(PT.skew_quote(hq, "sell", 50.0, 0.01, [], [], reduce=True))  # (outside 10-90c: both or none)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1",), n=1)
+            V = T.mm["c1"]["v"]["skew"]
+            V["net"] = 640.0  # (Yes held: 640 at 50c, $32 at a real order's size)
+            T.mm_read({"Yc1": self.BOOK}, self.T0)
+            near, sk = T.mm["c1"]["v"]["near"]["quote"], V["quote"]
+            self.assertEqual((near["bid"], sk["bid"], sk["ask"]), (0.48, 0.46, 0.52))
+            V["net"] = 1000.0  # ($50: past the $40 limit)
+            T.status["mm"]["ws"] = self.T0 + 60
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 60)
+            self.assertEqual(V["quote"]["nb"], 0.0)
+            self.assertGreater(V["quote"]["na"], 0)
+            # under the limit, but the adding side's fills a day (20, each $2 a share's p(1-p) lost) cost more than 2/3 of the reward
+            V["net"] = 100.0
+            for i in range(20):
+                T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, mid0, m1d, var) VALUES (?,?,?,?,?,?,?,?)",
+                             (self.T0 - i * 600, "c1", "buy", 0.48, 100.0, 0.5, -50.0, "near"))
+            T._p2_bk = None
+            T.status["mm"]["ws"] = self.T0 + 120
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 120)
+            self.assertEqual((V["quote"]["nb"], V["quote"]["bid"]), (0.0, 0.48))
+        with tempfile.TemporaryDirectory() as tmp:
+            # the rule, against "near" on 10 whole days
+            P, T = self._brain(tmp, ("c1",), n=1)
+
+            def days(rew_skew, m1d_skew):
+                for t_ in ("mm_rew", "mm_fills", "p2_min"):
+                    T.db.execute(f"DELETE FROM {t_}")
+                for i in range(10):
+                    day, ts = PT._day(PT.POLY2_START + i * 86400), PT.POLY2_START + i * 86400 + 3600
+                    for w, r, m1d, inv in (("near", 10.0, -0.3, 10.0), ("skew", rew_skew, m1d_skew, 5.0)):
+                        T.db.execute("INSERT INTO mm_rew VALUES (?,?,?,?,?,?)", ("c1", w, day, 1440.0, r, r))
+                        T.db.execute("INSERT INTO p2_min VALUES (?,?,?,?,?,?)", (day, "c1", "inv:" + w, 1440.0, 0.0, inv))
+                        for j in range(4):
+                            T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, m1d, var) VALUES (?,?,?,?,?,?,?)",
+                                         (ts + j, "c1", "buy", 0.5, 100.0, m1d, w))
+            days(9.0, -0.1)  # (a little less reward, a third of the fills' cost, half the inventory)
+            self.assertEqual(self._p2_card(T, "skew", PT.POLY2_START + 9 * 86400 + 60)["verdict"], "testing")
+            c = self._p2_card(T, "skew", PT.POLY2_START + 10 * 86400 + 60)
+            self.assertEqual((c["verdict"], c["facts"]["skew"]["inv_per_rew"], c["facts"]["near"]["inv_per_rew"]), ("PUSH", 4.44, 8.0))
+            days(7.0, -0.5)  # (30% of the reward lost, the net worse)
+            self.assertEqual(self._p2_card(T, "skew", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "HOLD")
+            days(9.5, -0.35)  # (neither: on to 14 days, then DEFAULT-HOLD)
+            self.assertEqual(self._p2_card(T, "skew", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "testing")
+            self.assertEqual(self._p2_card(T, "skew", PT.POLY2_START + 14 * 86400 + 60)["verdict"], "DEFAULT-HOLD")
+
+    def test_guard_flags_a_sweep_s_side_and_its_theme_and_is_decided_by_its_rule(self):
+        # (1.491, Polybot 2's GUARD: one toxic-minute flag, and the sweep / 5c rule; shadow only)
+        from polybot import papertests as PT
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=1, c1={"q": "Will Nvidia close above $200?"},
+                               c2={"q": "Will Nvidia's market cap pass $5T?"})
+            t = PT.POLY2_START + 60
+            books = {"Yc1": self.BOOK, "Yc2": self.BOOK, "Yc3": self.BOOK}
+            T.status["mm"]["ws"] = t
+            T.mm_read(books, t)
+            self.assertEqual(T._guard_sides(T.mm["c1"], t), set())
+            # a sweep through two price levels of c1's bids: our fill in it is not inside the flag (it came first)
+            T.mm_print("Yc1", 0.49, 600, "SELL", t + 10)
+            T.mm_print("Yc1", 0.48, 100, "SELL", t + 10.3)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM mm_fills WHERE var='near' AND cid='c1'").fetchone()[0], 1)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM p2_tags WHERE arm='gflag'").fetchone()[0], 0)
+            self.assertEqual(T._guard_sides(T.mm["c1"], t + 20), {"bid"})  # (its side)
+            self.assertEqual(T._guard_sides(T.mm["c2"], t + 20), {"bid", "ask"})  # (its theme)
+            self.assertEqual(T._guard_sides(T.mm["c3"], t + 20), set())
+            self.assertEqual(T._guard_sides(T.mm["c2"], t + 10 + PT.GUARD_COOL + 1), set())
+            T.mm_print("Yc2", 0.48, 50, "SELL", t + 30)  # (a fill in the theme's other market: inside)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM p2_tags WHERE arm='gflag'").fetchone()[0], 1)
+            # a move of the middle of 5c or more: c3's ask side, its minutes flagged and the reward they'd cost
+            up = {"bids": [{"price": "0.55", "size": "500"}], "asks": [{"price": "0.57", "size": "500"}], "tick_size": "0.01"}
+            for k, x in enumerate((60, 120, 180)):
+                T.status["mm"]["ws"] = t + x
+                T.mm_read(dict(books, Yc3=up), t + x)
+            self.assertEqual(T._guard_sides(T.mm["c3"], t + 130), {"ask"})
+            g = dict(((a), (mi, r)) for a, mi, r in T.db.execute("SELECT arm, minutes, reward FROM p2_min WHERE cid='c3' AND arm IN ('gtot', 'gflag')").fetchall())
+            self.assertAlmostEqual(g["gflag"][0], 1.0)  # (one side of one minute)
+            self.assertTrue(0 < g["gflag"][1] < g["gtot"][1])
+        with tempfile.TemporaryDirectory() as tmp:
+            # the rule, on 10 whole days: 5% of the side-minutes flagged, two flagged fills a day carrying most of the loss
+            P, T = self._brain(tmp, ("c1",), n=1)
+            for i in range(10):
+                day, ts = PT._day(PT.POLY2_START + i * 86400), PT.POLY2_START + i * 86400 + 3600
+                T.db.execute("INSERT INTO p2_min VALUES (?,?,?,?,?,?)", (day, "c1", "gtot", 2880.0, 10.0, 0.0))
+                T.db.execute("INSERT INTO p2_min VALUES (?,?,?,?,?,?)", (day, "c1", "gflag", 144.0, 0.4, 0.0))
+                for j in range(10):
+                    cur = T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, m1d, var) VALUES (?,?,?,?,?,?,?)",
+                                       (ts + j, "c1", "buy", 0.5, 100.0, -2.0 if j < 2 else -0.1, "near"))
+                    if j < 2:
+                        T.db.execute("INSERT INTO p2_tags VALUES (?,?)", (cur.lastrowid, "gflag"))
+            self.assertEqual(self._p2_card(T, "guard", PT.POLY2_START + 9 * 86400 + 60)["verdict"], "testing")
+            c = self._p2_card(T, "guard", PT.POLY2_START + 10 * 86400 + 60)
+            F = c["facts"]
+            self.assertEqual((c["verdict"], F["flagged"], F["fills_in"], F["avoided"], F["reward_lost"]), ("PUSH", 0.05, 20, 40.0, 0.5))
+            T.db.execute("UPDATE p2_min SET minutes=600 WHERE arm='gflag'")  # (over 15% of the time)
+            self.assertEqual(self._p2_card(T, "guard", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "HOLD")
+            T.db.execute("DELETE FROM p2_tags")  # (no flagged fill: short of the sample)
+            self.assertEqual(self._p2_card(T, "guard", PT.POLY2_START + 10 * 86400 + 60)["verdict"], "testing")
+            self.assertEqual(self._p2_card(T, "guard", PT.POLY2_START + 14 * 86400 + 60)["verdict"], "DEFAULT-HOLD")
+
+    def test_the_brain_card_shows_net1d_the_rewards_paid_less_real_fills_marked_a_day_on(self):
+        # (1.491: the owner's metric, display only)
+        from polybot import papertests as PT, export as E
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp, ("c1",), n=1)
+            now = PT.POLY2_START + 3 * 86400
+            T._live_trade(now - 2 * 86400, "mm:step", "c1", {"side": "buy", "price": 0.40, "shares": 100.0}, 40.0, "filled")
+            T._live_trade(now - 86400, "mm:step", "c1", {"side": "sell", "price": 0.46, "shares": 100.0, "sold": "yes"}, -46.0, "filled")
+            T._live_trade(now - 3600, "mm:step", "c1", {"side": "buy", "price": 0.45, "shares": 50.0}, 22.5, "filled")
+            T.mm["c1"]["mid"] = 0.45
+            T._late_marks(now)  # (the two a day old marked at the middle then)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM live_marks").fetchone()[0], 2)
+            T.mm["c1"]["mid"] = 0.50
+            T.db.execute("INSERT INTO live_rew (test, cid, day, paid) VALUES (?,?,?,?)", ("mm:step", "c1", PT._day(now - 86400), 3.0))
+            T.trader.wallet = {"total": 500.0, "ts": PT.BRAIN_FILL_T0 + 60}
+            T._wallet_mark(now)
+            T.trader.wallet = {"total": 480.0, "ts": now}
+            N = T.brain_view(now)["net1d"]
+            # (+$5 and +$1 a day on, +$2.50 for the young one at the middle now, and $3 paid)
+            self.assertEqual((N["net"], N["paid"], N["fills_usd"], N["fills"], N["at_now"]), (11.5, 3.0, 8.5, 3, 1))
+            self.assertEqual((N["held"], N["flat_days"], N["flat_share"]), (25.0, 1.0, 0.667))
+            self.assertEqual((N["wallet"], N["wallet_change"], N["wallet_since"]), (480.0, -20.0, PT.BRAIN_FILL_T0 + 60))
+            self.assertTrue({"p2_min", "p2_tags", "live_marks"} <= set(E.maker_tables(T.db)))
+        root = os.path.join(os.path.dirname(__file__), "..", "polybot")
+        page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()
+        for x in ("function net1dLine(", "net1dLine(V.net1d)", 'c.key === "select"', 'c.key === "skew"', 'c.key === "guard"'):
+            self.assertIn(x, page)
 
     def test_polybot2_no_new_politics_or_midprice_markets_small_orders_and_the_selldown(self):
         # (the panel's strategy of 30.11.2026 and the owner's "yes to all, start selling on 3.12")
