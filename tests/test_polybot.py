@@ -6738,6 +6738,31 @@ class AtlasReconnectTest(unittest.TestCase):
                 self.assertTrue(A._auto_reconnect(t + A.RECONNECT_SLOW))
                 self.assertEqual(len(sent), A.RECONNECT_FAST + 1)
 
+    def test_a_gateway_up_and_logged_out_is_restarted_once_and_the_owner_asked_to_approve(self):
+        # (the owner, 30.11.2026: "it is still not connected"; the log: RECONNECTACCOUNT answered "Main window already
+        #  found" and logged nothing in, for hours)
+        from unittest import mock
+        from polybot import ibkr
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest()._atlas(tmp)
+            A.set_settings({"ibkr_on": True, "ibkr_mode": "live", "confirm_live": True})
+            A.status.update(ibkr_down_since=1000.0, ibkr_down_kind="refused")
+            sent, alerts = [], []
+            with mock.patch.object(ibkr, "gateway_command", lambda host, cmd: sent.append(cmd) or "OK"), \
+                    mock.patch.object(A, "ibkr_alert", lambda where, what, **k: alerts.append((where, k.get("mail"))) or True):
+                self.assertTrue(A._auto_reconnect(1000.0 + A.RECONNECT_EVERY))
+                self.assertEqual(sent, ["RESTART"])  # (a fresh login: one approval on the app)
+                self.assertEqual(alerts, [("אישור באפליקציה", True)])  # (told at once, by mail too)
+                for dt_ in (60, 600, A.APPROVE_WAIT - 60):  # (nothing in between: the approval isn't cut off)
+                    self.assertFalse(A._auto_reconnect(1000.0 + A.RECONNECT_EVERY + dt_))
+                self.assertTrue(A._auto_reconnect(1000.0 + A.RECONNECT_EVERY + A.APPROVE_WAIT))
+                self.assertEqual(sent, ["RESTART", "RESTART"])
+            # a machine that doesn't answer at all: as before (connect again; the watch restarts the machine)
+            A.status.update(ibkr_down_kind="unreachable", reconnect=None, reconnect_tries=0)
+            with mock.patch.object(ibkr, "gateway_command", lambda host, cmd: sent.append(cmd) or "OK"):
+                self.assertTrue(A._auto_reconnect(1000.0 + 5000))
+            self.assertEqual(sent[-1], "RECONNECTACCOUNT")
+
     def test_a_deploy_closes_the_gateway_connection_first(self):
         from polybot.__main__ import shutdown
         closed, stopped = [], []

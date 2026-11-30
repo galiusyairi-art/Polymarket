@@ -1227,6 +1227,14 @@ class Atlas:
         # owner's approval on the IBKR app, and a restart every few minutes sent him a notification each time and cut off
         # the one he was approving. The owner's own button still tries a restart every other click.)
         cmd = "RESTART" if tries % 2 and by != "auto" else "RECONNECTACCOUNT"
+        # (1.486; the owner, 30.11.2026: "it is still not connected ... a mechanism from what we have that works smoothly; I
+        # have no problem approving in the app". Its log that day: a gateway that is up and logged out (another session,
+        # the owner's app, took the login) answers RECONNECTACCOUNT with "Main window already found" and nothing more: no
+        # login, no approval asked, down for hours. There a restart is the way back (a fresh login: one approval on the
+        # app), at most once every APPROVE_WAIT, and nothing in between, so the approval it asked for isn't cut off.)
+        refused = self.status.get("ibkr_down_kind") == "refused"
+        if by == "auto" and refused:
+            cmd = "RESTART"
         try:
             answer, sent = ibkr.gateway_command(host, cmd), True
         except Exception as e:
@@ -1239,6 +1247,11 @@ class Atlas:
         rec = {"ts": now, "by": by, "cmd": cmd, "sent": sent, "answer": answer[:200], "try": tries + 1}
         self.status.update(reconnect_tries=tries + 1, reconnect=rec, ibkr_tried=0)  # (the next minute's look connects)
         log.info("Atlas reconnect (%s): %s %s", by, cmd, "sent" if sent else answer)
+        if cmd == "RESTART" and sent and self.settings().get("ibkr_mode") == "live":
+            # (the login it starts waits for the owner's approval: told at once, at any hour, by mail too)
+            self.ibkr_alert("אישור באפליקציה", "ה-Gateway מתחבר מחדש לחשבון. לאשר עכשיו את הבקשה באפליקציית IBKR (IB Key): "
+                            "היא בתוקף כ-3 דקות, ואם פספסת תגיע חדשה. אחרי האישור החיבור חוזר לבד תוך כ-2 דקות.",
+                            now=now, key="approve", mail=True)
         return rec
 
     def clear_alerts(self, now=None):
@@ -1270,6 +1283,7 @@ class Atlas:
         return g
 
     RECONNECT_FAST = 4  # tries by itself every RECONNECT_EVERY, then every RECONNECT_SLOW
+    APPROVE_WAIT = 1200  # (1.486) after a restart by itself, the time left for the owner's approval before another
     RECONNECT_SLOW = 900
 
     def _auto_reconnect(self, now):
@@ -1280,6 +1294,8 @@ class Atlas:
         last = (self.status.get("reconnect") or {}).get("ts") or 0
         tries = int(self.status.get("reconnect_tries") or 0)
         gap = self.RECONNECT_EVERY if tries < self.RECONNECT_FAST else self.RECONNECT_SLOW
+        if self.status.get("ibkr_down_kind") == "refused":  # (a restart, then time for the owner's approval: see reconnect)
+            gap = self.APPROVE_WAIT if (self.status.get("reconnect") or {}).get("cmd") == "RESTART" else self.RECONNECT_EVERY
         if (self.settings().get("ibkr_on") and since and now - since >= self.RECONNECT_EVERY
                 and now - last >= gap):
             self.reconnect(now, by="auto")
