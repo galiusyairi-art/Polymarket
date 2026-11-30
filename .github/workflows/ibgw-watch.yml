@@ -1,8 +1,9 @@
 # The gateway's watch (the owner, 23.11.2026: "make it always automatic, so I don't have to report problems"). Twice an
 # hour on trading days Polybot is asked (its public /gwz: up or down, nothing else) whether the broker's connection is down
-# because the gateway's MACHINE does not answer at all, for ten minutes or more. Then, and only then, the machine is
-# started again. A gateway that answers and is not logged in is left alone: it is waiting for the owner's approval on the
-# IBKR app, and a restart would only ask him again.
+# because the gateway's MACHINE does not answer at all, for ten minutes or more: then the machine is started again. Since
+# 1.487 (30.11.2026) also a gateway that answers and has not been logged in for 20 minutes or more: the owner's app had
+# taken its login, and only a cold start logs it in again (one approval on the IBKR app). A login waiting for his
+# approval longer than that gets a fresh request with it.
 name: IB Gateway watch
 on:
   schedule:
@@ -39,6 +40,11 @@ jobs:
           FOR=$(echo "$J" | jq -r '.down_for // 0' 2>/dev/null || echo 0)
           if [ "$ON" = "true" ] && [ "$KIND" = "unreachable" ] && [ "${FOR:-0}" -ge 600 ]; then
             echo "The gateway's machine has not answered for $FOR seconds: starting it again."
+            echo "go=1" >> "$GITHUB_OUTPUT"
+          elif [ "$ON" = "true" ] && [ "$KIND" = "refused" ] && [ "${FOR:-0}" -ge 1200 ]; then
+            # (1.487: up and logged out, e.g. the owner's app took the login: IBC's RECONNECTACCOUNT and RESTART don't log
+            #  it in again; a cold start does, with one approval on the IBKR app. Twice an hour at most, as this runs)
+            echo "The gateway has been logged out for $FOR seconds: a cold start, and an approval on the IBKR app."
             echo "go=1" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing to do."

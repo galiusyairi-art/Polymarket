@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.486. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.487. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -10,11 +10,15 @@ portfolio value until then.
 - **The gateway's log** (workflow "IB Gateway logs", read only) shows the problem. While the gateway was
   up but logged out (the owner's app had taken the session), RECONNECTACCOUNT answered "Main window
   already found" and did nothing: no login and no approval request, for hours.
-- **1.486:** while the gateway is up but logged out ("refused"), Atlas sends RESTART by itself, which
-  starts a fresh login and one approval request.
-  - At most once every 20 min (APPROVE_WAIT), with nothing in between, so a pending approval is not cut off.
-  - In live mode, a mail "approve now in the IBKR app" goes out at any hour.
-  - A machine that doesn't answer at all is handled as before: the watch workflow restarts it.
+- **1.486 was a mistake.** IBC's RESTART on a logged-out gateway hangs on "Waiting for config dialog"
+  and then reports "RESTART already in progress"; it never logs in.
+- **1.487, the mechanism:** only a cold start of the gateway's machine logs it in again, with one
+  approval in the app.
+  - The watch workflow (`ibgw-watch.yml`, twice an hour, trading days 08–21 UTC) now cold-starts the
+    machine when /gwz says "refused" for 20 min or more, as well as when it is "unreachable" for 10 min.
+  - In live mode, Atlas sends no automatic commands while the gateway is "refused", so it never cuts
+    off a pending approval.
+  - The owner's button is unchanged.
 - **The panel's further options**, waiting for the owner, who declined the new user:
   - a Fly volume for the gateway's settings, so a machine restart needs no approval during the week;
   - a fixed weekly approval time (Sunday 13:00 New York);
