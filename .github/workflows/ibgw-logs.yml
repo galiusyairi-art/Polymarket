@@ -1,0 +1,32 @@
+# The gateway's recent log, read only (the owner, 30.11.2026: "check why logging in is so complicated every time"): the
+# lines about logging in, the second factor (IB Key), other sessions and restarts, kept as this run's artifact for the
+# research. Nothing is restarted, deployed or changed. Run by hand: Actions -> "IB Gateway logs" -> Run workflow.
+name: IB Gateway logs
+on:
+  workflow_dispatch: {}
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ secrets.FLY_APP }}
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Read the gateway's log
+        run: |
+          if [ -z "$FLY_API_TOKEN" ] || [ -z "$FLY_APP" ]; then echo "No FLY_API_TOKEN / FLY_APP: nothing to do."; exit 0; fi
+          flyctl logs --app "$FLY_APP-ibgw" --no-tail > all.txt 2>&1 || true
+          flyctl machine list --app "$FLY_APP-ibgw" --json | jq '[.[] | {id, state, created_at, updated_at, region, mounts: .config.mounts, image: .config.image, events: [.events[]? | {type, status, timestamp}]}]' > machines.json 2>&1 || true
+          # (no passwords are logged by IBC; account numbers masked anyway)
+          sed -E 's/\b(U|DU)[0-9]{5,}\b/\1*****/g' all.txt \
+            | grep -iE 'autorestart|second factor|2fa|existing session|login|log in|logged|authentic|restart|relogin|reconnect|command server|ibc|session|exit|error|shut' > gateway.txt || true
+          wc -l all.txt gateway.txt
+          tail -n 60 gateway.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ibgw-logs
+          path: |
+            gateway.txt
+            machines.json
+          retention-days: 7
