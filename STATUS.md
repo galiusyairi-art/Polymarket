@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 29.11.2026, at version 1.481. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.482. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -35,6 +35,37 @@ portfolio value until then.
     their fills lost at mid.
   - It needs 4 episodes, 24 h, 2 days and 2 fills, otherwise DEFAULT-HOLD.
   - On more than half the time, HOLD.
+
+## 30.11: the lab's fill model fixed, and the Ornn backtest
+- **The lab's fill model was fixed in 1.482.** A taker's sweep reaches several levels; its prints
+  arrive tenths of a second apart, after the match.
+  - The lab used to step aside at the first print and so missed real fills: 4 of the 7 it missed.
+  - Now each way's order, as it stood when a sweep began, fills against the whole sweep (1 s, same
+    side), as one fill row.
+  - A print through our price now fills everything left on that side.
+  - `BRAIN_FILL_X` went from 2.75 to 1. The old factor fitted "step" (×2.8) but not "near" (×1.1).
+- **The near-vs-step comparison restarted at BRAIN_FILL_T0 = 1.12 00:00 UTC.** The rule is unchanged;
+  the verdict is due about 8.12, not 5.12. The old window's two scorings disagreed in sign.
+- **Not modelled:** a fill one tick better than our price that the feed never shows (2 of 7), and our
+  place in the queue (1 of 7). A queue-priority research card is still open.
+- **The scheduled variants check:**
+  - own, oneside and calm trail step; drop them.
+  - Ranking markets by net doesn't persist (Spearman of fill cost ≈ 0). fill_rank on 6.12 is likely HOLD.
+  - Markets with 100–300 trades a day hold 39% of near's fill loss on 7% of its time. Not yet checked
+    by the team.
+- **Ornn backtest: no proven edge.** The panel's report is in
+  `scratchpad/team_ornn` (that is, `/tmp/claude-0/-home-user/fb01250a-070f-5874-a6f4-253132bffa91/scratchpad/team_ornn/`).
+  - 8 resolved events. Brier: model 0.077 against market 0.081, but the market wins late in the month.
+  - Trading the model gives t < 1.5, and the sign flips with the model.
+  - Only about 20% of a publication jump drifts in during the 12 h after it.
+  - Informed traders move before the public data, which comes to us about a day late.
+  - The model's gaps on the current markets amount to one bet that GPU prices won't fall.
+  - Proposed and waiting on the owner:
+    - an "ornn_drift" shadow card;
+    - a stale-side guard for 12 h after a jump of 10c or more;
+    - a December Brier check per GPU;
+    - no fair-value skew on the maker.
+  - H100 and A100 are now logged too (1.482).
 
 ## The second research card (1.480–1.481; the owner said "yes to all" on 29.11)
 The owner's goal is to "become the professionals, the ones who know something before everyone", using

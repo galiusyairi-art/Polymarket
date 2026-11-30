@@ -15267,6 +15267,38 @@ class PaperTestsTest(unittest.TestCase):
             self.assertEqual((Lb["nb"], Lb["na"]), (50, 0.0))
             self.assertLessEqual(Lb["bid"], 0.49)
 
+    def test_a_sweep_across_levels_fills_the_order_it_reached_as_it_stood(self):
+        # (the check of 30.11.2026: one taker's sweep prints a few tenths of a second apart, the match done before the first
+        #  print; the lab took its quote out at the first print and missed real fills at the levels the sweep reached)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            m = {"cid": "c1", "q": "Will X?", "cat": "politics", "yes": "Y", "no": "N", "rate": 144.0, "v": 0.065,
+                 "min_size": 20.0, "fee": 0.0, "rebate": 0.0, "end_ts": 2e9}
+            T.db.execute("INSERT INTO mm_markets (cid,q,cat,yes,no,rate,v,min_size,fee,rebate,end_ts,added) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                         tuple(m[k] for k in ("cid", "q", "cat", "yes", "no", "rate", "v", "min_size", "fee", "rebate", "end_ts")) + (0,))
+            T._track(m)
+            book = {"bids": [{"price": "0.49", "size": "500"}, {"price": "0.48", "size": "200"}, {"price": "0.47", "size": "300"}],
+                    "asks": [{"price": "0.51", "size": "500"}], "tick_size": "0.01"}
+            t0 = 1.79e9
+            T.mm_read({"Y": book}, t0)
+            q = dict(T.mm["c1"]["v"]["near"]["quote"])
+            self.assertEqual(q["bid"], 0.48)
+            T.mm_print("Y", 0.49, 500, "SELL", t0 + 10.0)  # (the sweep's first print, above our bid: the lab's quote goes out)
+            self.assertIsNone(T.mm["c1"]["v"]["near"]["quote"])
+            T.mm_print("Y", 0.48, 200, "SELL", t0 + 10.15)  # (the queue ahead of us)
+            T.mm_print("Y", 0.48, 150, "SELL", t0 + 10.3)
+            T.mm_print("Y", 0.47, 50, "SELL", t0 + 10.4)  # (through our price: all that was left of ours)
+            T.mm_print("Y", 0.52, 50, "BUY", t0 + 10.45)  # (the other side: not this sweep)
+            rows = T.db.execute("SELECT side, px, sh FROM mm_fills WHERE var='near'").fetchall()
+            self.assertEqual(len(rows), 1)  # (one fill a sweep)
+            self.assertEqual((rows[0][0], rows[0][1]), ("buy", 0.48))
+            self.assertAlmostEqual(rows[0][2], q["nb"])
+            self.assertAlmostEqual(T.mm["c1"]["v"]["near"]["net"], q["nb"])
+            # after the sweep's second, a print fills nothing of the order that stepped aside
+            T.mm_print("Y", 0.46, 50, "SELL", t0 + 12)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM mm_fills WHERE var='near'").fetchone()[0], 1)
+            self.assertEqual(P.BRAIN_FILL_X, 1.0)
+
     def test_the_ways_that_step_aside_only_after_their_own_fill(self):
         # (the owner, 26.11.2026: "you have my approval to do what you see fit to start improving it"; the reviews found
         # "step" stepping aside after anyone's trade)
@@ -17620,7 +17652,7 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual(T.trader.merged, ["c1"])
 
     def test_the_research_decides_by_a_rule_set_beforehand_and_the_button_pushes_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("polybot.papertests.BRAIN_FILL_T0", 0.0):
             P, T = self._brain(tmp)
             frm = self.T0 - 9 * 86400
             for w in P.NEAR_WAYS:

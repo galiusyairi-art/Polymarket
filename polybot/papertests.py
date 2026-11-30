@@ -264,7 +264,18 @@ BRAIN_MERGE_RETRY = 86400
 # in all of them and in each half of them, failed if behind in all and in each half; till BRAIN_TEST_MAX, then unclear.
 BRAIN_TEST_DAYS = 7
 BRAIN_TEST_MAX = 14
-BRAIN_FILL_X = 2.75
+BRAIN_FILL_X = 1.0  # (1.482: 2.75 till then; see MM_SWEEP_S)
+# The lab's fill model, 1.482 (the check of 30.11.2026, the panel's design, the owner's "yes, fix it"): one taker's sweep
+# reaches several price levels, its prints a few tenths of a second apart (out of order, each maker's fill its own print),
+# and the match is done before the first print comes: a real order at a level the sweep reached was hit, whatever came
+# first. The lab took its quote out at the sweep's first print and missed the rest (4 of the 7 real fills it missed). Now
+# each way's order as it stood when a sweep began fills against all of that sweep's prints (MM_SWEEP_S, the same market,
+# the same taker side), one fill row a sweep; and a print through our price fills all that is left of our side (a deeper
+# print is another maker's size: ours was taken first). Its fills then stood near the real ones (about 1.1 real to 1 for
+# "near"), and BRAIN_FILL_X is 1. The brain's comparison starts again from BRAIN_FILL_T0 (the old window's two scorings
+# disagreed in sign: the old fills can't be simulated again), its rule unchanged.
+MM_SWEEP_S = 1.0
+BRAIN_FILL_T0 = 1796083200.0  # (1.12.2026 00:00 UTC, the first midnight after the fix went out)
 BRAIN_REWARD_X = 1.25
 # (key, the lab's way, the way it is set against, its name, what it checks, on in real money from the start. "cheap" waits
 #  for its proof: it puts the market's whole stake on one side, six times a pair's dollars on that side in one fill)
@@ -341,7 +352,8 @@ RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pa
 RS2_START = 1796000400.0  # (30.11.2026 01:00 UTC: the first whole hour after 1.480 went out)
 UNLOAD_START = 1795986000.0  # (29.11.2026 21:00 UTC: the unload pass's first hour)
 ORNN_URL = "https://data.ornn.com/api/public-index/gpu/{}/index-history"
-ORNN_GPUS = ("H200", "B200", "B300")
+ORNN_GPUS = {"H200": "H200", "B200": "B200", "B300": "B300", "H100": "H100%20SXM", "A100": "A100%20SXM4"}  # (1.482: H100 and A100 too:
+#  H100's average markets trade the most)
 ORNN_EVERY = 1800
 ORNN_WINDOW = 60
 ORNN_BLOCK = 5
@@ -356,7 +368,7 @@ ORNN_DAYS = 14
 ORNN_MIN_FILLS = 30
 FV_LOG_EVERY = 600
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
-ORNN_RE = re.compile(r"average Ornn (H\d00|B\d00) rental price in (" + "|".join(MONTHS) + r") (\d{4}) be above \$([\d.]+)", re.I)
+ORNN_RE = re.compile(r"average Ornn ([HAB]\d00) rental price in (" + "|".join(MONTHS) + r") (\d{4}) be above \$([\d.]+)", re.I)
 ORNN_Q = re.compile(r"\bOrnn\b", re.I)
 NVDA_SHARES = 24.3e9  # (NVIDIA's shares outstanding, its 10-Q of November 2026: the $4T line at about $164.6)
 NVDA_GAP = 0.02
@@ -663,17 +675,18 @@ def one_side_out(q, side):
 def fill(q, px, size, side):
     """A trade print (Yes price, size, the taker's side) against our quote q (changed in place): the shares it fills
     us, and on which side ("buy": our bid, Yes bought; "sell": our ask, No bought). A print through our price fills
-    up to its size; one at our price only past the queue ahead of us."""
+    all that is left of it (1.482: the taker reached that deeper price through ours first; till then up to the print's
+    size, which is another maker's); one at our price only past the queue ahead of us."""
     if side == "SELL" and q["nb"] > 0 and px <= q["bid"] + 1e-9:
         at = px >= q["bid"] - 1e-9
-        n = max(0.0, min(q["nb"], size - q["qa_bid"])) if at else min(q["nb"], size)
+        n = max(0.0, min(q["nb"], size - q["qa_bid"])) if at else q["nb"]
         if at:
             q["qa_bid"] = max(0.0, q["qa_bid"] - size)
         q["nb"] -= n
         return n, "buy"
     if side == "BUY" and q["na"] > 0 and px >= q["ask"] - 1e-9:
         at = px <= q["ask"] + 1e-9
-        n = max(0.0, min(q["na"], size - q["qa_ask"])) if at else min(q["na"], size)
+        n = max(0.0, min(q["na"], size - q["qa_ask"])) if at else q["na"]
         if at:
             q["qa_ask"] = max(0.0, q["qa_ask"] - size)
         q["na"] -= n
@@ -1338,19 +1351,30 @@ class PaperTests:
             if asset == m["no"]:  # (a No print is the same trade on Yes's book, mirrored)
                 price, side = round(1 - price, 6), ("SELL" if side == "BUY" else "BUY")
             fresh = s["t"] and ts - s["t"] <= MM_GAP
+            # (1.482: a sweep, see MM_SWEEP_S: each way's order as it stood at the sweep's first print)
+            sw = s.get("sweep")
+            if not (sw and sw["side"] == side and 0 <= ts - sw["t"] <= MM_SWEEP_S):
+                sw = s["sweep"] = {"side": side, "t": ts, "row": {}, "q": {v: V["quote"] for v, V in s["v"].items() if V["quote"]}}
             for var, V in s["v"].items():
-                if not fresh or not V["quote"]:
+                q = sw["q"].get(var)
+                if not fresh or not q:
                     continue
-                n, ours = fill(V["quote"], price, size, side)
+                n, ours = fill(q, price, size, side)
                 if n <= 0:
                     continue
-                px = V["quote"]["bid"] if ours == "buy" else V["quote"]["ask"]
+                px = q["bid"] if ours == "buy" else q["ask"]
                 reb = m["rebate"] * m["fee"] * px * (1 - px) * n
-                cur = self.db.execute("INSERT INTO mm_fills (ts,cid,side,px,sh,mid0,rebate,var) VALUES (?,?,?,?,?,?,?,?)",
-                                      (ts, m["cid"], ours, px, n, s["mid"], reb, var))
+                row = sw["row"].get(var)
+                if row and row["side"] == ours and abs(row["px"] - px) < 1e-9:  # (the same sweep: one fill, its shares added)
+                    self.db.execute("UPDATE mm_fills SET sh=sh+?, rebate=rebate+? WHERE id=?", (n, reb, row["id"]))
+                    row["sh"] += n
+                else:
+                    cur = self.db.execute("INSERT INTO mm_fills (ts,cid,side,px,sh,mid0,rebate,var) VALUES (?,?,?,?,?,?,?,?)",
+                                          (ts, m["cid"], ours, px, n, s["mid"], reb, var))
+                    row = sw["row"][var] = {"id": cur.lastrowid, "cid": m["cid"], "t": ts, "side": ours, "px": px, "sh": n,
+                                            "m1": None, "m10": None, "m60": None}
+                    self.pending.append(row)
                 V["net"] += n if ours == "buy" else -n
-                self.pending.append({"id": cur.lastrowid, "cid": m["cid"], "t": ts, "side": ours, "px": px, "sh": n,
-                                     "m1": None, "m10": None, "m60": None})
                 out.append((var, ours, px, n))
                 if var == "safe":  # (the price the holding was bought at, for its lock)
                     d = n if ours == "buy" else -n
@@ -3642,9 +3666,9 @@ class PaperTests:
         if now - self._rs.get("ornn_at", 0.0) < ORNN_EVERY:
             return
         self._rs["ornn_at"] = now
-        for g in ORNN_GPUS:
+        for g, path in ORNN_GPUS.items():
             try:
-                d = self.get(ORNN_URL.format(g), timeout=20) or {}
+                d = self.get(ORNN_URL.format(path), timeout=20) or {}
                 rows = [(str(x["timestamp"])[:10], float(x["index_value"])) for x in d.get("data") or [] if x.get("index_value") is not None]
             except Exception as e:
                 self._note("mm", False, f"ornn {g}: {e}")
@@ -4090,7 +4114,7 @@ class PaperTests:
         the fills (their worth an hour on, else at the middle now) times BRAIN_FILL_X. By the day, so each half can be told
         apart; and a verdict once BRAIN_TEST_DAYS whole days are in (see BRAIN_TEST_DAYS)."""
         now = now or time.time()
-        frm = max(self.started("mm:" + w) for w in NEAR_WAYS)
+        frm = max([self.started("mm:" + w) for w in NEAR_WAYS] + [BRAIN_FILL_T0])
         t0 = _day_ts(_day(frm)) + (0 if frm == _day_ts(_day(frm)) else 86400)
         days = max(0.0, (now - t0) / 86400)
         whole = int(days)
