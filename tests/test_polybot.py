@@ -17449,6 +17449,14 @@ class LivingBrainTest(unittest.TestCase):
             if th is not threading.current_thread() and getattr(th, "_target", None) is not None and "_live_drop" in str(th._target):
                 th.join(2)
 
+    def setUp(self):
+        # (the tests of the brain before 1.490: its markets are politics at 50c, its orders the whole stake, the limit $25;
+        #  1.490's filters, order size and limit have their own test)
+        for name, v in (("BRAIN_NEW_FILTERS", False), ("BRAIN_MIN_ORDERS", False), ("BRAIN_MKT_CAP", 25.0)):
+            p = mock.patch("polybot.papertests." + name, v)
+            p.start()
+            self.addCleanup(p.stop)
+
     def _brain(self, tmp, markets=("c1",), n=1, **over):
         P, T = self._tests(tmp, markets, **over)
         T.trader = self.Trader()
@@ -17993,6 +18001,36 @@ class LivingBrainTest(unittest.TestCase):
             self.assertAlmostEqual(A["pnl"], round((0.51 - 0.49) * k, 2))  # (sold at 0.51: +2c a share)
             self.assertAlmostEqual(A["hold"], round((0.45 - 0.49) * k, 2))  # (held, marked at 0.45: -4c)
             self.assertEqual((v, A["median_h"]), ("testing", 6.0))
+
+    def test_polybot2_no_new_politics_or_midprice_markets_small_orders_and_the_selldown(self):
+        # (the panel's strategy of 30.11.2026 and the owner's "yes to all, start selling on 3.12")
+        from polybot import papertests as PT
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("polybot.papertests.BRAIN_NEW_FILTERS", True), \
+                mock.patch("polybot.papertests.BRAIN_MIN_ORDERS", True), mock.patch("polybot.papertests.BRAIN_MKT_CAP", 40.0):
+            P, T = self._brain(tmp, ("c1", "c2", "c3"), n=3, c2={"cat": "tech"}, c3={"cat": "tech"})
+            low = {"bids": [{"price": "0.29", "size": "500"}], "asks": [{"price": "0.31", "size": "500"}], "tick_size": "0.01"}
+            T.mm_read({"Yc1": low, "Yc2": low, "Yc3": self.BOOK}, self.T0)
+            S, why = T._brain_scores("mm:step", T.winners()["mm:step"], 100.0, self.T0)
+            self.assertIn("פוליטיקה", why["c1"])  # (politics: no new market)
+            self.assertIn("40¢", why["c3"])  # (50c: no new market)
+            self.assertIn("c2", S)
+            self.assertEqual(T.live_pick, ["c2"])
+            buys = [x for x in T.trader.log if x[0] == "place" and x[1] == "Yc2"]
+            self.assertTrue(buys and all(x[3] <= 20.0 + 1e-9 for x in buys))  # (the reward's least size: 20, not the stake's)
+            # the selldown, from 3.12, while more than $250 is held: an NVIDIA holding sold whole at the best ask
+            T2 = T
+            T2.mm["c2"]["m"]["q"] = "Will NVIDIA's H200 rent above $6?"
+            T2._live_trade(self.T0, "mm:step", "c2", {"side": "buy", "price": 0.3, "shares": 1000.0}, 300.0, "filled")
+            T2.trader.shares_of = {"Yc2": 1000.0}
+            t = PT.SELLDOWN_START + 60
+            T2.status["mm"]["ws"] = t
+            T2.mm_read({"Yc1": low, "Yc2": low, "Yc3": self.BOOK}, t)
+            sells = [x for x in T2.trader.log if x[0] == "place" and len(x) > 4 and x[4] == "SELL"]
+            self.assertTrue(sells)
+            self.assertEqual((sells[-1][1], sells[-1][2]), ("Yc2", 0.31))  # (joined at the best ask, not above cost)
+            self.assertAlmostEqual(sells[-1][3], 999.99, places=2)  # (all held)
+            self.assertFalse(T2._selldown("c2", PT.SELLDOWN_START - 60))  # (not before 3.12)
+            self._settle()
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):
         # (the owner, 29.11.2026: "a system that lets you see all the data, to the last second"; read only, its own key)

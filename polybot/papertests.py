@@ -296,6 +296,21 @@ BRAIN_HOLD_OFF = 350.0
 # the shares held, never a buy. Outside the pick: no place taken, no stay rule, no re-entry ban, no score; not in a
 # market's last BRAIN_DAYS_LEFT days (held to its end there), nor while it is paused. The largest holdings first.
 UNLOAD_MAX = 10
+# Polybot 2's first live steps (1.490; the panel's strategy of 30.11.2026, the owner's "yes to all, start selling on 3.12"):
+#   - no NEW market in politics, or with its price between BRAIN_MID_OUT (both halves of 14 days' lab data negative there,
+#     the fill cost per $ about twice the rest); a market already in keeps its place;
+#   - orders of the reward's least size (BRAIN_MIN_ORDERS), and a market's limit BRAIN_MKT_CAP dollars held (till then $25:
+#     a fill of about $37 went past it at once); spread wider, each sweep takes less;
+#   - from SELLDOWN_START, while more than SELLDOWN_TO is held, the NVIDIA theme's holdings (78% of the book: a coin flip
+#     with no proven edge) rest a maker sale of all held at the best price on the other side, not kept above what they
+#     cost, the largest first (the unload pass carries on for them under the cap too).
+BRAIN_NEW_FILTERS = True
+BRAIN_MID_OUT = (0.40, 0.60)
+BRAIN_MIN_ORDERS = True
+BRAIN_MKT_CAP = 40.0
+SELLDOWN_START = 1796256000.0  # (3.12.2026 00:00 UTC)
+SELLDOWN_TO = 250.0
+SELLDOWN_THEME = "nvidia"
 UNLOAD_MIN_VALUE = 5.0
 # The research card of 29.11.2026 (the owner: "and the rest, as usual, as a research card of 3 days that tests them, and then
 # we'll see what we do"). Five guards in SHADOW, real money trading as it does; each guard's keep rule was set beforehand by
@@ -1538,28 +1553,32 @@ class PaperTests:
                     continue
                 net = self._live_net(s["m"]["cid"])
                 mid = s["mid"] or 0.5
-                capx = MM_EXPOSURE * stake / MM_CAPITAL
-                if brain and use.get("sell") and (net * mid >= capx or -net * (1 - mid) >= capx):
-                    k = self._brain_sell_want(want, s, q, net, stake)  # (past the limit: the pairing side, sold)
+                capx = BRAIN_MKT_CAP if brain else MM_EXPOSURE * stake / MM_CAPITAL
+                down = brain and self._selldown(s["m"]["cid"], now) and abs(net) >= 1
+                if brain and use.get("sell") and (down or net * mid >= capx or -net * (1 - mid) >= capx):
+                    k = self._brain_sell_want(want, s, q, net, stake, join=down)  # (past the limit: the pairing side, sold)
                     if k:
                         sells.add(k)
-                        self._live_pair_cap(want, s, net)
+                        if not down:
+                            self._live_pair_cap(want, s, net)
                     continue
                 one = q.get("one")
                 n = stake / (q["bid"] if one == "bid" else (1 - q["ask"]) if one == "ask" else (q["bid"] + 1 - q["ask"]))
+                if brain and BRAIN_MIN_ORDERS:
+                    n = min(n, float(s["m"]["min_size"] or n))  # (1.490: the reward's least size)
                 if brain and cash is not None:
                     n, q = self._brain_fit(q, n, cash, s["m"]["min_size"], net)
                     if q is None:
                         continue
                 if n + 1e-9 < s["m"]["min_size"]:
                     continue  # (under the reward's least size: an order that would earn nothing)
-                if q["nb"] > 0 and not (net * mid >= MM_EXPOSURE * stake / MM_CAPITAL):
+                if q["nb"] > 0 and not (net * mid >= capx):
                     want[(s["m"]["cid"], "yes")] = (s["m"]["yes"], q["bid"], n)
-                if q["na"] > 0 and not (-net * (1 - mid) >= MM_EXPOSURE * stake / MM_CAPITAL):
+                if q["na"] > 0 and not (-net * (1 - mid) >= capx):
                     want[(s["m"]["cid"], "no")] = (s["m"]["no"], round(1 - q["ask"], 6), n)
                 self._live_pair_cap(want, s, net)
             members, unload = [], []
-            if brain and use.get("sell") and not W.get("safe") and self.__dict__.get("_brain_full_on"):
+            if brain and use.get("sell") and not W.get("safe") and (self.__dict__.get("_brain_full_on") or self._selldown_any(now)):
                 members, unload = self._brain_unload(key, picked, want, sells, stake, qv, pause, now)
             if brain:
                 self._brain_unload_set(members, now)
@@ -3046,6 +3065,8 @@ class PaperTests:
                 continue
             if now >= s["m"]["end_ts"] - BRAIN_DAYS_LEFT * 86400:
                 continue  # (its last days: held to its end)
+            if not self.__dict__.get("_brain_full_on") and not self._selldown(cid, now):
+                continue  # (1.490: under the cap, only the selldown's)
             net = self._live_net(cid)
             if abs(net) + 1e-9 < s["m"]["min_size"]:
                 continue
@@ -3056,12 +3077,25 @@ class PaperTests:
             q = (s["v"].get(qv) or {}).get("quote")
             if not q or pause.get(s["m"]["cid"], 0) > now:
                 continue
-            k = self._brain_sell_want(want, s, q, net, stake)
+            down = self._selldown(s["m"]["cid"], now)
+            k = self._brain_sell_want(want, s, q, net, stake, join=down)
             if k:
                 sells.add(k)
-                self._live_pair_cap(want, s, net)
+                if not down:
+                    self._live_pair_cap(want, s, net)
                 out.append(s)
         return [s["m"]["cid"] for v, s, n in members], out
+
+    def _selldown_any(self, now):
+        """The selldown (SELLDOWN_START) on: from its day, while more than SELLDOWN_TO dollars are held."""
+        if now < SELLDOWN_START:
+            return False
+        held = self.__dict__.get("_brain_held_now")
+        return held is not None and sum(held.values()) > SELLDOWN_TO
+
+    def _selldown(self, cid, now):
+        """A market the selldown sells: the NVIDIA theme's, while it is on."""
+        return self._selldown_any(now) and self._brain_theme(cid) == SELLDOWN_THEME
 
     def _brain_unload_set(self, cids, now):
         """The unload pass's markets now; each change kept as a brain event."""
@@ -3070,7 +3104,7 @@ class PaperTests:
         if set(was) != set(cids):
             self._brain_event(now, None, "unload", {"in": [c for c in cids if c not in was], "out": [c for c in was if c not in cids]})
 
-    def _brain_sell_want(self, want, s, q, net, stake):
+    def _brain_sell_want(self, want, s, q, net, stake, join=False):
         """A market holding past its limit: the side that pairs the holding, as a maker sale of the shares held (want's key
         and price as the pairing bid's, the held token, shares no more than held, nor than Polymarket says the account has).
         The key, or None when under the market's least size."""
@@ -3080,6 +3114,10 @@ class PaperTests:
         else:  # (No held: the Yes bid's place, No sold at one minus our bid)
             k, token, price, held = (m["cid"], "yes"), m["no"], q["bid"], -net
         n = min(stake / max(0.05, q["bid"] + 1 - q["ask"]), held)
+        st = s.get("st") or {}
+        if join and st.get("bb") and st.get("ba"):  # (1.490, the selldown: all held, at the best price on the other side)
+            price = round(1 - st["ba"], 6) if net > 0 else st["bb"]
+            n = held
         read = getattr(self.trader, "token_balance", None)
         bal = None
         if read:
@@ -3210,6 +3248,10 @@ class PaperTests:
                       else "בהפסקה: פולימרקט שילמה פחות מחצי מהחישוב" if dem.get(cid, 0) > now
                       else f"אתמול {round(unc[cid] * 100)}% מהתגמול היה בלי מתחרים: הם עזבו" if unc.get(cid, 0) > BRAIN_UNCONTESTED
                       else "מתחת לגודל המינימלי של התגמול" if shares + 1e-9 < (m.get("min_size") or 0)
+                      else "פוליטיקה: לא נכנסים לשווקים חדשים" if (BRAIN_NEW_FILTERS and cid not in self.live_pick
+                                                                     and "politic" in str(m.get("cat") or "").lower())
+                      else "מחיר 40¢–60¢: לא נכנסים לשווקים חדשים" if (BRAIN_NEW_FILTERS and cid not in self.live_pick and s.get("mid") is not None
+                                                                     and BRAIN_MID_OUT[0] <= s["mid"] <= BRAIN_MID_OUT[1])
                       else None)
             if reason:
                 why[cid] = reason
@@ -3349,7 +3391,7 @@ class PaperTests:
         # (1.472: past the cap a free place goes only to a market holding enough that its orders there pair what is held:
         #  past the per-market limit (MM_EXPOSURE at the stake), where only that side is quoted. Till then a market with a
         #  few shares counted as held, quoted both sides in full and could add a whole order; the audit of 29.11.2026)
-        pairing = MM_EXPOSURE * stake / MM_CAPITAL
+        pairing = BRAIN_MKT_CAP
         self._brain_full = (round(sum(held.values()), 2), full)
         fam = lambda c: self.mm[c]["m"].get("fam") or c
         theme = {c: self._brain_theme(c) for c in set(S) | set(self.live_pick) if c in self.mm}

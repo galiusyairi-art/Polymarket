@@ -1,8 +1,37 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.489. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.490. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## Polybot 2 (the panel's strategy of 30.11; the owner: "yes to all, start selling on 3.12, no separate budget")
+- **Thesis:** rewards ≈ fill losses is the equilibrium, so any edge is market selection.
+  - Damage is limited by size and breadth, not by prediction.
+  - Inventory must turn over in about a day.
+- **Expectations:** net −$1 to +$3 a day, median about +$1. About a 50% chance it stays near 0. The owner
+  was told plainly.
+- **Live in 1.490:**
+  - No new markets in politics or at prices 0.40–0.60 (`BRAIN_NEW_FILTERS`).
+  - Orders at the reward's minimum size (`BRAIN_MIN_ORDERS`).
+  - Per-market limit $40 (`BRAIN_MKT_CAP`).
+  - The selldown from 3.12 00:00 UTC (`SELLDOWN_*`): while more than $250 is held, the NVIDIA theme's
+    holdings rest a maker sale of everything held at the best opposite price (`_brain_sell_want`
+    `join=True`, no pair cap). The unload pass keeps running for them under the cap.
+  - Targets: under $350 by about 5.12, and about $250 by about 9.12.
+- **Shadow cards to build next:** SELECT (score-based market selection vs the current pick), SKEW
+  (inventory skew lab arm) and GUARD (one toxic-minute flag merging theme_jump, nvda, catalyst,
+  pol_deadline and ornn_stale, plus a sweep/5c rule).
+  - Window 3.12 → 13.12, extended to 17.12 if short.
+  - Metric: reward − fill cost at a 24 h markout, per $1k-day.
+  - Rules set beforehand in the panel's report.
+  - fill_rank is superseded by SELECT. own/oneside/calm are dropped.
+- **The owner's metric** (to add to the brain card): 7-day rolling NET1D = rewards paid − fill cost at a 24 h
+  markout. Beside it: inventory $, median days to flat, and portfolio change since 1.12.
+- **Kill criteria:**
+  - Portfolio more than $40 below its 1.12 mark → exits only, and the owner is told.
+  - Inventory over $300 for 48 h, or any theme over $150 → exits only.
+  - 14-day NET1D < 0 after 21 days live, with SELECT not ahead → wind down.
+  - The final decision by about 7.1.
 
 ## flat_exit (1.489, shadow only): the owner's "never stuck"
 - **The panel's answer:** a rewards maker can't be flat all the time. The realistic target is inventory
