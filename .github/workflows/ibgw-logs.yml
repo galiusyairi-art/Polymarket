@@ -20,7 +20,7 @@ jobs:
           flyctl machine list --app "$FLY_APP-ibgw" --json | jq '[.[] | {id, state, created_at, updated_at, region, mounts: .config.mounts, image: .config.image, events: [.events[]? | {type, status, timestamp}]}]' > machines.json 2>&1 || true
           # (no passwords are logged by IBC; account numbers masked anyway)
           sed -E 's/\b(U|DU)[0-9]{5,}\b/\1*****/g' all.txt \
-            | grep -iE 'autorestart|second factor|2fa|existing session|login|log in|logged|authentic|restart|relogin|reconnect|command server|ibc|session|exit|error|shut' > gateway.txt || true
+            | grep -iE 'autorestart|second factor|2fa|existing session|login|log in|logged|authentic|restart|relogin|reconnect|command server|ibc|session|exit|error|shut|volume|pause|cold' > gateway.txt || true
           wc -l all.txt gateway.txt
           tail -n 60 gateway.txt
       - uses: actions/upload-artifact@v4

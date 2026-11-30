@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.487. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.488. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -19,10 +19,24 @@ portfolio value until then.
   - In live mode, Atlas sends no automatic commands while the gateway is "refused", so it never cuts
     off a pending approval.
   - The owner's button is unchanged.
-- **The panel's further options**, waiting for the owner, who declined the new user:
-  - a Fly volume for the gateway's settings, so a machine restart needs no approval during the week;
-  - a fixed weekly approval time (Sunday 13:00 New York);
-  - no ibgw deploys in trading hours.
+- **1.488, approved by the owner, NOT DEPLOYED YET.** It goes out by hand on **Sunday 6.12 at 20:00 Israel
+  (18:00 UTC, 13:00 New York)**, when the owner can approve once. To deploy: run "Deploy IB Gateway"
+  (`ibgw-deploy.yml`) with `workflow_dispatch`, ref `claude/quirky-clarke-s5rno5`. The changes:
+  - A Fly volume `ibgw_settings` mounted at `/home/ibgateway/tws_settings` (`TWS_SETTINGS_PATH`). The
+    deploy workflow creates it, and flyctl replaces the machine on the first deploy with `[mounts]`.
+  - `start.sh` chowns the volume with the image's passwordless sudo. On a Fly stop (SIGINT,
+    `kill_timeout` 120 s) while logged in, it sends IBC `PAUSE`, so the autorestart file is kept and
+    the next start needs no approval. When logged out, it stops as before.
+  - `TWS_COLD_RESTART=13:00` and `TZ=America/New_York`: one full login a week, Sunday 13:00 New York.
+  - The image is pinned to 10.50.1h by digest. Push-triggered gateway deploys are skipped during NYSE
+    hours. The watch restarts with `--time 120`.
+  - After the deploy:
+    - Run `ibgw-logs.yml` and expect the "Settings volume" line and "cold restarted at".
+    - Then, outside hours and with the owner ready, run `flyctl machine restart --time 120` and expect
+      "IBC is paused", then "autorestart file found", with no push.
+    - Rollback: revert the 4 files and deploy with `--yes`.
+  - Risks (the panel's chaos review): the volume ties the machine to one host, and `PAUSE` is untested
+    here; the worst case is a cold login.
 
 ## The drop of 29.11 (diagnosed with the live data and the panel)
 - The day's −$37.86 was +$4.45 of rewards, −$26.96 of marks on shares held from the day before and

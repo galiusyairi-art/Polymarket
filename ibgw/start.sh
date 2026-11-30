@@ -24,4 +24,41 @@ fi
     sleep 2
   done
 ) &
-exec /home/ibgateway/scripts/run.sh
+# The gateway's settings (jts.ini, its per-user folder with the autorestart file, IBC's PAUSE/COLDRESTART
+# flags) on the app's Fly volume (fly.toml [mounts], TWS_SETTINGS_PATH). Fly mounts it owned by root and the
+# image runs as ibgateway (uid 1000, passwordless sudo in the image): hand it over. If it still can't be
+# written, the settings stay on the machine's own disk, as before the volume, rather than no login at all.
+if [ -n "$TWS_SETTINGS_PATH" ]; then
+  mkdir -p "$TWS_SETTINGS_PATH" 2>/dev/null || sudo -n mkdir -p "$TWS_SETTINGS_PATH" || true
+  if [ "$(id -u)" = 0 ]; then chown -R 1000:1000 "$TWS_SETTINGS_PATH" || true
+  else sudo -n chown -R "$(id -u):$(id -g)" "$TWS_SETTINGS_PATH" || true; fi
+  if touch "$TWS_SETTINGS_PATH/.w" 2>/dev/null; then
+    rm -f "$TWS_SETTINGS_PATH/.w"
+    echo ".> Settings volume: $TWS_SETTINGS_PATH: $(df -h "$TWS_SETTINGS_PATH" | tail -n 1)"
+  else
+    echo ".> SETTINGS VOLUME NOT WRITABLE ($TWS_SETTINGS_PATH): settings on the machine's own disk"
+    unset TWS_SETTINGS_PATH
+  fi
+fi
+# A stop (deploy, "fly machine restart", host maintenance: Fly sends SIGINT) while the gateway is logged in
+# (its API port answers): IBC's PAUSE first, so the gateway writes its session (the autorestart file) to the
+# volume and the next start resumes it with no approval. Logged out (the API port closed, the watch's
+# "refused"), or no answer within 95 s: stopped as before, and the next start is a full login.
+/home/ibgateway/scripts/run.sh &
+RUN=$!
+stop_gateway() {
+  trap '' INT TERM
+  if [ -n "$TWS_SETTINGS_PATH" ] && (exec 3<>"/dev/tcp/127.0.0.1/$API") 2>/dev/null; then
+    echo ".> Stop asked while logged in: PAUSE to IBC (the session kept for the next start)"
+    printf 'PAUSE\n' | socat -t 5 - TCP4:127.0.0.1:7462 || true
+    for _ in $(seq 1 95); do kill -0 "$RUN" 2>/dev/null || break; sleep 1; done
+  fi
+  if kill -0 "$RUN" 2>/dev/null; then
+    echo ".> Stopping the gateway (no session kept)"
+    kill -TERM "$RUN"
+  fi
+}
+trap stop_gateway INT TERM
+wait "$RUN"; RC=$?
+while kill -0 "$RUN" 2>/dev/null; do wait "$RUN"; RC=$?; done
+exit $RC

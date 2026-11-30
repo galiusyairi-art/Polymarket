@@ -4,8 +4,12 @@
 #   TWS_USERID, TWS_PASSWORD: the IBKR login, the paper account's or the real one's.
 # TRADING_MODE: "paper" here; the workflow deploys with "live" when the real account's login is set
 # (IBKR_LIVE_USER / IBKR_LIVE_PASSWORD). A real login asks for the owner's approval on the IBKR app
-# (IB Key) at every login: after a deploy, and about once a week.
+# (IB Key) at a full login: after a deploy that replaces the machine, a stop while logged out, and once a week
+# at Sunday 13:00 New York (TWS_COLD_RESTART). Settings on the volume "ibgw_settings" (the deploy workflow creates it);
+# a stop while logged in pauses the gateway first (start.sh), so the next start needs no approval (1.488).
 primary_region = "arn"
+kill_signal = "SIGINT"
+kill_timeout = "120s"   # room for IBC's PAUSE (up to ~75 s) before Fly kills the gateway
 
 [build]
   dockerfile = "Dockerfile"
@@ -14,10 +18,17 @@ primary_region = "arn"
   TRADING_MODE = "paper"  # (the workflow's --env overrides it)
   READ_ONLY_API = "no"
   TIME_ZONE = "America/New_York"
+  TZ = "America/New_York"  # the JVM's zone: ColdRestartTime and PAUSE/RESTART times use it
   JAVA_HEAP_SIZE = "768"
   TWOFA_TIMEOUT_ACTION = "restart"
   AUTO_RESTART_TIME = "11:45 PM"
   RELOGIN_AFTER_TWOFA_TIMEOUT = "yes"
+  TWS_SETTINGS_PATH = "/home/ibgateway/tws_settings"
+  TWS_COLD_RESTART = "13:00"  # Sundays, New York time: the week's one full login (20:00 Israel)
+
+[mounts]
+  source = "ibgw_settings"
+  destination = "/home/ibgateway/tws_settings"
 
 [[vm]]
   memory = "2gb"

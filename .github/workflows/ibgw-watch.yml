@@ -55,6 +55,6 @@ jobs:
         if: steps.ask.outputs.go == '1'
         run: |
           for id in $(flyctl machine list --app "$FLY_APP-ibgw" --json | jq -r '.[].id'); do
-            flyctl machine restart "$id" --app "$FLY_APP-ibgw" || flyctl machine start "$id" --app "$FLY_APP-ibgw" || true
+            flyctl machine restart "$id" --app "$FLY_APP-ibgw" --time 120 || flyctl machine start "$id" --app "$FLY_APP-ibgw" || true
           done
           echo "::notice::The gateway's machine was started again. With the real account, the IBKR app now asks for an approval."
