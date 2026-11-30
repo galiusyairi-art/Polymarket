@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.483. The owner is in Vienna. Polymarket pays the
+Last updated 30.11.2026, at version 1.484. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -70,7 +70,15 @@ portfolio value until then.
     - **ornn_brier:** December model vs market Brier at 12:00 UTC on 1, 8, 15 and 22.12, by GPU, decided
       on 10.1.2027. The model must win on 3 of 4 GPUs and in total.
   - No fair-value skew on the maker.
-  - Ornn's paid hourly data: the team's cost/benefit review is running.
+  - **Ornn's paid data: the team says DON'T BUY.**
+    - Premium is $1,000 a month and covers daily data only. Hourly data comes only with "Full", at a
+      custom price.
+    - Even with perfect knowledge, our size could make about $35–106 a month at most.
+    - Polling the latest hourly value to rebuild the series may breach Ornn's "harvest" clause.
+    - A free 72-hour trial exists, on request, and only the owner can ask for it. Set a research rule
+      first: hourly values must predict the next daily value's change with a correlation of at least
+      0.8 by 12:00 ET, and the market must lag them by at least 2 hours.
+    - Pages are saved in `/tmp/claude-0/-home-user/fb01250a-070f-5874-a6f4-253132bffa91/scratchpad/ornn_web/`.
   - H100 and A100 are now logged too (1.482).
 
 ## The second research card (1.480–1.481; the owner said "yes to all" on 29.11)
