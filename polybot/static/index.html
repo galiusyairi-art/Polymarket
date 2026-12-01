@@ -63,6 +63,21 @@ a.btn { text-decoration: none; display: inline-block; }
 .kpi .label { color: var(--muted); font-size: 13px; }
 .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pos { color: var(--good); } .neg { color: var(--bad); } .muted { color: var(--muted); }
+/* (1.492; the owner, 01.12.2026: an "i" at the tile's top left; on hover, the day's every reward and fill, from 01:00) */
+.card.has-i { position: relative; }
+.tile-i { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line);
+  color: var(--muted); font: italic 600 11px/16px Georgia, serif; text-align: center; cursor: default; background: var(--panel); z-index: 5; }
+.tile-i:hover, .tile-i:focus { color: var(--text); border-color: var(--muted); outline: none; }
+.tile-pop { display: none; position: absolute; top: 22px; left: 0; width: 260px; max-height: 340px; overflow-y: auto; padding: 8px 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.14);
+  font: normal 400 12px/1.4 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); text-align: right; cursor: auto; }
+.tile-i:hover .tile-pop, .tile-i:focus .tile-pop, .tile-i:focus-within .tile-pop { display: block; }
+.tile-pop .tp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.tile-pop .tp-row:last-child { border-bottom: 0; }
+.tile-pop .tp-amt { font-size: 14px; font-weight: 600; direction: ltr; }
+.tile-pop .tp-t { color: var(--muted); font-size: 12px; direction: ltr; }
+.tile-pop .tp-k { color: var(--muted); font-size: 12px; flex: 1; }
+@media (max-width: 600px) { .tile-pop { width: min(260px, calc(100vw - 48px)); } }
 .asset-head { display: flex; justify-content: space-between; align-items: baseline; }
 .asset-name { font-weight: 700; font-size: 17px; }
 .price { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; direction: ltr; }
@@ -2886,8 +2901,18 @@ document.addEventListener("click", (e) => {
 });
 
 // The strip: four numbers that matter most on the open tab.
-function stripTile(label, value, sub, tone) {
-  return `<div class="card"><div class="label">${label}</div><div class="value ${tone || ""}">${value}</div><div class="muted">${sub || "&nbsp;"}</div></div>`;
+function stripTile(label, value, sub, tone, info) {
+  return `<div class="card${info ? " has-i" : ""}">${info ? `<div class="tile-i" tabindex="0" aria-label="פירוט">i<div class="tile-pop">${info}</div></div>` : ""}<div class="label">${label}</div><div class="value ${tone || ""}">${value}</div><div class="muted">${sub || "&nbsp;"}</div></div>`;
+}
+// (1.492; the owner, 01.12.2026: "an i at the top left; on hover the full list of the fills and the rewards from 01:00 today
+//  to 00:59, kept up to date: the amount, red or green, minus or plus, the exact time, no date; the amount 2px larger")
+function dayList(I) {
+  const E = ((I || {}).events || []).filter((e) => e.kind === "reward" || e.kind === "fill").slice().sort((a, b) => b.ts - a.ts);
+  if (!E.length) return '<div class="muted">עוד אין תגמולים או מילויים היום</div>';
+  const t = (ts) => new Date(ts * 1000).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return E.map((e) => { const a = Number(e.amount) || 0;
+    return `<div class="tp-row"><span class="tp-amt ${a >= 0 ? "pos" : "neg"}">${a >= 0 ? "+" : "−"}$${Math.abs(a).toFixed(2)}</span>`
+      + `<span class="tp-k">${e.kind === "reward" ? "תגמול" : "מילוי"}</span><span class="tp-t">${t(e.ts)}</span></div>`; }).join("");
 }
 // Starting over, a page at a time: the simulation, and each part of the lab on its own.
 const COUNT_PAGES = { sim: "הסימולציה", lab: "המעבדה · קריפטו", stocks: "המעבדה · מניות", end: "המעבדה · הפייבוריט בסוף", maker: "המעבדה · עושי שוק" };
@@ -2994,7 +3019,7 @@ function renderStrip(s) {
       //  number and the average a fill; the total today, rewards less fills; and the total we earned since we started running
       //  this strategy, and smaller, the percent on each dollar")
       (() => { const r = Wd.today || 0; return stripTile("תגמולים היום", w ? `+${usd(r)}` : "–",
-        w ? `נצברים מ-${dayTurn()} ונכנסים לארנק ב-${dayTurn()} בלילה` : "", "pos"); })(),
+        w ? `נצברים מ-${dayTurn()} ונכנסים לארנק ב-${dayTurn()} בלילה` : "", "pos", w ? dayList(B.intraday) : ""); })(),
       (() => { const f = Wd.day_fills_pnl || 0, n = Wd.day_fills || 0; return stripTile("מילויים היום", w ? signedUsd(f) : "–",
         w ? (n ? `${n} מילויים · ממוצע ${signedUsd(f / n)} למילוי` : "אין מילויים היום") : "", cls(f)); })(),
       (() => { const t = (Wd.today || 0) + (Wd.day_fills_pnl || 0), h = Wd.day_held || 0; return stripTile("סך הכול היום", w ? signedUsd(t) : "–",
