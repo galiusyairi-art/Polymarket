@@ -88,6 +88,20 @@ def stop_price(o, mkt, buy=False):
     return None
 
 
+def stop_ids(trades, prices, client_id):
+    """{order id: where the stop stands now} of this client's own stop orders, either side (the mentor's records follow
+    their trailing stops by it). Another program's orders are left out: their ids may be the same numbers (1.496)."""
+    out = {}
+    for t in trades:
+        o = t.order
+        if (o.orderType in ("STP", "TRAIL", "STP LMT", "TRAIL LIMIT") and getattr(o, "orderId", None)
+                and getattr(o, "clientId", None) == client_id):
+            at = stop_price(o, prices.get(yh(t.contract.symbol)), o.action == "BUY")
+            if at is not None:
+                out[o.orderId] = round(float(at), 2)
+    return out
+
+
 def stops_of(trades, prices, client_id=None, side="SELL"):
     """{symbol: {"price", "id", "mine", "trail", "pct"}}: the highest sell stop resting on each stock (side "BUY": the
     lowest buy stop, a short's; 1.493). A trailing one's price is where it stands now, worked out from its distance while
@@ -131,6 +145,69 @@ def ib_sym(symbol):
 def px(price):
     """A price on IBKR's grid for US stocks: cents from $1 up, a hundredth of a cent under it."""
     return round(float(price), 2 if price >= 1 else 4)
+
+
+def trail_offset(price):
+    """How far under a TRAIL LIMIT's stop (above, a short's) its limit may fill: 1% of the price, 5 cents at least
+    (1.496: a market order isn't taken outside the regular session, so a trailing stop that fires there must be a limit)."""
+    return max(0.05, round(float(price) * 0.01, 2))
+
+
+def trail_limit(action, qty, trail_pct, stop, offset, oca=None, parent_id=None):
+    """The mentor's trailing stop (1.496): IBKR's TRAIL LIMIT, trail_pct percent from the best price (SELL under a long,
+    BUY above a short), starting at `stop`, its limit `offset` past the stop (IBKR puts it under a sell's stop, above a
+    buy's), good till cancelled and active outside the regular session too."""
+    from ib_async import Order
+    o = Order(action=action, totalQuantity=qty, orderType="TRAIL LIMIT", trailingPercent=round(trail_pct, 2),
+              lmtPriceOffset=round(offset, 2), tif="GTC", outsideRth=True)
+    if stop:
+        o.trailStopPrice = px(stop)
+    if parent_id:
+        o.parentId = parent_id
+    if oca:
+        o.ocaGroup, o.ocaType = oca, 2
+    return o
+
+
+def mentor_bracket(action, qty, entry, trail_pct, take_profit, stop, offset, next_id):
+    """The mentor's bracket, not sent (1.496): the entry (a market order for the day, or ("limit", price) for the day
+    with outsideRth), its trailing stop (trail_limit) and its take-profit limit (outsideRth, good till cancelled), the
+    two in one OCA group of type 2 (a fill takes as many shares off the others: an exit that joins it later never sells
+    twice). (parent, stop, target or None, the group's name)."""
+    from ib_async import LimitOrder, MarketOrder
+    if entry[0] == "limit":
+        parent = LimitOrder(action, qty, px(entry[1]), tif="DAY", outsideRth=True)
+    else:
+        parent = MarketOrder(action, qty, tif="DAY")
+    parent.orderId, parent.transmit = next_id(), False
+    out = "SELL" if action == "BUY" else "BUY"
+    oca = f"mentor-{parent.orderId}"
+    st = trail_limit(out, qty, trail_pct, stop, offset if offset else trail_offset(stop or entry[1] or 1), oca, parent.orderId)
+    st.orderId = next_id()
+    target = None
+    if take_profit:
+        target = LimitOrder(out, qty, px(take_profit), tif="GTC", parentId=parent.orderId, ocaGroup=oca, ocaType=2,
+                            outsideRth=True)
+        target.orderId = next_id()
+    st.transmit = not target
+    if target:
+        target.transmit = True
+    return parent, st, target, oca
+
+
+def exit_limit(action, qty, limit=None, oca=None):
+    """The mentor's way out, not sent (1.496): at the market for the day, or a limit for the day that fills outside the
+    regular session; in the bracket's OCA group (type 2) when given."""
+    from ib_async import LimitOrder, MarketOrder
+    o = MarketOrder(action, qty, tif="DAY") if limit is None else LimitOrder(action, qty, px(limit), tif="DAY", outsideRth=True)
+    if oca:
+        o.ocaGroup, o.ocaType = oca, 2
+    return o
+
+
+def ignored_rth(trade):
+    """IBKR's warning 2109 on an order just placed: "Outside Regular Trading Hours" is ignored for it."""
+    return any(getattr(e, "errorCode", 0) == 2109 for e in (getattr(trade, "log", None) or []))
 
 
 def yh(symbol):
@@ -368,13 +445,7 @@ class IbGateway:
             # (a short's stop is a buy above the price: the mentor's shorts, 1.493; and every stop by its order id, so the
             #  record of a trailing one follows where IBKR has it now)
             buy_stops = stops_of(every, mkts, self.client_id, side="BUY")
-            by_id = {}
-            for t in every:
-                o = t.order
-                if o.orderType in ("STP", "TRAIL", "STP LMT", "TRAIL LIMIT") and getattr(o, "orderId", None):
-                    at = stop_price(o, mkts.get(yh(t.contract.symbol)), o.action == "BUY")
-                    if at is not None:
-                        by_id[o.orderId] = round(float(at), 2)
+            by_id = stop_ids(every, mkts, self.client_id)
             # (each position's own profit today, IBKR's: a stock bought today counts from its buy, not from yesterday's
             # close; the owner, 09.11.2026: his NVDA bought this morning showed -$750 for the day, IBKR +$40)
             new = False
@@ -693,59 +764,74 @@ class IbGateway:
             return {"parent": parent.orderId, "stop": stop.orderId, "target": target.orderId if target else None, **got}
         return self.call(go)
 
-    def place_mentor(self, symbol, action, qty, entry, trail_pct, take_profit=None, stop=None):
+    def place_mentor(self, symbol, action, qty, entry, trail_pct, take_profit=None, stop=None, offset=None):
         """The mentor's trade (1.493; the owner, 01.12.2026): the entry, BUY for a long or SELL to open a short, at the
         market during the session (entry ("market", None)) or a marketable limit outside it (("limit", price), filled
         in the pre-market or after the close: IBKR takes no market order there); once it fills, a trailing stop of
-        trail_pct percent (IBKR's own: under the price for a long, above it for a short, starting at `stop`) and a
-        take-profit limit if given, the two one-cancels-the-other, good till cancelled, both active outside the regular
-        session too (outsideRth). {"parent", "stop", "target"}: order ids, and IBKR's answer."""
+        trail_pct percent and a take-profit limit if given (mentor_bracket). IBKR's warning that it ignores outsideRth
+        (2109) on the entry outside the session is a refusal; on a leg, it comes back as "warn" for the owner to hear.
+        {"parent", "stop", "target", "oca"}: order ids and the bracket's OCA group, and IBKR's answer."""
         def go(ib):
-            from ib_async import LimitOrder, MarketOrder, Order, Stock
+            from ib_async import Stock
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
-            if entry[0] == "limit":
-                parent = LimitOrder(action, qty, px(entry[1]), tif="DAY", outsideRth=True)
-            else:
-                parent = MarketOrder(action, qty, tif="DAY")
-            parent.orderId, parent.transmit = ib.client.getReqId(), False
-            out = "SELL" if action == "BUY" else "BUY"
-            oca = f"mentor-{parent.orderId}"
-            st = Order(action=out, totalQuantity=qty, orderType="TRAIL", trailingPercent=round(trail_pct, 2), tif="GTC",
-                       parentId=parent.orderId, ocaGroup=oca, ocaType=1, outsideRth=True)
-            if stop:
-                st.trailStopPrice = px(stop)
-            st.orderId = ib.client.getReqId()
-            legs, target = [st], None
-            if take_profit:
-                target = LimitOrder(out, qty, px(take_profit), tif="GTC", parentId=parent.orderId, ocaGroup=oca, ocaType=1,
-                                    outsideRth=True)
-                target.orderId = ib.client.getReqId()
-                legs.append(target)
-            for o in legs:
-                o.transmit = False
-            legs[-1].transmit = True
             if not getattr(c, "conId", 0):
                 raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
-            parent.orderRef = st.orderRef = f"mentor:{symbol}"
-            if target:
-                target.orderRef = parent.orderRef
+            parent, st, target, oca = mentor_bracket(action, qty, entry, trail_pct, take_profit, stop, offset, ib.client.getReqId)
+            for o in (parent, st, target):
+                if o is not None:
+                    o.orderRef = f"mentor:{symbol}"
+            legs = [st] + ([target] if target else [])
             trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
-            got = self.await_answer(ib, trades, ["הכניסה", "הסטופ הנגרר", "היעד"])
-            return {"parent": parent.orderId, "stop": st.orderId, "target": target.orderId if target else None, **got}
+            names = ["הכניסה", "הסטופ הנגרר", "היעד"]
+            got = self.await_answer(ib, trades, names)
+            warned = [n for t, n in zip(trades, names) if ignored_rth(t)]
+            if warned and names[0] in warned and entry[0] == "limit" and not float(getattr(trades[0].orderStatus, "filled", 0) or 0):
+                for t in trades:
+                    try:
+                        ib.cancelOrder(t.order)
+                    except Exception:
+                        pass
+                raise OrderRefused("אינטראקטיב התעלמה מ'מחוץ לשעות המסחר' בכניסה (2109): ההוראה בוטלה")
+            if warned:
+                got["warn"] = f"אינטראקטיב התעלמה מ'מחוץ לשעות המסחר' ב{', '.join(warned)} (2109): הם יפעלו רק בשעות המסחר"
+            return {"parent": parent.orderId, "stop": st.orderId, "target": target.orderId if target else None, "oca": oca, **got}
         return self.call(go)
 
-    def limit_ext(self, symbol, action, qty, limit):
-        """A marketable limit for the day that fills outside the regular session too (outsideRth): the mentor's way out
-        in the pre-market or after the close (1.493). Its order id."""
+    def place_trail(self, symbol, action, qty, trail_pct, stop, offset, oca=None):
+        """A mentor position's trailing stop alone (its bracket's lost: an entry cancelled after part of it filled),
+        TRAIL LIMIT as the bracket's, in the bracket's OCA group when it still has one. Its order id."""
         def go(ib):
-            from ib_async import LimitOrder, Stock
+            from ib_async import Stock
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
-            o = LimitOrder(action, qty, px(limit), tif="DAY", outsideRth=True)
-            ib.placeOrder(c, o)
-            ib.sleep(0.5)
+            o = trail_limit(action, qty, trail_pct, stop, offset, oca)
+            o.orderId, o.orderRef = ib.client.getReqId(), f"mentor:{symbol}"
+            t = ib.placeOrder(c, o)
+            self.await_answer(ib, [t], ["הסטופ הנגרר"])
             return o.orderId
+        return self.call(go)
+
+    def exit_order(self, symbol, action, qty, limit=None, oca=None):
+        """The mentor's way out (1.496): at the market for the day (limit None), or a marketable limit that fills
+        outside the regular session (outsideRth). oca: the bracket's group, joined with ocaType 2, so the stop and the
+        target stay on the position till the exit fills, and its fill takes as many shares off them. IBKR's answer
+        checked: a refusal raises OrderRefused, nothing changed. {"id", "status", "confirmed", "note"}."""
+        def go(ib):
+            from ib_async import Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            o = exit_limit(action, qty, limit, oca)
+            o.orderId, o.orderRef = ib.client.getReqId(), f"mentor:{symbol}"
+            t = ib.placeOrder(c, o)
+            got = self.await_answer(ib, [t], ["היציאה"])
+            if limit is not None and ignored_rth(t) and not float(getattr(t.orderStatus, "filled", 0) or 0):
+                try:
+                    ib.cancelOrder(o)
+                except Exception:
+                    pass
+                raise OrderRefused("אינטראקטיב התעלמה מ'מחוץ לשעות המסחר' ביציאה (2109): היא בוטלה, הסטופ נשאר")
+            return {"id": o.orderId, **got}
         return self.call(go)
 
     DEAD = ("Cancelled", "ApiCancelled", "Inactive")

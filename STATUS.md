@@ -1,12 +1,32 @@
 # Polybot: where things stand
 
-Last updated 01.12.2026, at version 1.493. The owner is in Vienna. Polymarket pays the
+Last updated 01.12.2026, at version 1.496. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## The mentor's new rules (1.493; the owner's rules of 01.12.2026, real money)
+## The mentor's new rules (1.493, with the review's fixes in 1.496; the owner's rules of 01.12.2026, real money)
 - **Built and tested, committed, not pushed yet.** It changes how real money trades the mentor's signals, by the
   owner's own rules. Before it trades live, a round on the paper account (or the mentor on "באישור שלי") is advised.
+- **1.496, the independent review's fixes (verdict "approve with fixes"):**
+  - The stop is a TRAIL LIMIT (5%, its limit max(5c, 1% of the price) past the stop, outsideRth, GTC). The stop and
+    the target are in one OCA group of type 2. IBKR's warning 2109 (outsideRth ignored) refuses an extended-hours entry
+    and is alerted on a leg.
+  - An exit outside the session joins that OCA group, so the stop stays on the shares until the exit fills. Unfilled
+    after 5 minutes, the exit is cancelled and the record comes back (what filled is closed apart). Each exit's answer
+    from IBKR is checked.
+  - The watchdog (`Mentor.guard`): price past the stop by more than the limit offset for 2 minutes while IBKR still
+    holds the position → a marketable exit and an alert.
+  - An entry cancelled after a partial fill before the open: its stop is resized, or placed again if IBKR dropped it.
+  - The queue: no fresh price at 4:00 → retried every minute for an hour. Arrival prices recorded (`ref`); a queued
+    entry is let go if the price moved > 3% since his message, an armed one if it gapped > 3% past his level.
+    A queued signal expires after 72 h. A signal "running" for over 10 minutes is marked error and alerted.
+  - **A message with no symbol (the owner, 01.12.2026):** an entry he posts without a symbol never takes the one
+    from his last message. It waits ("אין סימבול בהודעה: מחכה לתיקון שלו") and can only be skipped. His correction
+    with a symbol and the same numbers (within 30 minutes) goes as usual and marks the earlier one "superseded".
+    Exits and reductions still take his last symbol, and the note names it. The risk is read without a % sign
+    ("סיכון 0.25 מהתיק"), with the labels and their numbers on separate lines.
+  - Positions read fresh from IBKR before an entry. Yahoo is read on the mentor's own thread (`Mentor.loop`) and
+    before the IBKR lock, never under it. On an early-close day the mentor's evening ends at 17:00.
 - **Through an ETF:** gold → GDX (GC=F), bitcoin → BITX (BTC-USD), ethereum → ETHU (ETH-USD), silver → AGQ (SI=F),
   long or short (a short sells the ETF itself). Other futures (the indices, oil) and stock shorts still wait for him.
   - His levels are the underlying's. A trigger watches the underlying's price (Yahoo, every 15 s while armed, also in
@@ -21,14 +41,13 @@ portfolio value until then.
   - 9:30 to the close: market orders.
   - 4:00–9:30 and the close to 20:00: a marketable limit (ask × 1.005 / bid × 0.995, else the last price) with
     outsideRth. Unfilled after 5 minutes, it is cancelled and said.
-  - The night, weekends and holidays: "queued", sent automatically when the pre-market opens. A queued signal never
-    expires. If the gateway is down at 4:00 it is retried every minute for an hour.
-- **Exits:** "close"/"reduce" on a short buys back. Outside the session the exit is a limit; its stop is cancelled
-  when it is sent, and an unfilled exit after 5 minutes is alerted.
+  - The night, weekends and holidays: "queued", sent automatically when the pre-market opens (see 1.496 above).
+- **Exits:** "close"/"reduce" on a short buys back. Outside the session the exit is a limit in the bracket's OCA group.
 - **The page:** the mentor's table shows shorts, its entries waiting (at IBKR, armed, queued, waiting for his yes), the
   progress bar mirrored for a short, and the stop drag keeps the trailing stop (a new trailingPercent).
-- **To watch:** the first BITX/ETHU/AGQ short (shortability, borrow fee, margin); whether IBKR triggers the trailing
-  stop outside RTH as expected; Yahoo's futures prices (GC=F, SI=F) are some minutes late.
+- **To watch:** the first BITX/ETHU/AGQ short (shortability, borrow fee, margin); on paper, that an exit placed later
+  in the bracket's OCA group (type 2) really takes the shares off the stop, and how the TRAIL LIMIT behaves before the
+  open; Yahoo's futures prices (GC=F, SI=F) are some minutes late.
 
 ## Polybot 2 (the panel's strategy of 30.11; the owner: "yes to all, start selling on 3.12, no separate budget")
 - **Thesis:** rewards ≈ fill losses is the equilibrium, so any edge is market selection.

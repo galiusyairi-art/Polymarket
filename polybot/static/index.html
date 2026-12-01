@@ -2181,9 +2181,9 @@ html.atlas-on .tk-fab { display: block; }
         <div class="fs" style="margin-top:10px" id="mns"><h3>🎓 האיתותים של המנטור (דיסקורד)</h3>
           <span class="seg-radio"><button data-mn-mode="off">כבוי</button><button data-mn-mode="approve">באישור שלי</button><button data-mn-mode="auto">⚡ אוטומטי</button></span>
           <p class="help" style="margin:8px 0 0">איתות מהיר ("מעל 240 אכנס חצי כמות", "הפחתתי לכמות קטנה") נכנס לפי הסכום לטרייד והפסד מקסימלי לטרייד שלמעלה: "כמות מלאה" היא הסכום לטרייד, "חצי" חצי ממנו, וכן הלאה (עד כפולה). איתות עם "סיכון X% מהתיק": הכמות כך שבסטופ הנגרר מפסידים X% מהתיק. הודעה שלא ברור מה לעשות בה תמיד ממתינה לך.</p>
-          <p class="help" style="margin:6px 0 0"><b>🛡️ הסטופ תמיד נגרר <span id="mns-trail-pct">5</span>%</b> (סטופ נגרר של אינטראקטיב עצמה, גם בפרה-מרקט ואחרי הסגירה), לא משנה איזה סטופ הוא נותן: הסטופ שלו נרשם ומוצג, למידע בלבד.</p>
+          <p class="help" style="margin:6px 0 0"><b>🛡️ הסטופ תמיד נגרר <span id="mns-trail-pct">5</span>%</b> (סטופ נגרר של אינטראקטיב עצמה, עם לימיט 1% מעבר לו, פעיל גם בפרה-מרקט ואחרי הסגירה), לא משנה איזה סטופ הוא נותן: הסטופ שלו נרשם ומוצג, למידע בלבד. אם המחיר עבר את הסטופ ואת הלימיט שלו ונשאר שם 2 דקות, המערכת יוצאת בעצמה ומודיעה.</p>
           <p class="help" style="margin:6px 0 0"><b>🔁 דרך ETF</b> (לונג וגם שורט, בשורט מוכרים את ה-ETF עצמו): <span id="mns-proxies">זהב → GDX · ביטקוין → BITX · אתריום → ETHU · כסף → AGQ</span>. המחירים שהוא נותן הם של הנכס עצמו: הכניסה בטריגר לפי המחיר שלו, והיעד מתורגם למחיר ה-ETF לפי הבטא (60 ימי מסחר). חוזים אחרים (נאסד"ק, S&P, נפט) ושורט במניות: עדיין לא נכנסים לבד.</p>
-          <p class="help" style="margin:6px 0 0"><b>🕓 שעות</b> (ניו יורק): במסחר הרגיל במחיר שוק; בפרה-מרקט (04:00) ואחרי הסגירה (עד 20:00) בלימיט קצת מעבר למחיר (0.5%); בלילה, בסוף שבוע ובחג האיתות נכנס לתור ונשלח לבד כשהפרה-מרקט נפתח.</p>
+          <p class="help" style="margin:6px 0 0"><b>🕓 שעות</b> (ניו יורק): במסחר הרגיל במחיר שוק; בפרה-מרקט (04:00) ואחרי הסגירה (עד 20:00) בלימיט קצת מעבר למחיר (0.5%); בלילה, בסוף שבוע ובחג האיתות נכנס לתור ונשלח לבד כשהפרה-מרקט נפתח (עד 72 שעות; אם המחיר זז יותר מ-3% מאז ההודעה, לא נכנסים). ביום מסחר מקוצר הערב נגמר ב-17:00. יציאה מחוץ לשעות המסחר לא מורידה את הסטופ עד שהיא מתמלאת.</p>
           <div class="limits mn-fields" style="margin-top:10px">
             <label class="field">סטופ נגרר (%)<input type="number" id="mns-stop" min="1" max="30" step="0.5"><span class="help">מתחת למחיר בלונג, מעליו בשורט. לפי זה, וההפסד המקסימלי לטרייד, נקבעת גם הכמות.</span></label>
             <label class="field">ההודעות של<input id="mns-author" dir="auto"><span class="help">רק הודעות ששם השולח שלהן מכיל את זה נחשבות.</span></label></div>
@@ -5882,7 +5882,7 @@ function rangeBar(p) {
 // The mentor's signals (mentor.py): each message as it came, what the system understood, and what it did.
 const MN_ST = { done: ["✅ בוצע", "proven"], armed: ["⏳ ממתין למחיר", "promising"], waiting: ["🟡 ממתין לך", "promising"],
   go: ["📤 נשלח", "promising"], running: ["📤 נשלח", "promising"], skipped: ["⏭️ דולג", "collecting"], error: ["⚠️ תקלה", "losing"],
-  queued: ["🕓 בתור לפרה-מרקט", "promising"],
+  queued: ["🕓 בתור לפרה-מרקט", "promising"], superseded: ["↪️ תוקן בהודעה הבאה", "collecting"],
   unsupported: ["🚧 עוד לא נתמך", "collecting"], info: ["ℹ️ מידע", "collecting"], ignored: ["לא שלו", "collecting"],
   off: ["כבוי", "collecting"], declined: ["ויתרת", "collecting"], expired: ["פג תוקף", "collecting"] };
 function mnUnits(u) {
@@ -5905,7 +5905,8 @@ function renderMentor(A) {
     const ext = { pre: " · בפרה-מרקט", post: " · אחרי הסגירה", open: " · בפתיחה" };
     const did = x.status === "done" ? (R.qty ? `${R.side === "short" ? "שורט " : ""}${R.qty} מניות ב-${usd(R.price)}${R.limit ? ` (לימיט ${usd(R.limit)})` : ""} · ${R.trail_pct ? `סטופ נגרר ${R.trail_pct}% מ-` : "סטופ "}${usd(R.stop)}${R.target ? ` · יעד ${usd(R.target)}` : ""}${R.his_stop ? ` · הסטופ שלו ${usd(R.his_stop)}` : ""}${R.under ? ` · ${usd(R.under)} בנכס${R.beta ? `, בטא ${R.beta}` : ""}` : ""}${ext[R.at] || ""}`
       : R.sold != null ? `${x.side === "short" ? "נקנו חזרה" : "נמכרו"} ${R.sold} מניות${ext[R.at] || ""}${R.cancelled ? ` · בוטלו ${R.cancelled} הזמנות` : ""}` : "") : "";
-    const acts = x.status === "waiting" ? (x.kind === "unclear"
+    // (1.496: an entry of his with no symbol is never approved here: it waits for his correction, or is skipped)
+    const acts = x.status === "waiting" ? (x.no_symbol ? "" : x.kind === "unclear"
         ? [1, 0.5, 1 / 3].map((f) => `<button class="btn small primary" data-mn-yes="${esc(x.id)}" data-size="${f}">היכנס ${mnUnits(f)}</button>`).join("")
         : `<button class="btn small primary" data-mn-yes="${esc(x.id)}">✅ בצע</button>`) + `<button class="btn small" data-mn-no="${esc(x.id)}">דלג</button>`
       : ["armed", "queued"].includes(x.status) ? `<button class="btn small" data-mn-no="${esc(x.id)}">בטל</button>` : "";

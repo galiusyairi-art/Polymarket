@@ -1612,6 +1612,8 @@ class Atlas:
                                 gw.modify(o["ids"]["target"], lmtPrice=o["target"])
                             except Exception as e:
                                 self.ibkr_alert("עדכון היעד אחרי הכניסה", f"{type(e).__name__}: {e}", o["symbol"], now)
+                        if o.get("ext_cancel") and o.get("strategy") == "mentor":
+                            self.mentor.fix_stop(gw, o, known, now)  # (1.496: part of it filled, then cancelled)
                         self._live_mail(o, "open", now)
                     elif par and par["status"] == "Inactive" and not par["filled"]:
                         # (IBKR refused it: a permission, the money, the price... said at once)
@@ -1621,14 +1623,9 @@ class Atlas:
                         o.update(status="skipped", why=("לא הגיעה למחיר הכניסה עד הסגירה" if o.get("order")
                                                         else "המניה פתחה מעל התקרה (לא רודפים)" if o["ceiling"] else par["status"]))
                     continue
-                ex = (o.get("ids") or {}).get("exit")
-                if (o.get("exit_limit") and ex and not o.get("exit_alerted") and now - (o.get("exit_sent") or now) > self.EXT_STUCK
-                        and (known.get(ex) or {}).get("status") not in ("Filled", None)):
-                    # (1.493: the mentor's way out outside the session, a limit, not filled: said, once. Its stop was taken
-                    #  off when it was sent, so the owner must know)
-                    o["exit_alerted"] = now
-                    self.ibkr_alert("יציאה של המנטור מחוץ לשעות המסחר לא התמלאה",
-                                    f"לימיט ${o['exit_limit']:,.2f} ממתין כבר {self.EXT_STUCK // 60} דקות, והפוזיציה בלי סטופ", o["symbol"], now)
+                if (o.get("strategy") == "mentor" and (o.get("ids") or {}).get("exit")
+                        and self.mentor.follow_exit(gw, orders, o, known, now)):
+                    continue  # (1.496: its exit cancelled or refused, the record put right; the stop never left the shares)
                 if self._gone(gw, o, known, held, now):
                     continue
                 for leg, why in (("stop", "stop"), ("target", "target"), ("exit", o.get("exit_why") or "time")):
@@ -3466,10 +3463,6 @@ class Atlas:
                 self.live_tick()
             except Exception as e:
                 log.warning("Atlas live loop: %s", e)
-            try:  # (the mentor's armed prices: the gold's, bitcoin's... underlying, and in the pre-market and after the close; 1.493)
-                self.mentor.poll()
-            except Exception as e:
-                log.warning("Mentor prices: %s", e)
             stop.wait(self.LIVE_EVERY)
 
     def livelab_loop(self, stop):
@@ -3484,6 +3477,8 @@ class Atlas:
         threading.Thread(target=self.run, args=(stop,), daemon=True, name="atlas").start()
         threading.Thread(target=self.livelab_loop, args=(stop,), daemon=True, name="atlas-livelab").start()
         threading.Thread(target=self.live_loop, args=(stop,), daemon=True, name="atlas-live").start()
+        # (the mentor's prices from Yahoo, its queue and its watchdog, on a thread of their own: 1.496)
+        threading.Thread(target=self.mentor.loop, args=(stop,), daemon=True, name="atlas-mentor").start()
         threading.Thread(target=self.learn_loop, args=(stop,), daemon=True, name="atlas-brain").start()
         threading.Thread(target=self.big4.loop, args=(stop,), daemon=True, name="atlas-big4").start()
         threading.Thread(target=self.big4.brain_loop, args=(stop,), daemon=True, name="atlas-big4-brain").start()
