@@ -4786,7 +4786,10 @@ class PaperTests:
             cost += fill_pnl(x.get("side"), float(px), sh, mk)
             nf += 1
         return {"net": round(paid + cost, 2), "paid": round(paid, 2), "fills_usd": round(cost, 2), "fills": nf, "at_now": at_now,
-                "at_turn": at_turn, "held": round(sum(self._brain_held(key).values()), 2), **self._flat_days(key), **self._wallet_mark(now)}
+                "at_turn": at_turn, "held": round(sum(self._brain_held(key).values()), 2), **self._flat_days(key), **self._wallet_mark(now),
+                # (1.494; the owner, 01.12.2026: how much of the money is free, backing the orders that earn, and how much is
+                #  in positions: the cash as the maker last read it)
+                "cash": None if self.__dict__.get("_brain_cash") is None else round(float(self._brain_cash), 2)}
 
     def _rs_pull(self, picked, use, now, want=None):
         """The nvda and catalyst guards, live (by the card's button): their markets out while flagged."""

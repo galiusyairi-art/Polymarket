@@ -766,12 +766,13 @@ html[dir="rtl"] .sstrip .sx { transform: scaleX(-1); } html[dir="rtl"] .sstrip-w
 .pm-strat { font-size: 13px; margin: 0 0 6px; color: var(--muted); } .pm-strat b { color: var(--text); }
 .pm-empty { color: var(--muted); font-size: 14px; }
 .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.strip.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .strip .card { padding: 14px 16px; }
 /* the maker's final card: what really came into the wallet, the whole row, apart from the rest */
 .strip .label { color: var(--muted); font-size: 13px; }
 .strip .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .strip .muted { font-size: 13px; }
-@media (max-width: 700px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .strip .card { padding: 10px 12px; } .strip .value { font-size: 20px; } }
+@media (max-width: 700px) { .strip, .strip.five { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .strip .card { padding: 10px 12px; } .strip .value { font-size: 20px; } }
 /* Desktop: tabs and the strip stay pinned while the page scrolls. */
 .sticky-top { position: static; }  /* the header scrolls with the page, in every tab (the owner's choice) */
 .section-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -3027,6 +3028,13 @@ function renderStrip(s) {
       (() => { const N = B.net, need = (w && w.need) || 0, since = w && (w.first_live || w.created);
         return stripTile("סך הכול מאז שהתחלנו", w && N != null ? signedUsd(N) : "–",
           w && N != null ? `${need ? `${signedPct(N / need)} על כל דולר (${usd(need)} בעבודה)` : ""}${since ? ` · מאז ${new Date(since * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" })}` : ""}` : "", cls(N)); })(),
+      // (1.494; the owner, 01.12.2026: "a tile showing how much of the money is free and how much is locked in positions":
+      //  the free money is what backs the orders in the books, the ones that earn the rewards)
+      (() => { const D = ((w && w.brain) || {}).net1d || {}, cash = D.cash, held = D.held;
+        if (cash == null || held == null) return stripTile("כסף פנוי / בפוזיציות", "–", "עוד לא נקרא");
+        const tot = cash + held, f = tot > 0 ? cash / tot : 0;
+        return stripTile("כסף פנוי / בפוזיציות", `${Math.round(f * 100)}% פנוי`,
+          `${usd(cash)} פנוי, עובד בהוראות שמרוויחות תגמול · ${usd(held)} נעול במניות (היעד: עד ${usd(250)})`, held <= 250 ? "pos" : held <= 400 ? "" : "neg"); })(),
     ];
   } else if (currentTab === "control") {
     const C = s.control, bad = C.checks.filter((c) => !c.ok).length;
@@ -3067,6 +3075,7 @@ function renderStrip(s) {
     ];
   }
   if (currentTab === "lab") tiles.unshift(countHead(s, labArea(), choice.labpart !== "stocks" ? labTimesHtml(s) : ""));
+  $("strip").classList.toggle("five", tiles.length === 5);
   setHtml($("strip"), tiles.join(""));
 }
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
