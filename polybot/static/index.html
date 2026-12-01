@@ -862,8 +862,6 @@ ol.steps li:first-child { border-top: 0; }
 /* the market maker's own tab: the strategy with its switch, the graph, and joined under it what is on the way now */
 .mk-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .mk-head h2 { margin: 0; }
-.mk-set { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-.mk-set input { width: 84px; }
 .mk-graph { padding: 0; overflow: hidden; }
 .mk-graph > .mk-in { padding: 14px 16px 6px; }
 .mk-plot { position: relative; direction: ltr; }
@@ -880,26 +878,16 @@ ol.steps li:first-child { border-top: 0; }
 #maker-tab .mk-now { border-radius: 12px; background: color-mix(in srgb, var(--accent) 5%, transparent); padding: 10px 12px; line-height: 1.6; }
 #maker-tab .mk-meter { border-radius: 14px; background: color-mix(in srgb, var(--accent) 3%, var(--bg)); border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 #maker-tab .mk-meter .l { letter-spacing: .01em; }
-#maker-tab .mk-set { border-top: 1px dashed color-mix(in srgb, var(--line) 80%, transparent); padding-top: 12px; margin-top: 12px; }
 #maker-tab .mk-imp { border-inline-start: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); }
 /* the research zone (the owner, 28.11.2026: "a beautiful research area that gathers all the research cards in one place, so
    that whoever sees it, even not knowing the system, understands at once what it does, how long till it ends, the progress,
    and how to improve the strategy when it can") */
-.rh { border-radius: 18px; padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--bg)), var(--bg) 160px); }
-.rh-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rh-head h2 { margin: 0; margin-inline-end: auto; font-size: 19px; }
 .rh-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
-.rh-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0 10px; }
-.rh-tile { border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-radius: 14px; padding: 10px 12px; background: var(--bg); }
-.rh-tile .n { font-size: 21px; font-weight: 800; line-height: 1.2; } .rh-tile .l { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .rh-how { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 4px 0 6px; }
 .rh-how > div { font-size: 13px; line-height: 1.55; padding: 9px 11px; border-radius: 12px; background: var(--chip); }
 .rh-how b.n { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; align-items: center;
   justify-content: center; font-size: 12px; margin-inline-end: 6px; }
 .rc { border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin-top: 14px; background: var(--panel); min-width: 0; }
-.rc.main { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); border-width: 1.5px; }
-.rc.retired { opacity: .75; }
 .rc-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .rc-top h3 { margin: 0; font-size: 16.5px; margin-inline-end: auto; }
 .rc-chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--chip); white-space: nowrap; }
@@ -908,11 +896,6 @@ ol.steps li:first-child { border-top: 0; }
 .rc-what { margin: 8px 0 10px; font-size: 14px; line-height: 1.6; }
 .rc-prog { display: grid; grid-template-columns: 1fr; gap: 5px; font-size: 13px; margin: 6px 0 4px; }
 .rc-prog .t { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.rc-ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 12px; }
-.rc-idea { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); min-width: 0; }
-.rc-idea h4 { margin: 0 0 6px; font-size: 14.5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.rc-idea .rc-what { font-size: 13px; margin: 0 0 6px; }
-.rc-idea .f { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
 .rc-senses { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
 .rc-sense { font-size: 12.5px; padding: 4px 10px; border-radius: 99px; background: var(--chip); }
 .rc-sense b { margin-inline-start: 4px; }
@@ -965,7 +948,6 @@ ol.steps li:first-child { border-top: 0; }
 .mk-step { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; line-height: 1.5; }
 .mk-step b.n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; align-items: center; justify-content: center; font-size: 12.5px; margin-inline-end: 6px; }
 .mk-step h3 { margin: 0 0 4px; font-size: 14.5px; }
-.mk-mkts { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
 .mk-m { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel); min-width: 0; }
 .mk-m.quoting { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
 .mk-m h3 { margin: 6px 0 2px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -1006,6 +988,109 @@ ol.steps li:first-child { border-top: 0; }
 .mk-way b.big { font-size: 20px; }
 .mk-pos { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
 .mk-pos td, .mk-pos th { padding: 4px 6px; text-align: start; border-top: 1px solid var(--line); }
+/* (1.495; the owner, 01.12.2026: the tab from top to bottom: the tiles, one strip of quick actions, the day's chart, the
+   markets as small cards that open in full, what happens now, and all the research in one section that folds) */
+#maker-tab > * + * { margin-top: 14px; }
+#maker-tab .card.mk-quick { padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.mk-qg { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.mk-qsep { width: 1px; align-self: stretch; min-height: 26px; background: var(--line); }
+.mk-quick .pb-switch button { padding: 6px 13px; }
+.mk-quick label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; margin: 0; }
+.mk-quick input[type=number] { width: 58px; padding: 5px 7px; }
+.mk-quick .mk-qnotes { font-size: 12.5px; white-space: nowrap; }
+.mk-quick .btn.small { white-space: nowrap; }
+.mk-quick + .pt-err { margin: 0; }
+@media (max-width: 700px) {
+  .mk-qsep { display: none; } #maker-tab .card.mk-quick { gap: 10px; padding: 12px; }
+  .mk-qg { width: 100%; } .mk-qg:has(label) { align-items: flex-end; }
+  .mk-quick label { flex-direction: column; align-items: flex-start; gap: 2px; font-size: 12px; }
+  .mk-quick input[type=number] { width: 84px; }
+}
+/* the markets, small: name, status, the time bar, the day's rate and what it earned today; a click opens the full card */
+.mk-mkts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+@media (max-width: 700px) { .mk-mkts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+.mk-c { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 10px 11px; border-radius: 13px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); background: var(--panel); text-align: start;
+  transition: border-color .15s, box-shadow .15s, transform .15s; }
+.mk-c.quoting { border-color: color-mix(in srgb, var(--good) 40%, var(--line)); }
+.mk-c:hover { box-shadow: 0 8px 20px -14px rgba(0, 0, 0, .35); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+.mk-c:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mk-c .mk-st { font-size: 11.5px; padding: 2px 8px; align-self: flex-start; max-width: 100%; line-height: 1.45; border-radius: 8px; }
+.mk-c h3 { margin: 0; font-size: 13.5px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; min-height: 2.7em; }
+.mk-c .mk-bar { height: 5px; }
+.mk-c-kv { display: grid; gap: 1px; margin-top: auto; border-radius: 9px; background: var(--chip); padding: 4px 8px; }
+.mk-c-kv > div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; padding: 1px 0; }
+.mk-c-kv .k { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.mk-c-kv .x { white-space: nowrap; } .mk-c-kv b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.mk-c-kv small { font-size: 11px; color: var(--muted); font-weight: 500; }
+.mk-mkt-card { width: min(560px, 100%); }
+.mk-mkt-card .mk-m { border: 0; padding: 0; background: transparent; }
+.mk-mkt-card .mk-kv { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html.mk-lock, html.mk-lock body { overflow: hidden; }
+/* the research section (1.495): one header with the whole picture, open or closed; inside, the cards by their decision date */
+#maker-tab .card.rz2, .rz2 { padding: 0; overflow: hidden; border-radius: 18px; background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 14px 34px -22px rgba(0, 0, 0, .3); }
+.rz2-head { display: grid; gap: 9px; padding: 16px 18px 14px; cursor: pointer; user-select: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, var(--panel)), var(--panel)); }
+.rz2.in-ctl { border: 0; box-shadow: none; border-radius: 14px; } .rz2.in-ctl .rz2-head { cursor: default; }
+.rz2-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rz2-title h2 { margin: 0 !important; margin-inline-end: auto !important; font-size: 18px; }
+.rz2-tog { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 5px 13px; font: inherit;
+  font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.rz2-tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rz2-tog i { font-style: normal; display: inline-block; transition: transform .2s; }
+.rz2.open .rz2-tog i { transform: rotate(180deg); }
+.rz2-line { font-size: 14px; line-height: 1.55; }
+.rz2-line .muted { font-size: 13px; }
+.rz2-seg { display: flex; gap: 3px; height: 10px; direction: rtl; }
+.rz2-seg i { flex: 1; min-width: 4px; border-radius: 99px; background: linear-gradient(to left, color-mix(in srgb, var(--accent) 75%, transparent) var(--p), var(--chip) var(--p)); }
+.rz2-seg i.push, .rz2-seg i.keep { background: var(--good); } .rz2-seg i.hold, .rz2-seg i.esc { background: var(--bad); }
+.rz2-seg i.unclear { background: var(--muted); }
+.rz2-segrow { display: flex; align-items: center; gap: 10px; } .rz2-segrow .rz2-seg { flex: 1; }
+.rz2-segrow small { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.rz2-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rz2-chips .rc-chip { font-weight: 600; }
+.rc-chip.warm { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.rz2-body { padding: 4px 18px 18px; border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent); }
+.rz2:not(.open) .rz2-body { display: none; }
+.rz2-body > .rh-sub { margin: 12px 0 10px; }
+.rz2-panel { border-radius: 15px; padding: 14px 16px; margin-top: 14px; background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); }
+.rz2-panel .rc-top h3 { font-size: 16px; }
+.rz2-panel details, .rz2-tail details { margin-top: 10px; } .rz2-panel details > summary, .rz2-tail details > summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.rz2-h { margin: 20px 0 4px; font-size: 15px; }
+.rz2-grp { margin-top: 12px; }
+.rz2-gh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.rz2-gh b { font-size: 13.5px; color: var(--text); background: var(--chip); padding: 2px 10px; border-radius: 99px; }
+.rz2-gh b.done { background: var(--good-bg); color: var(--good); }
+.rz2-list { border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); border-radius: 13px; overflow: hidden; background: var(--panel); }
+.rz2-row + .rz2-row { border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.rz2-row > summary { list-style: none; cursor: pointer; display: grid; align-items: center; gap: 4px 12px; padding: 9px 12px;
+  grid-template-columns: minmax(0, 1fr) auto 150px 44px 14px; }
+.rz2-row > summary::-webkit-details-marker { display: none; }
+.rz2-row > summary:hover { background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
+.rz2-row > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rz2-row > summary::after { content: "‹"; color: var(--muted); font-size: 16px; line-height: 1; transition: transform .15s; grid-column: 5; grid-row: 1; }
+.rz2-row[open] > summary::after { transform: rotate(-90deg); }
+.rz2-name { min-width: 0; font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rz2-src { font-size: 11px; font-weight: 600; color: var(--muted); margin-inline-start: 6px; }
+.rz2-prog { display: grid; gap: 2px; } .rz2-prog .mk-bar { height: 5px; } .rz2-prog small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.rz2-date { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
+.rz2-find { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rz2-find b { color: var(--text); } .rz2-row[open] .rz2-find { display: none; }
+.rz2-more { padding: 2px 12px 12px; font-size: 13px; }
+.rz2-more .rc-what { margin: 4px 0 6px; font-size: 13.5px; }
+.rz2-more .f { color: var(--muted); line-height: 1.6; }
+.rz2-row.retired > summary { opacity: .7; }
+.rz2-tail { margin-top: 14px; }
+@media (max-width: 700px) {
+  .rz2-head { padding: 14px 14px 12px; } .rz2-body { padding: 2px 12px 14px; }
+  .rz2-row > summary { grid-template-columns: minmax(0, 1fr) auto 14px; padding: 9px 10px; }
+  .rz2-row > summary::after { grid-column: 3; }
+  .rz2-prog { grid-column: 1 / 2; grid-row: 2; } .rz2-date { grid-column: 2 / 4; grid-row: 2; }
+  .rz2-name { white-space: normal; }
+}
 .pb-chart { width: 100%; height: 190px; display: block; direction: ltr; }
 /* the proof test's card (16.11.2026): the way to the answer, with its three checkpoints */
 .pf-way { position: relative; height: 14px; border-radius: 999px; background: var(--chip); margin: 26px 0 30px; direction: ltr; }
@@ -6936,21 +7021,6 @@ function brainCard(V, now) {
   const C = V.compare || {}, T = C.tests || [], U = V.use || {}, D = V.today || {}, R = V.rules || {}, todo = V.todo || [];
   const prog = C.whole >= C.need ? `הוכרע אחרי ${C.whole} ימים שלמים` : (C.days || 0) < 0.05 ? `המדידה מתחילה בחצות הקרובה (${dayTurn()} אצלך), כדי שכל הגרסאות ייספרו על אותם ימים שלמים`
     : `יום ${Math.min(C.need, Math.floor(C.days) + 1)} מתוך ${C.need} · ההכרעה ב-${rhDate(C.ends)}, בעוד ${rhLeft(C.ends, now)}`;
-  // (the owner, 29.11.2026: "only the cheap side" read as a gain while its own net was below 0; the difference alone is
-  //  against its base, so each card shows its own net and its base's too)
-  const baseName = (k) => k === "step" ? "הגרסה הקודמת (באמצע אזור התגמול)" : (T.find((x) => x.key === k) || {}).name || k;
-  const netOf = (x) => x ? (x.reward || 0) + (x.fills_usd || 0) : null;
-  const ideas = T.map((t) => {
-    const bn = baseName(t.base);
-    const lead = t.per_day == null ? "עוד אין מספיק נתונים להשוואה"
-      : t.diff >= 0 ? `עד עכשיו <b class="pos"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> יותר טוב מ"${esc(bn)}"` : `עד עכשיו <b class="neg"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> פחות טוב מ"${esc(bn)}"`;
-    const nm = netOf(t.mine), nt = netOf(t.theirs);
-    const nets = nm == null || nt == null ? "" : `<br><b>הנטו של כל אחד</b> (תגמול פחות מילויים, מאז תחילת המדידה): הרעיון <b class="${nm >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nm)}</span></b> · "${esc(bn)}" <b class="${nt >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nt)}</span></b>${nm < 0 && t.diff >= 0 ? ". כלומר: טוב יותר מהבסיס, אבל עדיין במינוס" : ""}`;
-    return `<div class="rc-idea"><h4>${esc(t.name)} ${rcChip(t.verdict)}</h4>
-      <p class="rc-what">${esc(t.what)}</p>
-      <div class="f">${lead}.${nets}<br>ימים שבהם הוביל: <b>${t.days_ahead}</b> מתוך ${t.days_done} · מילויים ${t.mine.fills} מול ${t.theirs.fills}</div>
-      <div style="margin-top:6px"><span class="rc-chip ${U[t.key] ? "live" : ""}">${U[t.key] ? "💵 פועל בכסף האמיתי" : "⏸ כבוי בכסף האמיתי"}</span></div></div>`;
-  }).join("");
   const senses = ["canary", "family", "jump", "stale", "unscored", "demote", "swap", "merge", "unload"].map((k) => `<span class="rc-sense" title="${BRAIN_EV[k][2]}">${BRAIN_EV[k][0]} ${BRAIN_EV[k][1]}<b>${D[k] || 0}</b></span>`).join("");
   const rules = [
     U.near ? "<b>איפה מציעים:</b> שורה אחת מאחורי המחיר הכי טוב בכל צד. לא ראשונים בתור (שם כל מוכר פוגע בנו קודם), ולפחות שורה וחצי בתוך אזור התגמול (בקצה שלו לא מקבלים כלום)." : "<b>איפה מציעים:</b> באמצע אזור התגמול.",
@@ -6974,21 +7044,21 @@ function brainCard(V, now) {
        <span class="muted" style="font-size:13px">${todo.length ? todo.map((t) => `${t.to ? "להדליק" : "לכבות"}: ${esc(t.name)}`).join(" · ") : `הכפתור יתעורר כשרעיון יוכרע${C.whole < C.need ? `, בערך ב-${rhDate(C.ends)}` : ""}`}</span>
        <button class="btn small" data-brain="off" style="margin-inline-start:auto">⏹ כבה את המוח</button>`
     : '<button class="btn primary" data-brain="on">🧠 הדלק את המוח</button>';
-  return `<div class="rc main">
+  // (1.495: the ideas themselves are rows of the research section, by their decision date; here the brain and its buttons)
+  return `<div class="rz2-panel">
     <div class="rc-top"><h3>🧠 המוח החי</h3>${V.on ? `<span class="rc-chip live">💵 פועל בכסף האמיתי מאז ${new Date(V.since * 1000).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</span>` : '<span class="rc-chip">כבוי</span>'}</div>
     <p class="rc-what">כל מה שעשרת המומחים, הבדיקה הכפולה והפרופסור לכאוס מצאו, בתוך האסטרטגיה עצמה. המוח חי בחושים: בוחר שווקים כל שעה, מרגיש סכנה ובורח לפני המילוי, וממזג את מה שקנה. מה שעוד לא הוכח נבדק כאן במעבדה, וכשיש הכרעה הכפתור מכניס או מוציא אותו.</p>
     ${net1dLine(V.net1d)}
-    <div class="rc-prog"><div class="t"><span><b>המחקר:</b> ${prog}</span><span class="muted">כלל ההכרעה נקבע מראש</span></div>${rhBar(C.progress, C.whole >= C.need ? "good" : "")}</div>
+    <div class="rc-prog"><div class="t"><span><b>הרעיונות של המוח (${T.length}):</b> ${prog}</span><span class="muted">כלל ההכרעה נקבע מראש</span></div>${rhBar(C.progress, C.whole >= C.need ? "good" : "")}</div>
     <div class="rc-senses">${senses}</div>
     <div class="rc-acts">${btns}</div>
-    <h4 style="margin:14px 0 2px;font-size:14.5px">הרעיונות שבבדיקה</h4>
-    <p class="muted" style="margin:0;font-size:12.5px">כל רעיון מול אותה גרסה בלעדיו, באותם שווקים ובאותם ימים, ב-$100 לשוק. המילויים של המעבדה כמו שהם (מ-1.12 היא סופרת נכון "שטיפה" של כמה מחירים באותה שנייה, ומספר המילויים שלה קרוב למציאות) והתגמול כפול ${C.reward_x} (מה שפולימרקט שילמה באמת). ההשוואה התחילה מחדש ב-1.12: הספירה הישנה לא הייתה נכונה. <b>הוכח</b>: אחרי ${C.need} ימים מוביל בסך הכול וגם בכל חצי. <b>נכשל</b>: מפסיד בסך הכול וגם בכל חצי. אחרת ממשיכים עד ${C.max} ימים.</p>
-    <div class="rc-ideas">${ideas}</div>
-    <details><summary>מה המוח עושה עכשיו בכסף האמיתי</summary><ul class="rc-rules">${rules}</ul></details>
-    <details><summary>איך נבחרו השווקים${V.left_out ? ` · ${V.left_out} נפסלו` : ""}</summary>
+    <details data-rz-row="brain:how"${rzOpenAttr("brain:how")}><summary>איך משווים את הרעיונות של המוח</summary>
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px;line-height:1.6">כל רעיון מול אותה גרסה בלעדיו, באותם שווקים ובאותם ימים, ב-$100 לשוק. המילויים של המעבדה כמו שהם (מ-1.12 היא סופרת נכון "שטיפה" של כמה מחירים באותה שנייה, ומספר המילויים שלה קרוב למציאות) והתגמול כפול ${C.reward_x} (מה שפולימרקט שילמה באמת). ההשוואה התחילה מחדש ב-1.12: הספירה הישנה לא הייתה נכונה. <b>הוכח</b>: אחרי ${C.need} ימים מוביל בסך הכול וגם בכל חצי. <b>נכשל</b>: מפסיד בסך הכול וגם בכל חצי. אחרת ממשיכים עד ${C.max} ימים.</p></details>
+    <details data-rz-row="brain:rules"${rzOpenAttr("brain:rules")}><summary>מה המוח עושה עכשיו בכסף האמיתי</summary><ul class="rc-rules">${rules}</ul></details>
+    <details data-rz-row="brain:pick"${rzOpenAttr("brain:pick")}><summary>איך נבחרו השווקים${V.left_out ? ` · ${V.left_out} נפסלו` : ""}</summary>
       ${why ? `<div class="rc-senses">${why}</div>` : ""}
       ${ranked ? `<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>שוק</th><th>תגמול צפוי ליום</th><th></th></tr></thead><tbody>${ranked}</tbody></table></div>` : '<p class="muted">הדירוג יופיע אחרי הדקה הראשונה.</p>'}</details>
-    <details><summary>מה המוח עשה ב-24 השעות האחרונות</summary>${recent ? `<ul class="rc-rules">${recent}</ul>` : '<p class="muted">עוד לא קרה כלום.</p>'}</details>
+    <details data-rz-row="brain:recent"${rzOpenAttr("brain:recent")}><summary>מה המוח עשה ב-24 השעות האחרונות</summary>${recent ? `<ul class="rc-rules">${recent}</ul>` : '<p class="muted">עוד לא קרה כלום.</p>'}</details>
   </div>`;
 }
 // The research card of 29.11.2026: five guards in the shadow, each decided by its rule set beforehand
@@ -7028,20 +7098,98 @@ function rsFacts(c) {
   if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
   return "";
 }
+// ---------- The research section (1.495) ----------
+// (the owner, 01.12.2026: "all the research in one place, in one section that opens and closes, more modern and pleasant;
+//  one main progress bar at its top, seen even when it is closed: how many cards were decided against how many are still
+//  tested, the next decision and what it decides, and what was found so far; inside, the cards by their decision date,
+//  a short row each, and a click opens its details")
+// a row's open or closed state, kept across the redraws (the page draws the section again on every refresh)
+const RZ_ROWS = new Set();
+const rzOpenAttr = (id) => RZ_ROWS.has(id) ? " open" : "";
+document.addEventListener("toggle", (e) => {
+  const d = e.target; if (!d || !d.dataset || !d.dataset.rzRow) return;
+  if (d.open) RZ_ROWS.add(d.dataset.rzRow); else RZ_ROWS.delete(d.dataset.rzRow);
+}, true);
+const rzFoldOpen = () => { try { return localStorage.getItem("rzOpen") === "1"; } catch (e) { return false; } };
+// every verdict, the shadow's, the brain's and the safe way's, as one of a few findings
+const RZ_KIND = { PUSH: "push", "DEFAULT-PUSH": "push", proven: "push", HOLD: "hold", "DEFAULT-HOLD": "hold", failed: "hold", KEEP: "keep", ESCALATE: "esc", unclear: "unclear" };
+const RZ_FOUND = { push: ["ok", "✅ לדחוף"], keep: ["ok", "✅ עובד"], hold: ["bad", "✗ לא לדחוף"], esc: ["bad", "⚠️ לא מספיק"], unclear: ["", "🤷 לא הוכרע"] };
+const rzTone = (k) => k === "push" || k === "keep" ? "good" : k === "hold" || k === "esc" ? "bad" : "";
+const RZ_ORDER = ["push", "keep", "hold", "esc", "unclear"];
+const rzDm = (ts) => { const d = new Date(ts * 1000); return `${d.getDate()}.${d.getMonth() + 1}`; };
+const rzDay0 = (ts) => { const d = new Date(ts * 1000); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; };
+// The cards of the research, one shape for all: the brain's ideas, the shadow's guards and the safe way.
+function rzItems(w, now) {
+  const V = w.brain || {}, C = V.compare || {}, U = V.use || {}, S = w.safe_card, out = [];
+  // (the owner, 29.11.2026: "only the cheap side" read as a gain while its own net was below 0; the difference alone is
+  //  against its base, so each card shows its own net and its base's too)
+  const T = C.tests || [];
+  const baseName = (k) => k === "step" ? "הגרסה הקודמת (באמצע אזור התגמול)" : (T.find((x) => x.key === k) || {}).name || k;
+  const netOf = (x) => x ? (x.reward || 0) + (x.fills_usd || 0) : null;
+  const bDays = C.whole >= C.need ? `הוכרע אחרי ${C.whole} ימים` : (C.days || 0) < 0.05 ? "מתחיל בחצות הקרובה" : `יום ${Math.min(C.need, Math.floor(C.days) + 1)} מתוך ${C.need}`;
+  T.forEach((t) => {
+    const bn = baseName(t.base), done = t.verdict !== "testing";
+    const lead = t.per_day == null ? "עוד אין מספיק נתונים להשוואה"
+      : t.diff >= 0 ? `עד עכשיו <b class="pos"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> יותר טוב מ"${esc(bn)}"` : `עד עכשיו <b class="neg"><span dir="ltr">${signedUsd(t.per_day)}</span> ליום</b> פחות טוב מ"${esc(bn)}"`;
+    const nm = netOf(t.mine), nt = netOf(t.theirs);
+    const nets = nm == null || nt == null ? "" : `<br><b>הנטו של כל אחד</b> (תגמול פחות מילויים, מאז תחילת המדידה): הרעיון <b class="${nm >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nm)}</span></b> · "${esc(bn)}" <b class="${nt >= 0 ? "pos" : "neg"}"><span dir="ltr">${signedUsd(nt)}</span></b>${nm < 0 && t.diff >= 0 ? ". כלומר: טוב יותר מהבסיס, אבל עדיין במינוס" : ""}`;
+    out.push({ id: "brain:" + t.key, src: "🧠 המוח", name: t.name, what: t.what, chip: rcChip(t.verdict), decided: done, kind: RZ_KIND[t.verdict] || "",
+      progress: done ? 1 : C.progress, tone: rzTone(RZ_KIND[t.verdict]), ends: C.ends, step: done ? "הוכרע" : bDays, live: !!U[t.key],
+      find: `${lead}.`, facts: `${lead}.${nets}<br>ימים שבהם הוביל: <b>${t.days_ahead}</b> מתוך ${t.days_done} · מילויים ${(t.mine || {}).fills || 0} מול ${(t.theirs || {}).fills || 0}`,
+      tag: `<span class="rc-chip ${U[t.key] ? "live" : ""}">${U[t.key] ? "💵 פועל בכסף האמיתי" : "⏸ כבוי בכסף האמיתי"}</span>` });
+  });
+  ((V.rs || {}).cards || []).forEach((c) => {
+    const v = RS_V[c.verdict] || RS_V.testing, done = c.verdict !== "testing";
+    out.push({ id: "rs:" + c.key, src: "🧪 בצל", name: c.name, what: c.what, chip: `<span class="rc-chip ${v[0]}">${v[1]}</span>`, decided: done, kind: RZ_KIND[c.verdict] || "",
+      progress: done ? 1 : c.progress, tone: rzTone(RZ_KIND[c.verdict]), ends: c.ends,
+      step: done || c.progress >= 1 ? "הוכרע" : `יום ${Math.min(c.need, Math.floor(c.days) + 1)} מתוך ${c.need}`, live: !!c.live, find: rsFacts(c), facts: rsFacts(c),
+      tag: `<span class="rc-chip ${c.live ? "live" : ""}">${c.live ? `💵 פועל בכסף האמיתי${c.key === "theme" ? ` · $${c.live}` : ""}` : c.key === "unload_pass" ? "📤 בודק את מה שכבר פועל" : "🔬 רק בצל"}</span>` });
+  });
+  if (S) {
+    const K = S.compare || {}, d = K.days || 0, Wy = K.ways || {}, a = Wy.safe || {}, b = Wy.step || {};
+    const find = d < 0.05 ? "מתחיל בחצות הקרובה." : `עד עכשיו הבטוחה <b class="${cls(a.net)}">${signedUsd(a.net || 0)}</b> מול הקיימת <b class="${cls(b.net)}">${signedUsd(b.net || 0)}</b> במעבדה.`;
+    out.push({ id: "safe", src: "🛡️ במעבדה", name: "הגרסה הבטוחה", chip: S.on ? '<span class="rc-chip live">💵 פועלת בכסף האמיתי</span>' : K.ready ? rcChip(K.proven ? "proven" : "failed") : rcChip("testing"),
+      what: "מציעה רחוק מהמחיר, ונועלת כל מילוי בקנייה של הצד השני מתחת ל-$1 לזוג. המחקר הכבד מצא בה בעיה: ההוראה שלה עומדת בדיוק בקצה אזור התגמול, ושם התגמול הוא אפס. היא ממשיכה לרוץ במעבדה להשוואה בלבד.",
+      decided: !!K.ready, kind: K.ready ? (K.proven ? "push" : "hold") : "", progress: K.ready ? 1 : d / (K.need || 5), tone: K.ready ? rzTone(K.proven ? "push" : "hold") : "",
+      ends: (K.from || now) + (K.need || 5) * 86400, step: d < 0.05 ? "מתחיל בחצות" : K.ready ? `הוכרע אחרי ${d.toFixed(1)} ימים` : `${d.toFixed(1)} ימים מתוך ${K.need}`,
+      live: !!S.on, find, facts: find,
+      tag: K.proven && !S.on ? '<button class="btn primary" data-safe="on">🛡️ דחוף את הגרסה הבטוחה</button>' : "" });
+  }
+  return out;
+}
+// The upcoming cards by their decision date: days close to each other together ("6–8.12"), and a later month by its name.
+function rzGroups(items, now) {
+  const run = items.filter((x) => !x.decided).sort((a, b) => a.ends - b.ends), groups = [], N = new Date(now * 1000);
+  run.forEach((x) => {
+    const d = new Date(x.ends * 1000), far = d.getFullYear() * 12 + d.getMonth() > N.getFullYear() * 12 + N.getMonth() && x.ends - now > 14 * 86400;
+    let g = groups[groups.length - 1];
+    if (far) { const key = `${d.getFullYear()}-${d.getMonth()}`; if (!g || g.key !== key) groups.push(g = { key, label: d.toLocaleDateString("he-IL", { month: "long" }), items: [] }); }
+    else if (!g || g.key || rzDay0(x.ends) - g.start > 2 * 86400) groups.push(g = { key: null, start: rzDay0(x.ends), last: x.ends, items: [] });
+    if (!far) g.last = x.ends;
+    g.items.push(x);
+  });
+  groups.forEach((g) => { if (!g.key) g.label = rzDay0(g.last) === g.start ? rzDm(g.last) : new Date(g.start * 1000).getMonth() === new Date(g.last * 1000).getMonth()
+    ? `${new Date(g.start * 1000).getDate()}–${rzDm(g.last)}` : `${rzDm(g.start)}–${rzDm(g.last)}`; });
+  return groups;
+}
+function rzRow(x, now) {
+  return `<details class="rz2-row${x.retired ? " retired" : ""}" data-rz-row="${esc(x.id)}"${rzOpenAttr(x.id)}>
+    <summary><span class="rz2-name" title="${esc(x.what || "")}">${x.live ? "💵 " : ""}${esc(x.name)}${x.src ? `<span class="rz2-src">${x.src}</span>` : ""}</span>${x.chip}
+      <span class="rz2-prog">${x.ends ? rhBar(x.progress, x.tone) : ""}<small>${x.step || ""}</small></span>
+      <span class="rz2-date" title="${x.ends ? `ההכרעה: ${new Date(x.ends * 1000).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}">${x.ends ? rzDm(x.ends) : ""}</span>
+      <span class="rz2-find">${x.find || ""}</span></summary>
+    <div class="rz2-more">${x.what ? `<p class="rc-what">${esc(x.what)}</p>` : ""}${x.facts ? `<div class="f">${x.facts}</div>` : ""}
+      ${x.ends && !x.decided ? `<p class="muted" style="margin:6px 0 0;font-size:12.5px">${x.step} · ההכרעה ב-${rhDate(x.ends)}, בעוד ${rhLeft(x.ends, now)}</p>` : ""}
+      ${x.tag ? `<div class="rc-acts" style="margin-top:8px">${x.tag}</div>` : ""}</div>
+  </details>`;
+}
+// The shadow's own word and the board of events it marks markets by (its form adds one: data-rs-add)
 function rsCard(R, now) {
   if (!R) return "";
-  const rows = (R.cards || []).map((c) => { const v = RS_V[c.verdict] || RS_V.testing;
-    return `<div class="rc-idea"><h4>${esc(c.name)} <span class="rc-chip ${v[0]}">${v[1]}</span></h4>
-      <p class="rc-what">${esc(c.what)}</p>
-      <div class="rc-prog"><div class="t"><span>${c.progress >= 1 ? "הוכרע" : `יום ${Math.min(c.need, Math.floor(c.days) + 1)} מתוך ${c.need} · הכרעה ב-${rhDate(c.ends)}`}</span></div>${rhBar(c.progress, c.verdict === "HOLD" ? "bad" : c.progress >= 1 ? "good" : "")}</div>
-      <div class="f">${rsFacts(c)}</div>
-      <div style="margin-top:6px"><span class="rc-chip ${c.live ? "live" : ""}">${c.live ? `💵 פועל בכסף האמיתי${c.key === "theme" ? ` · $${c.live}` : ""}` : c.key === "unload_pass" ? "📤 בודק את מה שכבר פועל" : "🔬 רק בצל"}</span></div></div>`; }).join("");
   const cats = (R.catalysts || []).map((x) => `<li>${esc(x.what || x.q)} · <span dir="ltr">${esc(x.when)}</span> (מ-${x.pre} שעות לפני עד ${x.post} אחרי)</li>`).join("");
-  return `<div class="rc">
-    <div class="rc-top"><h3>🧪 שומרים חדשים · בצל</h3><span class="rc-chip">${R.nvda_now ? "📈 אנבידיה מסומנת עכשיו" : "המסחר לא משתנה"}</span></div>
-    <p class="rc-what">${(R.cards || []).length} שומרים שהצוות הציע. הם רצים לצד הבוט ורושמים מה היו עושים, בלי לגעת במסחר. כל אחד נשפט לפי כלל שנקבע מראש, ומה שהוכח נכנס לכסף האמיתי בכפתור "דחוף" שלמעלה.</p>
-    <div class="rc-ideas">${rows}</div>
-    <details><summary>לוח האירועים (${(R.catalysts || []).length})</summary><ul class="rc-rules">${cats}</ul>
+  return `<div class="rz2-tail">
+    <p class="muted" style="margin:0;font-size:13px;line-height:1.6">🧪 <b>שומרים חדשים · בצל:</b> ${(R.cards || []).length} שומרים שהצוות הציע. הם רצים לצד הבוט ורושמים מה היו עושים, בלי לגעת במסחר. כל אחד נשפט לפי כלל שנקבע מראש, ומה שהוכח נכנס לכסף האמיתי בכפתור "דחוף" של המוח. <span class="rc-chip">${R.nvda_now ? "📈 אנבידיה מסומנת עכשיו" : "המסחר לא משתנה"}</span></p>
+    <details data-rz-row="rs:events"${rzOpenAttr("rs:events")}><summary>לוח האירועים (${(R.catalysts || []).length})</summary><ul class="rc-rules">${cats}</ul>
       <div class="rc-acts"><input id="rs-cq" placeholder="מילים מהשאלה (למשל israel.*government)" style="min-width:220px"><input id="rs-cw" type="datetime-local" title="שעת האירוע, UTC"><input id="rs-cd" placeholder="מה האירוע"><button class="btn small" data-rs-add="1">➕ הוסף אירוע</button></div>
       <p class="muted" style="font-size:12px;margin:4px 0 0">השעה ב-UTC. השווקים שהשאלה שלהם מתאימה יסומנו מ-6 שעות לפני ועד שעתיים אחרי.</p></details>
   </div>`;
@@ -7053,43 +7201,67 @@ document.addEventListener("click", async (e) => {
   if (!q || !w) { toast("צריך מילים מהשאלה ושעה"); return; }
   if (await post("/api/paper_tests/catalyst", { q, when: w + ":00Z", what: d })) { toast("✓ האירוע נוסף ללוח"); paperLoad(); }
 });
-function safeRc(V, now) {
-  const C = V.compare || {}, d = C.days || 0;
-  const st = V.on ? '<span class="rc-chip live">💵 פועלת בכסף האמיתי</span>' : C.ready ? rcChip(C.proven ? "proven" : "failed") : rcChip("testing");
-  const prog = d < 0.05 ? "מתחיל בחצות הקרובה" : C.ready ? `הוכרע אחרי ${d.toFixed(1)} ימים` : `${d.toFixed(1)} ימים מתוך ${C.need}`;
-  return `<div class="rc">
-    <div class="rc-top"><h3>🛡️ הגרסה הבטוחה</h3>${st}</div>
-    <p class="rc-what">מציעה רחוק מהמחיר, ונועלת כל מילוי בקנייה של הצד השני מתחת ל-$1 לזוג. המחקר הכבד מצא בה בעיה: ההוראה שלה עומדת בדיוק בקצה אזור התגמול, ושם התגמול הוא אפס. היא ממשיכה לרוץ במעבדה להשוואה בלבד.</p>
-    <div class="rc-prog"><div class="t"><span><b>המחקר:</b> ${prog}</span></div>${rhBar(d / (C.need || 5), C.ready && !C.proven ? "bad" : "")}</div>
-    ${C.proven && !V.on ? '<div class="rc-acts"><button class="btn primary" data-safe="on">🛡️ דחוף את הגרסה הבטוחה</button></div>' : ""}
-  </div>`;
+// The section's frame: its header (always in sight) and its body; closed by default in the maker's tab, and remembered.
+function rzFold(head, body, inCtl) {
+  const open = inCtl || rzFoldOpen();
+  return `<section class="${inCtl ? "rz2 in-ctl open" : `card rz2${open ? " open" : ""}`}" id="rh-zone">
+    <div class="rz2-head"${inCtl ? "" : ' data-rz2-toggle="1"'}>${head(open)}</div>
+    <div class="rz2-body" id="rz2-body">${body}</div>
+  </section>`;
 }
+const rzTog = (open, inCtl) => inCtl ? "" : `<button type="button" class="rz2-tog" aria-expanded="${open ? "true" : "false"}" aria-controls="rz2-body"><span>${open ? "סגור" : "פתח"}</span><i aria-hidden="true">▾</i></button>`;
+document.addEventListener("click", (e) => {
+  const h = e.target.closest("[data-rz2-toggle]");
+  if (!h || e.target.closest("a, input")) return;
+  const sec = h.closest(".rz2"), open = !sec.classList.contains("open");
+  sec.classList.toggle("open", open);
+  const t = sec.querySelector(".rz2-tog");
+  if (t) { t.setAttribute("aria-expanded", open ? "true" : "false"); t.querySelector("span").textContent = open ? "סגור" : "פתח"; }
+  try { localStorage.setItem("rzOpen", open ? "1" : "0"); } catch (err) {}
+  // (what the tab last drew says the old state: the next draw must not be skipped as "the same")
+  const box = $("maker-tab"); if (box) box._html = null;
+});
+// The research zone: in the maker's tab, and the same in the control center (there always open)
 function researchHub(w, inCtl) {
   const V = w.brain, S = w.safe_card, now = w.now || Date.now() / 1000;
   if (!V) return "";
-  const C = V.compare || {}, T = C.tests || [];
-  const running = T.filter((t) => t.verdict === "testing").length + (S && !(S.compare || {}).ready ? 1 : 0);
+  const items = rzItems(w, now), n = items.length;
+  const dec = items.filter((x) => x.decided).sort((a, b) => RZ_ORDER.indexOf(a.kind) - RZ_ORDER.indexOf(b.kind));
+  const run = items.filter((x) => !x.decided).sort((a, b) => a.ends - b.ends), nx = run.find((x) => x.ends > now) || run[0];
+  const nxAll = nx ? run.filter((x) => rzDay0(x.ends) === rzDay0(nx.ends)) : [];
   const ready = (V.todo || []).length + (S && (S.compare || {}).proven && !S.on ? 1 : 0);
-  const live = T.filter((t) => (V.use || {})[t.key]).length;
-  return `<div class="${inCtl ? "" : "card "}rh" id="rh-zone">
-    <div class="rh-head"><h2>🔬 אזור המחקר</h2><span class="rc-chip ${V.on ? "live" : ""}">${V.on ? "🧠 המוח פועל" : "המוח כבוי"}</span></div>
-    <p class="rh-sub">כאן נבדק כל רעיון לשיפור עושה השוק, לפני שהוא נוגע בכסף או אחרי שכבר נכנס. בכל כרטיס רואים מה נבדק, כמה זמן נשאר עד ההכרעה, ומה המספרים אומרים עד עכשיו.</p>
-    <div class="rh-sum">
-      <div class="rh-tile"><div class="n">${running}</div><div class="l">מחקרים רצים עכשיו</div></div>
-      <div class="rh-tile"><div class="n ${ready ? "pos" : ""}">${ready}</div><div class="l">${ready ? "מוכנים לדחיפה: לחץ למטה" : "מוכנים לדחיפה"}</div></div>
-      <div class="rh-tile"><div class="n">${C.whole >= C.need ? "הוכרע" : rhLeft(C.ends, now)}</div><div class="l">${C.whole >= C.need ? "ההכרעה כבר כאן" : `עד ההכרעה הבאה (${rhDate(C.ends)})`}</div></div>
-      <div class="rh-tile"><div class="n">${live} / ${T.length}</div><div class="l">רעיונות שפועלים בכסף האמיתי</div></div>
-    </div>
-    <div class="rh-how"><div><b class="n">1</b>רעיון רץ במעבדה, בכסף מדומה, מול אותה אסטרטגיה בלעדיו: אותם שווקים, אותם ימים.</div>
-      <div><b class="n">2</b>כלל ההכרעה נקבע מראש: ${C.need} ימים, מוביל בסך הכול וגם בכל חצי. אין שינוי באמצע.</div>
+  const live = items.filter((x) => x.live).length;
+  const found = {}; dec.forEach((x) => { found[x.kind] = (found[x.kind] || 0) + 1; });
+  const whole = n ? items.reduce((s, x) => s + (x.decided ? 1 : Math.max(0, Math.min(1, x.progress || 0))), 0) / n : 0;
+  const segs = dec.concat(run).map((x) => `<i class="${x.decided ? x.kind : ""}" style="--p:${(x.decided ? 100 : Math.max(0, Math.min(1, x.progress || 0)) * 100).toFixed(0)}%" title="${esc(x.name)} · ${x.decided ? "הוכרע" : x.step}"></i>`).join("");
+  const head = (open) => `<div class="rz2-title"><h2>🔬 אזור המחקר</h2><span class="rc-chip ${V.on ? "live" : ""}">${V.on ? "🧠 המוח פועל" : "המוח כבוי"}</span>${rzTog(open, inCtl)}</div>
+    <div class="rz2-line"><b>${dec.length} מתוך ${n} הוכרעו</b>${nx ? ` · ההכרעה הבאה: <b>${rzDm(nx.ends)}</b>, בעוד ${rhLeft(nx.ends, now)} <span class="muted">(${nxAll.slice(0, 3).map((x) => esc(x.name)).join(" · ")}${nxAll.length > 3 ? ` ועוד ${nxAll.length - 3}` : ""})</span>` : " · אין מחקר שעוד רץ"}</div>
+    <div class="rz2-segrow"><div class="rz2-seg" role="img" aria-label="${dec.length} מתוך ${n} הוכרעו; ההתקדמות של כולם יחד ${Math.round(whole * 100)}%">${segs}</div><small title="ההתקדמות של כל הכרטיסים יחד">${Math.round(whole * 100)}%</small></div>
+    <div class="rz2-chips">${["push", "keep", "hold", "esc", "unclear"].filter((k) => found[k]).map((k) => `<span class="rc-chip ${RZ_FOUND[k][0]}">${RZ_FOUND[k][1]} · ${found[k]}</span>`).join("")}
+      <span class="rc-chip run">🔬 בבדיקה · ${run.length}</span>${ready ? `<span class="rc-chip warm">🧠 מוכנים לדחיפה · ${ready}</span>` : ""}<span class="rc-chip ${live ? "live" : ""}">💵 בכסף האמיתי · ${live}</span></div>`;
+  const groups = rzGroups(items, now);
+  const retired = { id: "retired", src: "", name: "🚀 שיפור הקיימת", chip: '<span class="rc-chip">הוחלף במוח החי</span>', decided: true, retired: true,
+    find: "בחר שווקים לפי הרווח נטו במעבדה, והוציא להפסקה שוק עם שני מילויים מפסידים.",
+    facts: "בחר שווקים לפי הרווח נטו במעבדה, והוציא להפסקה שוק עם שני מילויים מפסידים. המחקר מצא ששני הכללים לא עובדים: מילויים לא חוזרים על עצמם, אז דירוג לפיהם הוא רעש. מה שעבד נכנס למוח." };
+  const body = `<p class="rh-sub">כאן נבדק כל רעיון לשיפור עושה השוק, לפני שהוא נוגע בכסף או אחרי שכבר נכנס. בכל שורה רואים מה נבדק, כמה זמן נשאר עד ההכרעה ומה המספרים אומרים עד עכשיו; לחיצה פותחת את הפירוט.</p>
+    <div class="rh-how"><div><b class="n">1</b>רעיון רץ במעבדה או בצל, בלי לגעת בכסף, מול אותה אסטרטגיה בלעדיו: אותם שווקים, אותם ימים.</div>
+      <div><b class="n">2</b>כלל ההכרעה נקבע מראש, לכל כרטיס. אין שינוי באמצע.</div>
       <div><b class="n">3</b>כשיש הכרעה, הכפתור "דחוף" מכניס לכסף האמיתי את מה שהוכח ומוציא את מה שנכשל.</div></div>
     ${brainCard(V, now)}
+    <h3 class="rz2-h">הכרטיסים, לפי תאריך ההכרעה</h3>
+    ${groups.map((g) => `<div class="rz2-grp"><div class="rz2-gh"><b><span dir="ltr">${g.label}</span></b><span>בעוד ${rhLeft(g.items[0].ends, now)} · ${g.items.length} ${g.items.length === 1 ? "כרטיס" : "כרטיסים"}</span></div>
+      <div class="rz2-list">${g.items.map((x) => rzRow(x, now)).join("")}</div></div>`).join("")}
+    <div class="rz2-grp"><div class="rz2-gh"><b class="done">✓ הוכרעו</b><span>${dec.length ? `${dec.length} ${dec.length === 1 ? "כרטיס" : "כרטיסים"}` : "עוד אין"}</span></div>
+      <div class="rz2-list">${dec.map((x) => rzRow(x, now)).join("")}${rzRow(retired, now)}</div></div>
     ${rsCard(V.rs, now)}
-    ${S ? safeRc(S, now) : ""}
-    <div class="rc retired"><div class="rc-top"><h3>🚀 שיפור הקיימת</h3><span class="rc-chip">הוחלף במוח החי</span></div>
-      <p class="rc-what" style="margin-bottom:0">בחר שווקים לפי הרווח נטו במעבדה, והוציא להפסקה שוק עם שני מילויים מפסידים. המחקר מצא ששני הכללים לא עובדים: מילויים לא חוזרים על עצמם, אז דירוג לפיהם הוא רעש. מה שעבד נכנס למוח.</p></div>
-    ${inCtl ? "" : '<p class="muted" style="margin:12px 0 0;font-size:13px">המחקרים הארוכים (4 שבועות, בלי כסף) נמצאים ב<a href="#" data-goto-rz="1">מרכז הבקרה ←</a></p>'}
-  </div>`;
+    ${inCtl ? "" : '<p class="muted" style="margin:14px 0 0;font-size:13px">המחקרים הארוכים (4 שבועות, בלי כסף) נמצאים ב<a href="#" data-goto-rz="1">מרכז הבקרה ←</a></p>'}`;
+  return rzFold(head, body, inCtl);
+}
+// Without the brain (an older trial): its research strips, in the same folding section
+function researchPlain(w, bar) {
+  const body = (w.imp ? improveStrip(w.imp, bar) : "") + (w.safe_card ? safeStrip(w.safe_card, bar) : "");
+  if (!body) return "";
+  return rzFold((open) => `<div class="rz2-title"><h2>🔬 אזור המחקר</h2>${rzTog(open, false)}</div>`, body, false);
 }
 function mkCurrent() {
   const L = mkList();
@@ -7412,6 +7584,51 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-mk-more-close]") || (e.target.id === "mk-more")) mkMoreShow(false);
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("mk-more") && !$("mk-more").classList.contains("hidden")) mkMoreShow(false); });
+// A market in full (1.495): the small card opens the whole card as it was, in a window over the page. It stays open while
+// the tab refreshes and is drawn again inside it; Esc, the button or a click outside it closes it, and the focus goes back.
+let MK_MKT = null, MK_MKT_HTML = {};
+function mkMktShow(cid) {
+  let el = $("mk-mkt");
+  if (cid == null) {
+    const was = MK_MKT; MK_MKT = null;
+    if (el) el.classList.add("hidden");
+    document.documentElement.classList.remove("mk-lock");
+    const back = was && document.querySelector(`[data-mk-mkt="${CSS.escape(was)}"]`); if (back) back.focus();
+    return;
+  }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "mk-mkt"; el.className = "mk-more hidden"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-labelledby", "mk-mkt-h");
+    el.innerHTML = '<div class="mk-more-card mk-mkt-card"><div class="mk-more-head"><h2 id="mk-mkt-h">🧩 השוק, כל הפרטים</h2><button class="btn small" data-mk-mkt-close="1" aria-label="סגור">✕ סגור</button></div><div id="mk-mkt-body"></div></div>';
+    document.body.appendChild(el);
+  }
+  const first = MK_MKT !== cid || el.classList.contains("hidden");
+  MK_MKT = cid;
+  setHtml($("mk-mkt-body"), MK_MKT_HTML[cid] || '<p class="muted">השוק הזה כבר לא ברשימה של האסטרטגיה.</p>');
+  if (first) {
+    el.classList.remove("hidden"); el.scrollTop = 0;
+    document.documentElement.classList.add("mk-lock");
+    el.querySelector("[data-mk-mkt-close]").focus();
+    mkTick();
+  }
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-mk-mkt-close]") || e.target.id === "mk-mkt") { mkMktShow(null); return; }
+  const c = e.target.closest("[data-mk-mkt]");
+  if (c) mkMktShow(c.dataset.mkMkt);
+});
+document.addEventListener("keydown", (e) => {
+  const el = $("mk-mkt"), open = el && !el.classList.contains("hidden");
+  if (open && e.key === "Escape") { e.preventDefault(); mkMktShow(null); return; }
+  if (open && e.key === "Tab") {  // (the focus stays in the window while it is open)
+    const f = [...el.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && (document.activeElement === f[f.length - 1] || !el.contains(document.activeElement))) { e.preventDefault(); f[0].focus(); }
+    return;
+  }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-mk-mkt]")) { e.preventDefault(); mkMktShow(e.target.dataset.mkMkt); }
+});
 function makerRender() {
   const btn = $("tabbtn-maker"), el = $("maker-tab"); if (!btn || !el) return;
   try { mkDrops(); } catch (e) { /* (a toast is never what keeps the tab from drawing) */ }
@@ -7422,6 +7639,7 @@ function makerRender() {
   if (!w) {
     // (the owner, 25.11.2026, the tab not there because no trial was yet: "strange, I don't see the tab". It is always
     //  there now; with no trial yet it says what it is for and opens one from here)
+    if (MK_MKT) mkMktShow(null);
     const R = ((PAPER || {}).research || []).filter((r) => String(r.key).startsWith("mm:"));
     setHtml(el, `<div class="card"><h2>🧪 מרקט מייקר בכסף אמיתי</h2>
       <p class="help" style="margin:0 0 10px">כאן רץ ניסוי אמת של עושה שוק: הוראות קנייה שמחכות בספר, בכסף קטן ובכמה שווקים, כדי לבדוק אם התגמולים שהמחקר סופר על הנייר באמת משולמים. עוד לא נפתח ניסוי.</p>
@@ -7513,6 +7731,24 @@ function makerRender() {
           : '<p class="mk-why" style="margin:0">עוד כלום: קונים רק כשמישהו מוכר לנו במחיר של אחת ההוראות.</p>'}</div>
     </div>`;
   };
+  // (1.495; the owner, 01.12.2026: "each market card much smaller, 4-5 in a row: its name, its status, its bar, the rate a
+  //  day and what it earned today; a click opens the full card"). Today is Polymarket's day, from 01:00 (UTC midnight):
+  //  m.today is our count of the reward its orders earned since then (live_rew, today's day).
+  // (the small card's chip, shorter where the full card's is a sentence)
+  const STS = { no_reward: "⏸ בלי תגמול: יצאנו", canary: "🐤 הקנרית: יצאנו", family: "👪 שוק אח זז", jump: "⏸ קפיצה", unscored: "🎯 לא מזכה: יצאנו" };
+  const mmini = (m) => {
+    const end = m.end_ts ? m.end_ts - now : null, R = m.per_day;
+    const back = m.state === "aside" && m.back_in != null ? ` · חוזרים בעוד ${cd(m.back_at, "short")}` : m.paused_until ? ` · חוזרים בעוד ${cd(m.paused_until, "short")}` : "";
+    const tbar = m.state === "ended" ? bar(1) : end == null ? bar(0) : bar(1 - Math.min(1, end / (30 * 86400)), end < 2 * 86400 ? "warn" : "");
+    return `<div class="mk-c ${m.state}" role="button" tabindex="0" aria-haspopup="dialog" data-mk-mkt="${esc(m.cid)}" aria-label="${esc(m.q)}: פתח את כל הפרטים">
+      <span class="mk-st ${m.state}" title="${esc(ST[m.state] || m.state)}">${STS[m.state] || ST[m.state] || m.state}${back}</span>
+      <h3 dir="auto" title="${esc(m.q)}">${esc(m.q)}</h3>
+      <div title="${m.state === "ended" ? "השוק הוכרע" : end == null ? "" : `השוק נסגר ב-${when(m.end_ts)}`}">${tbar}</div>
+      <div class="mk-c-kv"><div><span class="k">בקצב הזה</span><span class="x"><b>${R == null ? "–" : usd(R)}</b>${R == null ? "" : " <small>ליום</small>"}</span></div>
+        <div title="התגמול שההוראות בשוק הזה צברו היום, מ-${dayTurn()} (היום של פולימרקט), לפי החישוב שלנו"><span class="k">היום:</span><span class="x"><b class="${m.today >= 0.005 ? "pos" : ""}">${usd(m.today || 0)}</b></span></div></div>
+    </div>`;
+  };
+  MK_MKT_HTML = {}; M.forEach((m) => { MK_MKT_HTML[m.cid] = mcard(m); });
   const loss = Math.max(0, -(B.net || 0)), day = w.day == null ? 0 : Math.min(w.days, w.day);
   // The day so far, the same figures as the cards above (the owner, 26.11.2026, on the line that said what the orders
   // "gather a day at this pace": "I don't understand it, look at the final result, I don't have even one dollar of profit".
@@ -7564,47 +7800,51 @@ function makerRender() {
       : `<p class="muted">${live ? "עוד לא קרה כלום: ההוראות מחכות בספר, ואף אחד עוד לא מכר לנו. זה מצב רגיל, ובזמן הזה הן צוברות תגמול." : 'עוד אין אירועים. הוראות נשלחות רק כשהמתג למעלה על "מסחר חי".'}</p>`}
     </div>
 `;
+  // (1.495; the owner, 01.12.2026, the tab from top to bottom: the tiles; one strip of quick actions; the day's chart; the
+  //  markets, small; what happens now with its three bars; and all the research in one section that folds)
+  const notes = mkNotes() === "default" ? '<button class="btn small" data-mk-notes="1" title="הודעה גם כשאני בטאב אחר: הודעה של המחשב עם הסכום, כשהדף מאחורי טאב או חלון אחר">🔔 הודעות גם ברקע</button>'
+    : mkNotes() === "granted" ? '<span class="muted mk-qnotes">🔔 הודעות המחשב מופעלות</span>' : mkNotes() === "denied" ? '<span class="muted mk-qnotes" title="הודעות המחשב חסומות בדפדפן לאתר הזה">🔕 הודעות המחשב חסומות</span>' : "";
   setHtml(el, `${pick}
-    <div class="card">
-      <div class="mk-head"><h2>🧪 ${esc(w.name)}</h2>
-        <button class="btn small mk-more-btn" data-mk-more="1" title="ההסברים, הטבלאות והפירוט המלא">ℹ️ מידע נוסף</button>
+    <div class="card mk-quick" role="group" aria-label="פעולות מהירות · ${esc(w.name)}">
+      <div class="mk-qg"><button class="btn small mk-more-btn" data-mk-more="1" title="ההסברים, הטבלאות והפירוט המלא">ℹ️ מידע נוסף</button>
         <div class="pb-switch" role="group" aria-label="מצב האסטרטגיה"><button class="${live ? "" : "on"}" data-mk-live="0">⏹ לא פועלת</button><button class="${live ? "on live" : ""}" data-mk-live="1">💵 מסחר חי</button></div></div>
+      <span class="mk-qsep" aria-hidden="true"></span>
+      <div class="mk-qg"><label>מספר שווקים <input type="number" min="1" max="20" step="1" value="${w.markets}" id="mk-markets"></label>
+        <label>דולר לכל שוק $<input type="number" min="1" step="1" value="${w.stake}" id="mk-stake"></label>
+        <button class="btn small" data-mk-save="1" title="ביחד עד ${usd(w.need)} בהוראות">שמור</button></div>
+      <span class="mk-qsep" aria-hidden="true"></span>
+      <div class="mk-qg"><button class="btn small" data-mk-drop="1" title="כך נשמע כל תגמול שפולימרקט מוסיף לנו">💧 השמע את הטיפה</button>${notes}</div>
+    </div>
+    ${live && w.held ? `<p class="pt-err">⚠️ <b>מוחזקת: שום הוראה לא נשלחת עכשיו.</b> ${w.held.reason === "region" ? "פולימרקט מסרב להוראות מהמיקום של השרת." : w.held.reason === "daily_loss" ? `הכסף האמיתי נעצר${w.held.ts ? " ב-" + when(w.held.ts) : ""} על מגבלת ההפסד היומי, אחרי שהדלקת אותה.` : "הכסף האמיתי נעצר אחרי שהדלקת אותה."} ההוראות שלה בוטלו. ${w.held.reason === "region" ? "" : "כדי להמשיך: העבר את המתג ל\"לא פועלת\" ושוב ל\"מסחר חי\"."}</p>` : ""}
+    ${w.ended ? `<p class="pt-err">⚠️ ${new Date(w.ended.ts * 1000).toLocaleString("he-IL")}: ${esc(w.ended.why)}</p>` : ""}
+    <div class="card mk-graph">
+      <div class="mk-in"><h2 style="margin:0 0 2px">היום, רגע אחרי רגע <span class="muted" style="font-size:13px;font-weight:500">מ-${dayTurn()} · כל תגמול וכל מילוי ברגע שקרה</span></h2>${mkIntraday(B.intraday)}</div>
+      <div class="mk-way ${way > 0 ? "pos" : way < 0 ? "neg" : ""}">
+        <span>בדרך עכשיו: <b class="big ${cls(way)}">${signedUsd(way)}</b></span>
+        <span>כבר בכיס: <b class="${cls(sure)}">${signedUsd(sure)}</b> · ביחד: <b class="${cls(B.net)}">${signedUsd(B.net || 0)}</b></span>
+      </div>
+    </div>
+    <div class="card"><h2>השווקים שלנו <span class="muted" style="font-size:13px;font-weight:500">${M.length} שווקים · ${Q} עם הוראות בספר עכשיו · לחיצה על שוק פותחת את כל הפרטים</span></h2>
+      ${M.length ? `<div class="mk-mkts">${M.map(mmini).join("")}</div>` : `<p class="muted">${live ? "השווקים נבחרים בדקה הבאה: אלה שבהם הכלל צבר הכי הרבה תגמול על הנייר בימים האחרונים." : "אין שווקים: האסטרטגיה כבויה ולא נקנה כלום."}</p>`}
+    </div>
+    <div class="card">
+      <div class="mk-head"><h2>🧪 ${esc(w.name)}</h2></div>
       <div class="mk-now"><b>מה קורה עכשיו:</b> ${tell}</div>
-      ${live && w.held ? `<p class="pt-err">⚠️ <b>מוחזקת: שום הוראה לא נשלחת עכשיו.</b> ${w.held.reason === "region" ? "פולימרקט מסרב להוראות מהמיקום של השרת." : w.held.reason === "daily_loss" ? `הכסף האמיתי נעצר${w.held.ts ? " ב-" + when(w.held.ts) : ""} על מגבלת ההפסד היומי, אחרי שהדלקת אותה.` : "הכסף האמיתי נעצר אחרי שהדלקת אותה."} ההוראות שלה בוטלו. ${w.held.reason === "region" ? "" : "כדי להמשיך: העבר את המתג ל\"לא פועלת\" ושוב ל\"מסחר חי\"."}</p>` : ""}
       ${B.stuck ? `<p class="pt-err">⚠️ ${B.stuck} הוראות שפולימרקט לא אישר את הביטול שלהן: הן אולי עדיין בספר. המערכת מנסה לבטל שוב כל דקה, ולא שמה הוראה חדשה במקומן.</p>` : ""}
-      ${w.ended ? `<p class="pt-err">⚠️ ${new Date(w.ended.ts * 1000).toLocaleString("he-IL")}: ${esc(w.ended.why)}</p>` : ""}
       <div class="mk-meters">
-        <div class="mk-meter"><div class="l">כסף בעבודה</div><div class="v">${usd(B.resting_money || 0)} <span class="muted" style="font-size:13px;font-weight:500">מתוך ${usd(w.need)}</span></div>${bar((B.resting_money || 0) / (w.need || 1))}<div class="s">נעול בהוראות שמחכות. חוזר לארנק כשהוראה מתבטלת.</div></div>
+        <div class="mk-meter"><div class="l">כסף בעבודה</div><div class="v">${usd(B.resting_money || 0)} <span class="muted" style="font-size:13px;font-weight:500">מתוך ${usd(w.need)}</span></div>${bar((B.resting_money || 0) / (w.need || 1))}<div class="s">נעול בהוראות שמחכות. חוזר לארנק כשהוראה מתבטלת. ביחד עד ${usd(w.need)} בהוראות.</div></div>
         <div class="mk-meter"><div class="l">כמה רחוק מקו העצירה</div><div class="v ${loss ? "neg" : ""}">${loss ? "הפסד " + usd(loss) : "אין הפסד"} <span class="muted" style="font-size:13px;font-weight:500">מתוך ${usd(w.stop)}</span></div>${bar(loss / (w.stop || 1), loss / (w.stop || 1) > 0.6 ? "bad" : "warn")}<div class="s">כשהפס מתמלא האסטרטגיה מכבה את עצמה ומבטלת את ההוראות.</div></div>
         <div class="mk-meter"><div class="l">ימי הניסוי</div><div class="v">${w.day == null ? "עוד לא התחיל" : `יום ${Math.min(w.days, Math.floor(w.day) + 1)}`} <span class="muted" style="font-size:13px;font-weight:500">מתוך ${w.days}</span></div>${bar(day / (w.days || 7))}<div class="s">בסוף שופטים: האם פולימרקט שילם לפחות ${Math.round((w.pass_ratio || 0.7) * 100)}% ממה שחישבנו, והאם הנטו חיובי.</div></div>
       </div>
-      <div class="mk-set">
-        <label class="help">מספר שווקים <input type="number" min="1" max="20" step="1" value="${w.markets}" id="mk-markets"></label>
-        <label class="help">דולר לכל שוק $<input type="number" min="1" step="1" value="${w.stake}" id="mk-stake"></label>
-        <button class="btn small" data-mk-save="1">שמור</button>
-        <span class="muted">ביחד עד ${usd(w.need)} בהוראות</span>
-        <button class="btn small" data-mk-drop="1" title="כך נשמע כל תגמול שפולימרקט מוסיף לנו">💧 השמע את הטיפה</button>
-        ${mkNotes() === "default" ? '<button class="btn small" data-mk-notes="1" title="הודעה של המחשב עם הסכום, כשהדף מאחורי טאב או חלון אחר">🔔 הודעה גם כשאני בטאב אחר</button>'
-          : mkNotes() === "granted" ? '<span class="muted">🔔 הודעות המחשב מופעלות</span>' : mkNotes() === "denied" ? '<span class="muted">🔕 הודעות המחשב חסומות בדפדפן לאתר הזה</span>' : ""}
-      </div>
-    </div>
-    ${w.brain ? "" : (w.imp ? improveStrip(w.imp, bar) : "") + (w.safe_card ? safeStrip(w.safe_card, bar) : "")}
-    <div class="card"><h2>השווקים שלנו <span class="muted" style="font-size:13px;font-weight:500">${M.length} שווקים · ${Q} עם הוראות בספר עכשיו</span></h2>
-      ${M.length ? `<div class="mk-mkts">${M.map(mcard).join("")}</div>` : `<p class="muted">${live ? "השווקים נבחרים בדקה הבאה: אלה שבהם הכלל צבר הכי הרבה תגמול על הנייר בימים האחרונים." : "אין שווקים: האסטרטגיה כבויה ולא נקנה כלום."}</p>`}
     </div>
     <div class="card mk-graph">
-      <div class="mk-in"><h2 style="margin:0 0 2px">היום, רגע אחרי רגע <span class="muted" style="font-size:13px;font-weight:500">מ-${dayTurn()} · כל תגמול וכל מילוי ברגע שקרה</span></h2>${mkIntraday(B.intraday)}</div>
-      <div class="mk-in"><h2 style="margin:18px 0 2px">30 הימים האחרונים <span class="muted" style="font-size:13px;font-weight:500">כל יום נסגר ב-${dayTurn()}, כשפולימרקט מעבירה את התגמול</span></h2>${mkDaily(B.daily)}</div>
-      <div class="mk-way ${way > 0 ? "pos" : way < 0 ? "neg" : ""}">
-        <span>בדרך עכשיו: <b class="big ${cls(way)}">${signedUsd(way)}</b></span>
-                <span>כבר בכיס: <b class="${cls(sure)}">${signedUsd(sure)}</b> · ביחד: <b class="${cls(B.net)}">${signedUsd(B.net || 0)}</b></span>
-        
-      </div>
+      <div class="mk-in"><h2 style="margin:0 0 2px">30 הימים האחרונים <span class="muted" style="font-size:13px;font-weight:500">כל יום נסגר ב-${dayTurn()}, כשפולימרקט מעבירה את התגמול</span></h2>${mkDaily(B.daily)}</div>
     </div>
-    ${w.brain ? researchHub(w) : ""}`);
+    ${w.brain ? researchHub(w) : researchPlain(w, bar)}`);
   // (the server's clock against this device's. The view may be one the server kept for a while, so its "now" can be
   //  old: the freshest reading seen is the truth, and a clock never jumps back when an older view arrives)
   if ($("mk-more")) mkMoreShow();  // (open: what it shows keeps up with the tab)
+  if (MK_MKT) mkMktShow(MK_MKT);  // (a market open in full keeps up too, without closing)
   const off = now - Date.now() / 1000;
   MK_CLOCK = MK_CLOCK == null ? off : Math.max(MK_CLOCK, off);
   mkTick();
@@ -7622,8 +7862,11 @@ function mkClock(sec, kind) {
 function mkTick() {
   const el = $("maker-tab"); if (MK_CLOCK == null || !el || el.offsetParent === null) return;
   const now = Date.now() / 1000 + MK_CLOCK;
-  el.querySelectorAll("[data-mk-cd]").forEach((x) => { const t = mkClock(Number(x.dataset.mkCd) - now, x.dataset.mkKind); if (x.textContent !== t) x.textContent = t; });
-  el.querySelectorAll("[data-mk-up]").forEach((x) => { const t = mkClock(now - Number(x.dataset.mkUp), "short"); if (x.textContent !== t) x.textContent = t; });
+  // (and in the windows over the tab: a market in full, and "more information")
+  [el, $("mk-mkt"), $("mk-more")].filter(Boolean).forEach((box) => {
+    box.querySelectorAll("[data-mk-cd]").forEach((x) => { const t = mkClock(Number(x.dataset.mkCd) - now, x.dataset.mkKind); if (x.textContent !== t) x.textContent = t; });
+    box.querySelectorAll("[data-mk-up]").forEach((x) => { const t = mkClock(now - Number(x.dataset.mkUp), "short"); if (x.textContent !== t) x.textContent = t; });
+  });
 }
 setInterval(mkTick, 1000);
 document.addEventListener("click", async (e) => {
