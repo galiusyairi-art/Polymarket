@@ -20,6 +20,11 @@ portfolio value until then.
   - The queue: no fresh price at 4:00 → retried every minute for an hour. Arrival prices recorded (`ref`); a queued
     entry is let go if the price moved > 3% since his message, an armed one if it gapped > 3% past his level.
     A queued signal expires after 72 h. A signal "running" for over 10 minutes is marked error and alerted.
+  - **The re-review (approves deploying with the mentor "באישור שלי"):** a partly filled entry that ended by any hand
+    (IBKR's 20:00 included) gets its stop; a stop placed again is always in the record's OCA group; outside the session
+    the target is cancelled before the exit, so only the stop shares the group with it; an exit IBKR forgot is decided
+    by its executions after a day; a part's exit cancelled by its order's stop raises no alarm; a queued entry with no
+    price from its arrival waits the retry hour, then is let go ("אין מחיר מההודעה").
   - **A message with no symbol (the owner, 01.12.2026):** an entry he posts without a symbol never takes the one
     from his last message. It waits ("אין סימבול בהודעה: מחכה לתיקון שלו") and can only be skipped. His correction
     with a symbol and the same numbers (within 30 minutes) goes as usual and marks the earlier one "superseded".

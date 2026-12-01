@@ -1612,8 +1612,11 @@ class Atlas:
                                 gw.modify(o["ids"]["target"], lmtPrice=o["target"])
                             except Exception as e:
                                 self.ibkr_alert("עדכון היעד אחרי הכניסה", f"{type(e).__name__}: {e}", o["symbol"], now)
-                        if o.get("ext_cancel") and o.get("strategy") == "mentor":
-                            self.mentor.fix_stop(gw, o, known, now)  # (1.496: part of it filled, then cancelled)
+                        if (o.get("strategy") == "mentor" and o.get("trail_pct")
+                                and o["filled"] < (o.get("qty") or o["filled"]) - 1e-9):
+                            # (1.496: part of it filled, then it ended, whoever ended it: our five minutes, or IBKR's
+                            #  day at 20:00. Its stop and target on the shares that are in)
+                            self.mentor.fix_stop(gw, o, known, now)
                         self._live_mail(o, "open", now)
                     elif par and par["status"] == "Inactive" and not par["filled"]:
                         # (IBKR refused it: a permission, the money, the price... said at once)
@@ -1624,7 +1627,7 @@ class Atlas:
                                                         else "המניה פתחה מעל התקרה (לא רודפים)" if o["ceiling"] else par["status"]))
                     continue
                 if (o.get("strategy") == "mentor" and (o.get("ids") or {}).get("exit")
-                        and self.mentor.follow_exit(gw, orders, o, known, now)):
+                        and self.mentor.follow_exit(gw, orders, o, known, now, fill_of)):
                     continue  # (1.496: its exit cancelled or refused, the record put right; the stop never left the shares)
                 if self._gone(gw, o, known, held, now):
                     continue

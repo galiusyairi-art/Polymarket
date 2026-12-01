@@ -9134,6 +9134,7 @@ class MentorRulesTest(unittest.TestCase):
             gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
             night = self.at(2026, 10, 30, 21, 0)  # (a Friday night)
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=night)
+            A.mentor.poll(night + 2)  # (its prices at the arrival, read on the mentor's thread: 1.496)
             self.assertEqual(s["status"], "queued")
             self.assertEqual([x["id"] for x in A.mentor.view()["queued"]], [s["id"]])
             self.assertEqual(A.mentor.tick(night + 60), [])
@@ -9294,6 +9295,7 @@ class MentorRulesTest(unittest.TestCase):
             A, gw, _ = self._setup(tmp)
             gw.prices["IONQ"] = 50.0
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=self.at(2026, 10, 27, 22, 0))
+            A.mentor.poll(self.at(2026, 10, 27, 22, 0, 2))
 
             def down():
                 raise ValueError("אין חיבור ל-IB Gateway")
@@ -9423,6 +9425,78 @@ class MentorSafetyTest(unittest.TestCase):
             self.assertEqual((o["status"], o["exit"]), ("closed", 49.8))
             self.assertIn(o["ids"]["stop"], gw.cancelled)
 
+    def test_the_re_review_the_entry_ibkr_ended_the_lost_exit_the_shared_stop_and_the_target(self):
+        """The re-review of 1.496: a partial entry IBKR's day ended (not our 5 minutes) gets its stop too; an exit IBKR
+        forgot is decided by its executions after a day; a part's exit cancelled by its order's stop is no alarm; and
+        outside the session the target goes before the exit, only the stop left in the group with it."""
+        with tempfile.TemporaryDirectory() as tmp:  # (IBKR's DAY limit ended at 20:00 after a partial fill)
+            A, gw, _ = self._setup(tmp)
+            post = self.at(2026, 10, 27, 19, 58)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=post, run=False)
+            A.mentor.execute(s["id"], post)
+            o = self._rec(A, "IONQ")
+            gw.state[o["ids"]["parent"]] = {"status": "Cancelled", "filled": 6.0, "avg_price": 50.3}
+            gw.state[o["ids"]["stop"]] = {"status": "Cancelled", "filled": 0.0, "avg_price": 0.0}
+            A.ibkr_tick(post + 150, gw)
+            o = self._rec(A, "IONQ")
+            self.assertFalse(o.get("ext_cancel"))
+            self.assertEqual((o["status"], o["filled"]), ("open", 6.0))
+            self.assertEqual(gw.trails_placed[-1], ("IONQ", "SELL", 6.0, 5.0, 47.5, 0.5, o["oca"]))
+        with tempfile.TemporaryDirectory() as tmp:  # (an exit IBKR no longer lists: a day, then its executions)
+            A, gw, pre = self._in_pre_market(tmp)
+            self._fill_all(A, gw, pre + 30)
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=pre + 60, run=False)
+            A.mentor.execute(s["id"], pre + 60)
+            ex = self._rec(A, "IONQ")["ids"]["exit"]
+            gw.state.pop(ex)
+            A.ibkr_tick(pre + 3600, gw)
+            self.assertTrue(self._rec(A, "IONQ").get("exit_sent"))  # (not yet: a reconnect forgets for a while)
+            gw.fill_log = {ex: (20.0, 49.8)}
+            A.ibkr_tick(pre + 60 + 86401, gw)
+            o = self._rec(A, "IONQ")
+            self.assertEqual((o["status"], o["exit"], o["filled"]), ("closed", 49.8, 20.0))
+        with tempfile.TemporaryDirectory() as tmp:  # (forgotten, and no execution of it: the shares back, said)
+            A, gw, pre = self._in_pre_market(tmp)
+            self._fill_all(A, gw, pre + 30)
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=pre + 60, run=False)
+            A.mentor.execute(s["id"], pre + 60)
+            gw.state.pop(self._rec(A, "IONQ")["ids"]["exit"])
+            A.ibkr_tick(pre + 60 + 86401, gw)
+            o = self._rec(A, "IONQ")
+            self.assertEqual((o["status"], o.get("exit_sent"), o["filled"]), ("open", None, 20.0))
+            self.assertIn("יציאה של המנטור שאינטראקטיב כבר לא מכירה", self._alerts(A))
+        with tempfile.TemporaryDirectory() as tmp:  # (the order's stop took the part's shares too: no alarm)
+            A, gw, pre = self._in_pre_market(tmp)
+            self._fill_all(A, gw, pre + 30)
+            s = A.mentor.receive("IONQ הפחתתי לחצי", "Raz Gamliel", now=pre + 60, run=False)
+            A.mentor.execute(s["id"], pre + 60)
+            o = self._rec(A, "IONQ")
+            part = next(x for x in A._get("ibkr")["orders"].values() if ":part" in x["key"])
+            gw.state[o["ids"]["stop"]] = {"status": "Filled", "filled": 20.0, "avg_price": 47.5}
+            gw.state[part["ids"]["exit"]] = {"status": "Cancelled", "filled": 0.0, "avg_price": 0.0}
+            A.ibkr_tick(pre + 120, gw)
+            orders = A._get("ibkr")["orders"]
+            self.assertEqual((orders[o["key"]]["status"], orders[part["key"]]["status"], orders[part["key"]]["exit"]), ("closed", "closed", 47.5))
+            self.assertNotIn("יציאה של המנטור בוטלה באינטראקטיב", self._alerts(A))
+        with tempfile.TemporaryDirectory() as tmp:  # (outside the session the target goes first; the stop stays)
+            A, gw, _ = self._setup(tmp)
+            pre = self.at(2026, 10, 27, 5, 0)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            s = A.mentor.receive("IONQ לונג כניסה מיידית STOP 45 TP 60", "Raz Gamliel", now=pre, run=False)
+            A.mentor.execute(s["id"], pre)
+            self._fill_all(A, gw, pre + 30)
+            o = self._rec(A, "IONQ")
+            tid, sid = o["ids"]["target"], o["ids"]["stop"]
+            self.assertTrue(tid)
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=pre + 60, run=False)
+            A.mentor.execute(s["id"], pre + 60)
+            self.assertIn(tid, gw.cancelled)
+            self.assertNotIn(sid, gw.cancelled)
+            self.assertEqual(gw.exit_ocas[-1], o["oca"])
+            o = self._rec(A, "IONQ")
+            self.assertEqual((o["ids"]["target"], o["target"]), (None, None))
+
     def test_the_watchdog_takes_out_a_position_past_its_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)
@@ -9469,7 +9543,7 @@ class MentorSafetyTest(unittest.TestCase):
             A.ibkr_tick(pre + 360, gw)
             o = self._rec(A, "IONQ")
             self.assertEqual((o["status"], o["filled"]), ("open", 7.0))
-            self.assertEqual(gw.trails_placed[-1], ("IONQ", "SELL", 7.0, 5.0, 47.5, 0.5, None))
+            self.assertEqual(gw.trails_placed[-1], ("IONQ", "SELL", 7.0, 5.0, 47.5, 0.5, o["oca"]))  # (in its OCA group, always)
             self.assertEqual(o["ids"]["stop"], 7001)
         with tempfile.TemporaryDirectory() as tmp:  # (its stop still there: made the size of what filled)
             A, gw, pre = self._in_pre_market(tmp)
@@ -9503,6 +9577,7 @@ class MentorSafetyTest(unittest.TestCase):
             self.assertIn("זז", s["why"])
             self.assertEqual(gw.mentor_orders, [])
             # a stock queued with no price at 4:00: tried again a minute later, for an hour, not an error
+            A.quotes["IONQ"] = {"price": 50.0, "ts": self.at(2026, 11, 2, 21, 0), "bars": [], "source": "ibkr"}
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=self.at(2026, 11, 2, 21, 0))
             t = self.at(2026, 11, 3, 4, 0, 10)
             self.assertEqual(A.mentor.tick(t), [s["id"]])
@@ -9518,6 +9593,17 @@ class MentorSafetyTest(unittest.TestCase):
             A.quotes["VRT"] = {"price": 250.0, "ts": t + 110, "bars": [], "source": "ibkr"}
             self.assertEqual(A.mentor.tick(t + 110), [s["id"]])
             self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "skipped")
+            # one with no price from its arrival: never sent unchecked; it waits the retry hour, then is let go
+            gw.prices["SOFI"] = 20.0
+            s = A.mentor.receive("SOFI כמות מלאה", "Raz Gamliel", now=self.at(2026, 11, 3, 21, 0))
+            t = self.at(2026, 11, 4, 4, 0, 10)
+            self.assertEqual(A.mentor.tick(t), [s["id"]])
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "queued")
+            A.mentor.tick(t + 3605)
+            x = A.mentor._state()["signals"][s["id"]]
+            self.assertEqual(x["status"], "skipped")
+            self.assertIn("אין מחיר מההודעה", x["why"])
+            self.assertFalse([m for m in gw.mentor_orders if m["symbol"] == "SOFI"])
             # queued past 72 hours: let go
             s = A.mentor.receive("ZETA כמות מלאה", "Raz Gamliel", now=self.at(2026, 10, 31, 12, 0))
             A.mentor.tick(self.at(2026, 11, 3, 12, 1))

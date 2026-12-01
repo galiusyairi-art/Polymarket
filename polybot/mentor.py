@@ -634,7 +634,11 @@ class Mentor:
             now_u = lv["under"] if sig.get("asset") == "proxy" else price
             T = sig.get("trigger")
             base = T["price"] if was == "armed" and T else (sig.get("ref") or {}).get("under")
-            if now_u and base and abs(now_u / base - 1) > self.MOVED:
+            if not (now_u and base):  # (never skipped silently: no price to check against waits the retry hour, then goes)
+                if now - (sig.get("retry_from") or now) < self.RETRY_FOR:
+                    raise NoPrice("אין עדיין מחיר מההודעה (או מעכשיו) לבדיקת התזוזה")
+                return {"status": "skipped", "why": "אין מחיר מההודעה: אי אפשר לבדוק כמה המחיר זז מאז, לא נכנסים"}
+            if abs(now_u / base - 1) > self.MOVED:
                 return {"status": "skipped", "why": f"המחיר זז {abs(now_u / base - 1):.1%} מאז {'הרמה שלו' if was == 'armed' else 'ההודעה'}"
                         f" ({base:,.2f} → {now_u:,.2f}): לא נכנסים באיחור"}
         pct = self.trail_pct()
@@ -704,6 +708,11 @@ class Mentor:
             act = "BUY" if o.get("side") == "short" else "SELL"
             limit = self.marketable(q, act) if q else None
             oca = o.get("oca") if limit is not None else None
+            if oca and o["ids"].get("target"):
+                # (1.496, the re-review: outside the session the target is taken off first, so only the stop is in the group
+                #  with the exit: a resting limit of the group can't hold the exit back. The shares keep their stop)
+                gw.cancel(o["ids"]["target"])
+                o["ids"]["target"], o["target"] = None, None
             sid = gw.exit_order(o["symbol"], act, take, limit, oca)["id"]
             if take >= o["filled"]:
                 if not oca:  # (in the session: the sale is in, its stop and target off)
@@ -731,14 +740,25 @@ class Mentor:
         return {"sold": sold, "cancelled": cancelled, "at": "now" if sess == "open" else sess}
 
     # ---------- the minute's look at IBKR (atlas._ibkr_tick) ----------
-    def follow_exit(self, gw, orders, o, known, now):
+    EXIT_LOST = 86400  # seconds an exit IBKR no longer lists (a reconnect forgets) waits before its executions decide
+
+    def follow_exit(self, gw, orders, o, known, now, fill_of=None):
         """A mentor record with its exit out (1.496). Filled: the bracket's legs it joined taken off (the OCA group does
         it at IBKR; this is the second hand), and the minute's look closes it. A limit outside the session not filled in
         EXT_STUCK seconds: cancelled, said. Cancelled or refused: what filled of it closed apart, the rest back in the
-        position (the stop never left it), and the record free for his next exit. True when it handled the record."""
+        position (the stop never left it), and the record free for his next exit. One IBKR has forgotten (a reconnect)
+        for EXIT_LOST seconds: its own executions (fill_of) decide, as for a cancelled one. True when it handled it."""
         x = known.get(o["ids"].get("exit"))
         if not x:
-            return False
+            if fill_of is None or now - (o.get("exit_sent") or now) < self.EXIT_LOST:
+                return False
+            f = fill_of(o["ids"]["exit"])
+            if f is None:  # (the executions couldn't be read: another time)
+                return False
+            self._exit_back(o, orders, {"status": "Cancelled", "filled": f[0] if f else 0.0, "avg_price": f[1] if f else 0.0}, now)
+            self.a.ibkr_alert("יציאה של המנטור שאינטראקטיב כבר לא מכירה", "נסגרה לפי הביצועים שלה" if f
+                              else "לא נמצא לה ביצוע: המניות חזרו לפוזיציה, לבדוק באינטראקטיב", o["symbol"], now)
+            return True
         a = self.a
         if x["status"] == "Filled":
             if o.get("exit_oca"):
@@ -760,7 +780,12 @@ class Mentor:
             return False
         if x["status"] in DEAD:
             oca, ours = o.get("exit_oca"), o.get("exit_cancel")
-            took = any((known.get(i) or {}).get("status") == "Filled" for leg, i in (o.get("ids") or {}).items() if leg in ("stop", "target") and i)
+            # (the stop or the target that filled, and took the exit's shares with it: the record's own, or for a part
+            #  sold, its order's; then the cancel is the OCA group's work, not news)
+            legs = dict(o.get("ids") or {})
+            base = orders.get(o.get("of")) if o.get("of") else None
+            ids = [legs.get(k_) for k_ in ("stop", "target")] + [((base or {}).get("ids") or {}).get(k_) for k_ in ("stop", "target")]
+            took = any((known.get(i) or {}).get("status") == "Filled" for i in ids if i) or bool(base and base["status"] == "closed")
             self._exit_back(o, orders, x, now)
             if not ours and not took:  # (IBKR's own cancel or refusal: said; one in the session had its stop taken off)
                 a.ibkr_alert("יציאה של המנטור בוטלה באינטראקטיב", f"{x['status']}{' · ' + x['why'] if x.get('why') else ''}"
@@ -802,6 +827,9 @@ class Mentor:
             else:
                 o.update(status="skipped", filled=0, why="היציאה לא התמלאה: המניות חזרו לפוזיציה", closed=now)
         else:
+            if f >= o["filled"] - 1e-9 and f > 0:  # (all of it went out)
+                closed(o, o["filled"], price, o.get("exit_why") or "mentor")
+                return
             if f > 0:  # (what filled of it: a closed record of its own; the order keeps the rest, under its stop)
                 key = f"{o['key']}:out{int(now)}"
                 share = f / o["filled"]
@@ -815,8 +843,9 @@ class Mentor:
                 o.pop(f_, None)
 
     def fix_stop(self, gw, o, known, now):
-        """An entry cancelled outside the session after part of it filled (1.496): its trailing stop (and target) on the
-        shares that filled; one IBKR no longer holds placed again, in the bracket's OCA group while its target lives."""
+        """An entry ended after part of it filled (1.496: our five minutes outside the session, or IBKR's day ending): its
+        trailing stop (and target) on the shares that filled; one IBKR no longer holds placed again, in the record's OCA
+        group."""
         from .ibkr import trail_offset
         n = float(o["filled"])
         st = (known.get(o["ids"].get("stop")) or {}).get("status")
@@ -829,9 +858,9 @@ class Mentor:
                 return
             target = (known.get(o["ids"].get("target")) or {}).get("status") in WORKING
             act = "BUY" if o.get("side") == "short" else "SELL"
+            # (always in the record's OCA group, its target there or not: an exit outside the session joins it)
             o["ids"]["stop"] = gw.place_trail(o["symbol"], act, n, o.get("trail_pct") or self.trail_pct(), o["stop"],
-                                              o.get("offset") or trail_offset(o.get("entry") or o["stop"]),
-                                              o.get("oca") if target else None)
+                                              o.get("offset") or trail_offset(o.get("entry") or o["stop"]), o.get("oca"))
             if target:
                 gw.modify(o["ids"]["target"], totalQuantity=n)
             self.a.ibkr_alert("הסטופ של המנטור הוצב מחדש", f"הכניסה התמלאה חלקית ({n:g} מניות) ובוטלה: סטופ נגרר חדש על המניות שנכנסו",
