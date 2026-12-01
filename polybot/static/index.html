@@ -63,6 +63,10 @@ a.btn { text-decoration: none; display: inline-block; }
 .kpi .label { color: var(--muted); font-size: 13px; }
 .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pos { color: var(--good); } .neg { color: var(--bad); } .muted { color: var(--muted); }
+/* (1.497; the owner, 01.12.2026: the mentor's tab shows only his orders, the ones about to go in and the ones in: none of
+   Atlas' signals, its research, the market's page or the panel) */
+#a-dash.book-mentor #ad-quiet-card, #a-dash.book-mentor #ad-sigs-card, #a-dash.book-mentor #ad-lane-live-card,
+#a-dash.book-mentor .ad-not-mentor { display: none !important; }
 /* (1.492; the owner, 01.12.2026: an "i" at the tile's top left; on hover, the day's every reward and fill, from 01:00) */
 .card.has-i { position: relative; }
 .tile-i { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line);
@@ -1987,12 +1991,12 @@ html.atlas-on .tk-fab { display: block; }
           <textarea id="mn-text" placeholder="למשל: VRT מעל 240 אכנס חצי כמות"></textarea>
           <div class="eq-actions" style="justify-content:flex-start"><button class="btn" id="mn-dry">🔎 מה המערכת מבינה?</button><button class="btn primary" id="mn-send">📤 שלח כאיתות</button></div>
           <div id="mn-dry-out" class="help" style="margin-top:6px"></div></details></div>
-      <div class="grid g2 section">
+      <div class="grid g2 section ad-not-mentor">
         <div class="card"><h2>🌍 השוק במשפט</h2><div id="ad-market"></div></div>
         <div class="card"><h2>📰 חדשות חשובות</h2><div id="ad-news"></div></div>
       </div>
-      <div class="card section a-hub"><h2>🧭 המחקר: מה המערכת לומדת</h2><p class="muted a-sub">כל אסטרטגיה, כמה היא רחוקה מכסף אמיתי, ומה המוח שינה בה. המוח מנסה שינויים קטנים כל הזמן, ומשאיר רק מה שמחזיק גם על נתונים שהוא לא נבחר עליהם.</p><div id="ad-hub"></div></div>
-      <div class="card section"><h2>🎙️ סיכום היום של הפאנל</h2><div id="ad-review"></div></div>
+      <div class="card section a-hub ad-not-mentor"><h2>🧭 המחקר: מה המערכת לומדת</h2><p class="muted a-sub">כל אסטרטגיה, כמה היא רחוקה מכסף אמיתי, ומה המוח שינה בה. המוח מנסה שינויים קטנים כל הזמן, ומשאיר רק מה שמחזיק גם על נתונים שהוא לא נבחר עליהם.</p><div id="ad-hub"></div></div>
+      <div class="card section ad-not-mentor"><h2>🎙️ סיכום היום של הפאנל</h2><div id="ad-review"></div></div>
     </section>
 
     <section id="a-market" class="apage hidden">
@@ -5498,6 +5502,7 @@ document.addEventListener("click", (e) => {
 });
 function renderAToday(A) {
   const L = A.live;
+  { const d = $("a-dash"); if (d) d.classList.toggle("book-mentor", aBook === "mentor"); }
   const tabs = $("a-book-tabs");
   // (always in the dashboard: robot, mentor, manual; each with its own figures under it. 07.11.2026)
   tabs.querySelectorAll("[data-book]").forEach((b) => b.classList.toggle("on", b.dataset.book === aBook));
