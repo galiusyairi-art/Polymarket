@@ -71,30 +71,38 @@ def _ok(x):
     return x is not None and x == x and 0 < x < 1e300  # (IBKR's "unset" is the largest float)
 
 
-def stops_of(trades, prices, client_id=None):
-    """{symbol: {"price", "id", "mine", "trail", "pct"}}: the highest sell stop resting on each stock. A trailing one's price
-    is where it stands now, worked out from its distance while IBKR hasn't said it yet (a stop just placed); "mine": placed
-    by this client (the system can move it), not in IBKR's app."""
+def stop_price(o, mkt, buy=False):
+    """Where a stop order stands now: a trailing one's from its distance while IBKR hasn't said it yet (a stop just
+    placed). A buy stop (a short's, 1.493) trails above the price, a sell stop under it."""
+    trail = o.orderType.startswith("TRAIL")
+    aux, tsp, pct = getattr(o, "auxPrice", None), getattr(o, "trailStopPrice", None), getattr(o, "trailingPercent", None)
+    k = 1 if buy else -1
+    if not trail:
+        return aux if _ok(aux) else None
+    if _ok(tsp):
+        return tsp
+    if mkt and _ok(pct):
+        return mkt * (1 + k * pct / 100)
+    if mkt and _ok(aux):
+        return mkt + k * aux
+    return None
+
+
+def stops_of(trades, prices, client_id=None, side="SELL"):
+    """{symbol: {"price", "id", "mine", "trail", "pct"}}: the highest sell stop resting on each stock (side "BUY": the
+    lowest buy stop, a short's; 1.493). A trailing one's price is where it stands now, worked out from its distance while
+    IBKR hasn't said it yet (a stop just placed); "mine": placed by this client (the system can move it), not in IBKR's app."""
     out = {}
+    buy = side == "BUY"
     for t in trades:
         o = t.order
-        if o.action != "SELL" or o.orderType not in ("STP", "TRAIL", "STP LMT", "TRAIL LIMIT"):
+        if o.action != side or o.orderType not in ("STP", "TRAIL", "STP LMT", "TRAIL LIMIT"):
             continue
         sym = yh(t.contract.symbol)
-        mkt = prices.get(sym)
         trail = o.orderType.startswith("TRAIL")
-        aux, tsp, pct = getattr(o, "auxPrice", None), getattr(o, "trailStopPrice", None), getattr(o, "trailingPercent", None)
-        if not trail:
-            price = aux if _ok(aux) else None
-        elif _ok(tsp):
-            price = tsp
-        elif mkt and _ok(pct):
-            price = mkt * (1 - pct / 100)
-        elif mkt and _ok(aux):
-            price = mkt - aux
-        else:
-            price = None
-        if price is None or (sym in out and out[sym]["price"] >= price):
+        pct = getattr(o, "trailingPercent", None)
+        price = stop_price(o, prices.get(sym), buy)
+        if price is None or (sym in out and (out[sym]["price"] <= price if buy else out[sym]["price"] >= price)):
             continue
         out[sym] = {"price": round(float(price), 2), "id": getattr(o, "orderId", None),
                     "mine": client_id is not None and getattr(o, "clientId", None) == client_id,
@@ -118,6 +126,11 @@ def ib_sym(symbol):
     """A stock's symbol as IBKR knows it: a class share's dash a space ("BRK-B" is "BRK B" there). Until 27.11.2026 every
     order on such a stock went to a symbol IBKR doesn't know and was refused, unseen."""
     return str(symbol).replace("-", " ")
+
+
+def px(price):
+    """A price on IBKR's grid for US stocks: cents from $1 up, a hundredth of a cent under it."""
+    return round(float(price), 2 if price >= 1 else 4)
 
 
 def yh(symbol):
@@ -281,13 +294,15 @@ class IbGateway:
         return out
 
     def fills(self):
-        """{order id: (shares, average price)} of today's buys in the account, from IBKR's executions (they outlast a
-        reconnect, its list of orders doesn't): whether an entry order filled, by its own fills only."""
+        """{order id: (shares, average price)} of today's executions of this client's orders in the account (they outlast
+        a reconnect, its list of orders doesn't): whether an entry order filled, by its own fills only. Buys and sells: a
+        short's entry is a sale (the mentor's, 1.493; until then only buys were read, and a short entry IBKR forgot across a
+        reconnect would have been taken as never filled). Keyed by the order: an exit's fill is never an entry's."""
         def go(ib):
             out = {}
             for f in ib.reqExecutions():
                 e = f.execution
-                if e.side != "BOT" or (e.clientId and e.clientId != self.client_id):
+                if e.side not in ("BOT", "SLD") or (e.clientId and e.clientId != self.client_id):
                     continue
                 sh, px = out.get(e.orderId, (0.0, 0.0))
                 n = float(e.shares)
@@ -295,14 +310,15 @@ class IbGateway:
             return out
         return self.call(go)
 
-    def sells(self):
+    def sells(self, side="SLD"):
         """{symbol: (shares, average price)} of today's sales in the account, by any program or IBKR's own app: the price an
-        open trade of Atlas's went out at when its own order's fill was never read (atlas._gone)."""
+        open trade of Atlas's went out at when its own order's fill was never read (atlas._gone). side "BOT": the buys,
+        a short's way out (1.493)."""
         def go(ib):
             out = {}
             for f in ib.reqExecutions():
                 e = f.execution
-                if e.side != "SLD":
+                if e.side != side:
                     continue
                 sym = yh(f.contract.symbol)
                 sh, px = out.get(sym, (0.0, 0.0))
@@ -347,7 +363,18 @@ class IbGateway:
             fig = lambda name: (None if pnl is None or getattr(pnl, name, None) is None or getattr(pnl, name) != getattr(pnl, name)
                                 else usd(float(getattr(pnl, name))))
             items = [p for p in ib.portfolio(acct) if p.position]
-            stops = stops_of(self._all_orders(ib), {yh(p.contract.symbol): float(p.marketPrice) for p in items}, self.client_id)
+            every, mkts = self._all_orders(ib), {yh(p.contract.symbol): float(p.marketPrice) for p in items}
+            stops = stops_of(every, mkts, self.client_id)
+            # (a short's stop is a buy above the price: the mentor's shorts, 1.493; and every stop by its order id, so the
+            #  record of a trailing one follows where IBKR has it now)
+            buy_stops = stops_of(every, mkts, self.client_id, side="BUY")
+            by_id = {}
+            for t in every:
+                o = t.order
+                if o.orderType in ("STP", "TRAIL", "STP LMT", "TRAIL LIMIT") and getattr(o, "orderId", None):
+                    at = stop_price(o, mkts.get(yh(t.contract.symbol)), o.action == "BUY")
+                    if at is not None:
+                        by_id[o.orderId] = round(float(at), 2)
             # (each position's own profit today, IBKR's: a stock bought today counts from its buy, not from yesterday's
             # close; the owner, 09.11.2026: his NVDA bought this morning showed -$750 for the day, IBKR +$40)
             new = False
@@ -372,13 +399,13 @@ class IbGateway:
                 pass
             positions = [{"symbol": yh(p.contract.symbol), "shares": float(p.position), "avg_cost": float(p.averageCost),
                           "price": float(p.marketPrice), "value": float(p.marketValue), "unrealized": float(p.unrealizedPNL),
-                          "stop": (stops.get(yh(p.contract.symbol)) or {}).get("price"),
+                          "stop": ((stops if p.position > 0 else buy_stops).get(yh(p.contract.symbol)) or {}).get("price"),
                           "daily": daily.get(getattr(p.contract, "conId", None)),
-                          "stop_order": stops.get(yh(p.contract.symbol))} for p in items]
+                          "stop_order": (stops if p.position > 0 else buy_stops).get(yh(p.contract.symbol))} for p in items]
             return {"account": acct, "currency": base, "net_liq": usd(num("NetLiquidation")),
                     "cash": usd(num("TotalCashValue")), "buying_power": usd(num("BuyingPower")),
                     "daily": fig("dailyPnL"), "realized": fig("realizedPnL"), "unrealized": fig("unrealizedPnL"),
-                    "positions": positions}
+                    "positions": positions, "stops": by_id}
         return self.call(go)
 
     QUOTE_LINES = 40  # symbols streamed at once (IBKR allows 100 lines; the least used is dropped)
@@ -423,7 +450,10 @@ class IbGateway:
                     for b in (s["bars"] or []) if hasattr(b.date, "timestamp")]
             prev = getattr(t, "close", None)  # (yesterday's close)
             prev = prev if prev and not math.isnan(prev) and prev > 0 else None
-            return {"price": float(price), "ts": at or now, "bars": bars, "source": "ibkr", "prev_close": prev}
+            # (the best bid and offer: the mentor's marketable limits outside the session, 1.493)
+            side = lambda v: float(v) if v is not None and not math.isnan(v) and v > 0 else None
+            return {"price": float(price), "ts": at or now, "bars": bars, "source": "ibkr", "prev_close": prev,
+                    "bid": side(getattr(t, "bid", None)), "ask": side(getattr(t, "ask", None)), "last": side(getattr(t, "last", None))}
         return self.call(go, timeout=25)
 
     # ---------- the live lab (livelab.py): the market's scanner, many bars at once, minutes followed ----------
@@ -579,44 +609,46 @@ class IbGateway:
 
     def close_position(self, symbol, session):
         """The owner closes a position: the stops and targets resting on it cancelled, then all its shares
-        sold at the market (during the session; at the next open otherwise). {"order", "shares"}."""
+        sold at the market (during the session; at the next open otherwise); a short's bought back the same way
+        (the mentor's shorts, 1.493). {"order", "shares"}."""
         def go(ib):
             from ib_async import MarketOrder, Stock
             held = sum(float(p.position) for p in ib.positions() if yh(p.contract.symbol) == symbol)
-            if held <= 0:
+            if not held:
                 raise ValueError(f"אין פוזיציה ב-{symbol} בחשבון")
+            act = "SELL" if held > 0 else "BUY"
             # (a sell resting on it that another program placed, IBKR's own app: this connection can't cancel it, and
             #  after the sale it would open a short when it triggers. Said before anything is done; 27.11.2026)
             live = ("PreSubmitted", "Submitted", "PendingSubmit", "ApiPending")
-            theirs = [t for t in self._all_orders(ib) if yh(t.contract.symbol) == symbol and t.order.action == "SELL"
+            theirs = [t for t in self._all_orders(ib) if yh(t.contract.symbol) == symbol and t.order.action == act
                       and getattr(t.order, "clientId", self.client_id) not in (self.client_id, None)
                       and getattr(getattr(t, "orderStatus", None), "status", "Submitted") in live]
             if theirs:
-                raise OrderRefused(f"יש על {symbol} הוראת מכירה שנשלחה מהאפליקציה של אינטראקטיב ({len(theirs)}): בטל אותה שם קודם, "
-                                   "אחרת אחרי הסגירה היא תפתח שורט כשתופעל")
+                raise OrderRefused(f"יש על {symbol} הוראת {'מכירה' if act == 'SELL' else 'קנייה'} שנשלחה מהאפליקציה של אינטראקטיב ({len(theirs)}): בטל אותה שם קודם, "
+                                   + ("אחרת אחרי הסגירה היא תפתח שורט כשתופעל" if act == "SELL" else "אחרת אחרי הסגירה היא תקנה מניות כשתופעל"))
             for t in ib.openTrades():
-                if yh(t.contract.symbol) == symbol and t.order.action == "SELL":
+                if yh(t.contract.symbol) == symbol and t.order.action == act:
                     ib.cancelOrder(t.order)
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
-            o = MarketOrder("SELL", held, tif="DAY" if session else "OPG")
+            o = MarketOrder(act, abs(held), tif="DAY" if session else "OPG")
             ib.placeOrder(c, o)
             ib.sleep(1)
             return {"order": o.orderId, "shares": held}
         return self.call(go)
 
-    def place_stop(self, symbol, qty, stop, trail_pct=None):
+    def place_stop(self, symbol, qty, stop, trail_pct=None, action="SELL"):
         """A stop for a position (good till cancelled, resting at IBKR): at `stop`, or trailing trail_pct
-        percent under the best price from here (starting at `stop`). Its order id."""
+        percent under the best price from here (starting at `stop`); action "BUY": a short's, above it. Its order id."""
         def go(ib):
             from ib_async import Order, Stock, StopOrder
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
             if trail_pct:
-                o = Order(action="SELL", totalQuantity=qty, orderType="TRAIL", trailingPercent=round(trail_pct, 2),
+                o = Order(action=action, totalQuantity=qty, orderType="TRAIL", trailingPercent=round(trail_pct, 2),
                           trailStopPrice=round(stop, 2), tif="GTC")
             else:
-                o = StopOrder("SELL", qty, round(stop, 2), tif="GTC")
+                o = StopOrder(action, qty, round(stop, 2), tif="GTC")
             ib.placeOrder(c, o)
             ib.sleep(1)
             return o.orderId
@@ -659,6 +691,61 @@ class IbGateway:
             trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
             got = self.await_answer(ib, trades, ["ההוראה", "הסטופ הנגרר", "הטייק פרופיט"])
             return {"parent": parent.orderId, "stop": stop.orderId, "target": target.orderId if target else None, **got}
+        return self.call(go)
+
+    def place_mentor(self, symbol, action, qty, entry, trail_pct, take_profit=None, stop=None):
+        """The mentor's trade (1.493; the owner, 01.12.2026): the entry, BUY for a long or SELL to open a short, at the
+        market during the session (entry ("market", None)) or a marketable limit outside it (("limit", price), filled
+        in the pre-market or after the close: IBKR takes no market order there); once it fills, a trailing stop of
+        trail_pct percent (IBKR's own: under the price for a long, above it for a short, starting at `stop`) and a
+        take-profit limit if given, the two one-cancels-the-other, good till cancelled, both active outside the regular
+        session too (outsideRth). {"parent", "stop", "target"}: order ids, and IBKR's answer."""
+        def go(ib):
+            from ib_async import LimitOrder, MarketOrder, Order, Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            if entry[0] == "limit":
+                parent = LimitOrder(action, qty, px(entry[1]), tif="DAY", outsideRth=True)
+            else:
+                parent = MarketOrder(action, qty, tif="DAY")
+            parent.orderId, parent.transmit = ib.client.getReqId(), False
+            out = "SELL" if action == "BUY" else "BUY"
+            oca = f"mentor-{parent.orderId}"
+            st = Order(action=out, totalQuantity=qty, orderType="TRAIL", trailingPercent=round(trail_pct, 2), tif="GTC",
+                       parentId=parent.orderId, ocaGroup=oca, ocaType=1, outsideRth=True)
+            if stop:
+                st.trailStopPrice = px(stop)
+            st.orderId = ib.client.getReqId()
+            legs, target = [st], None
+            if take_profit:
+                target = LimitOrder(out, qty, px(take_profit), tif="GTC", parentId=parent.orderId, ocaGroup=oca, ocaType=1,
+                                    outsideRth=True)
+                target.orderId = ib.client.getReqId()
+                legs.append(target)
+            for o in legs:
+                o.transmit = False
+            legs[-1].transmit = True
+            if not getattr(c, "conId", 0):
+                raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
+            parent.orderRef = st.orderRef = f"mentor:{symbol}"
+            if target:
+                target.orderRef = parent.orderRef
+            trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
+            got = self.await_answer(ib, trades, ["הכניסה", "הסטופ הנגרר", "היעד"])
+            return {"parent": parent.orderId, "stop": st.orderId, "target": target.orderId if target else None, **got}
+        return self.call(go)
+
+    def limit_ext(self, symbol, action, qty, limit):
+        """A marketable limit for the day that fills outside the regular session too (outsideRth): the mentor's way out
+        in the pre-market or after the close (1.493). Its order id."""
+        def go(ib):
+            from ib_async import LimitOrder, Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            o = LimitOrder(action, qty, px(limit), tif="DAY", outsideRth=True)
+            ib.placeOrder(c, o)
+            ib.sleep(0.5)
+            return o.orderId
         return self.call(go)
 
     DEAD = ("Cancelled", "ApiCancelled", "Inactive")

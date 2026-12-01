@@ -1,8 +1,34 @@
 # Polybot: where things stand
 
-Last updated 30.11.2026, at version 1.491. The owner is in Vienna. Polymarket pays the
+Last updated 01.12.2026, at version 1.493. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## The mentor's new rules (1.493; the owner's rules of 01.12.2026, real money)
+- **Built and tested, committed, not pushed yet.** It changes how real money trades the mentor's signals, by the
+  owner's own rules. Before it trades live, a round on the paper account (or the mentor on "באישור שלי") is advised.
+- **Through an ETF:** gold → GDX (GC=F), bitcoin → BITX (BTC-USD), ethereum → ETHU (ETH-USD), silver → AGQ (SI=F),
+  long or short (a short sells the ETF itself). Other futures (the indices, oil) and stock shorts still wait for him.
+  - His levels are the underlying's. A trigger watches the underlying's price (Yahoo, every 15 s while armed, also in
+    the pre-market and after the close). His target, and his stop for display, are mapped to the ETF:
+    `etf_now × exp(beta × ln(level / underlying_now))`. Points count from the underlying's price at the entry.
+  - beta = the OLS slope of 60 days of daily log returns, measured once a day (`mentor_beta`). Bounds: the 2x funds
+    1.5–2.5, GDX 0.8–3.0. Fallback when Yahoo has nothing: BITX/ETHU/AGQ 2.0, GDX 1.5.
+- **The stop:** always IBKR's own trailing stop, `mentor_trail_pct` = 5%, active outside the regular hours too. His
+  stop is recorded and shown, for information only. One exception: if his stop is already past the price, the trade
+  is skipped. "Risk X% of the account" → qty = net_liq × X% / (price × 5%), at most $50k / price.
+- **Sessions (New York, holidays and early closes included):**
+  - 9:30 to the close: market orders.
+  - 4:00–9:30 and the close to 20:00: a marketable limit (ask × 1.005 / bid × 0.995, else the last price) with
+    outsideRth. Unfilled after 5 minutes, it is cancelled and said.
+  - The night, weekends and holidays: "queued", sent automatically when the pre-market opens. A queued signal never
+    expires. If the gateway is down at 4:00 it is retried every minute for an hour.
+- **Exits:** "close"/"reduce" on a short buys back. Outside the session the exit is a limit; its stop is cancelled
+  when it is sent, and an unfilled exit after 5 minutes is alerted.
+- **The page:** the mentor's table shows shorts, its entries waiting (at IBKR, armed, queued, waiting for his yes), the
+  progress bar mirrored for a short, and the stop drag keeps the trailing stop (a new trailingPercent).
+- **To watch:** the first BITX/ETHU/AGQ short (shortability, borrow fee, margin); whether IBKR triggers the trailing
+  stop outside RTH as expected; Yahoo's futures prices (GC=F, SI=F) are some minutes late.
 
 ## Polybot 2 (the panel's strategy of 30.11; the owner: "yes to all, start selling on 3.12, no separate budget")
 - **Thesis:** rewards ≈ fill losses is the equilibrium, so any edge is market selection.

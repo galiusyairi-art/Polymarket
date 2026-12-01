@@ -8773,17 +8773,35 @@ class MentorSignalsTest(unittest.TestCase):
     class Gateway(AtlasRealAccountTest.Gateway):
         def __init__(self):
             super().__init__()
-            self.prices, self.markets = {}, []
+            self.prices, self.markets, self.book, self.mentor_orders, self.limits = {}, [], {}, [], []
 
         def quote(self, symbol, now=None):
             p = self.prices.get(symbol)
-            return p and {"price": p, "ts": now or time.time(), "bars": [], "source": "ibkr"}
+            bid, ask = self.book.get(symbol, (None, None))
+            return p and {"price": p, "ts": now or time.time(), "bars": [], "source": "ibkr", "bid": bid, "ask": ask, "last": p}
 
         def market(self, symbol, action, qty):
             self.markets.append((symbol, action, qty))
-            oid = 5000 + len(self.markets)
+            oid = 5000 + len(self.markets) + len(self.limits)
             self.state[oid] = {"status": "Submitted", "filled": 0.0, "avg_price": 0.0}
             return oid
+
+        def limit_ext(self, symbol, action, qty, limit):  # (outside the session: a limit with outsideRth)
+            self.limits.append((symbol, action, qty, limit))
+            oid = 5000 + len(self.markets) + len(self.limits)
+            self.state[oid] = {"status": "Submitted", "filled": 0.0, "avg_price": 0.0}
+            return oid
+
+        def place_mentor(self, symbol, action, qty, entry, trail_pct, take_profit=None, stop=None):
+            ids = {"parent": self.next, "target": self.next + 1 if take_profit else None, "stop": self.next + 2}
+            self.next += 3
+            self.mentor_orders.append({"symbol": symbol, "action": action, "qty": qty, "entry": entry, "trail_pct": trail_pct,
+                                       "tp": take_profit, "stop": stop})
+            self.placed.append((symbol, qty, None, take_profit, stop))
+            for i in ids.values():
+                if i:
+                    self.state[i] = {"status": "Submitted", "filled": 0.0, "avg_price": 0.0}
+            return dict(ids, status="Submitted", confirmed=True)
 
     def _setup(self, tmp):
         from zoneinfo import ZoneInfo
@@ -8807,7 +8825,7 @@ class MentorSignalsTest(unittest.TestCase):
         P = lambda t, c=None: parse(t, c)
         btc = P("ביטקוין שורט\n\nכניסה מיידית\n\nסיכון 0.25% מהתיק\n\nSTOP\n83200\n\nTP\n65600\n\n@everyone")
         self.assertEqual((btc["kind"], btc["symbol"], btc["side"], btc["asset"], btc["stop"], btc["tp"], btc["risk_pct"]),
-                         ("enter", "BTC", "short", "future", 83200, 65600, 0.25))
+                         ("enter", "BITX", "short", "proxy", 83200, 65600, 0.25))  # (through its ETF: 1.493)
         nq = P("נסדק שורט\nכניסה מיידית\nסיכון 0.15% מהתיק\nSTOP\n450 נקודות\nTP\n2000 נקודות")
         self.assertEqual((nq["symbol"], nq["stop_pts"], nq["tp_pts"]), ("NASDAQ", 450, 2000))
         self.assertEqual(P("זהב לונג, עסקה ספקולטיבית סיכון מזערי.\nכניסה מיידית\nסיכון 0.05% מהתיק\nSTOP\n4018\nTP\n4128")["stop"], 4018)
@@ -8837,7 +8855,7 @@ class MentorSignalsTest(unittest.TestCase):
             self.assertEqual(s["status"], "go")
             s = A.mentor.execute(s["id"], t0)
             self.assertEqual(s["status"], "done", s.get("why"))
-            self.assertEqual(gw.placed[-1], ("IONQ", 10, None, None, 47.0))  # $1,000 x half / $50; a 6% stop
+            self.assertEqual(gw.placed[-1], ("IONQ", 10, None, None, 47.5))  # $1,000 x half / $50; a trailing 5% stop (1.493)
             self._fill(A, gw, t0 + 30)
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0 + 60, run=False)
             A.mentor.execute(s["id"], t0 + 60)
@@ -8885,7 +8903,7 @@ class MentorSignalsTest(unittest.TestCase):
             s = A.mentor.decide(s["id"], True, 1 / 3, t0 + 5)
             self.assertEqual((s["status"], gw.placed[-1][:2]), ("done", ("ENVX", 33)))
             n = len(gw.placed)
-            s = A.mentor.receive("ביטקוין שורט\nכניסה מיידית\nסיכון 0.25% מהתיק\nSTOP\n83200\nTP\n65600", "Raz Gamliel", now=t0 + 10)
+            s = A.mentor.receive("נסדק שורט\nכניסה מיידית\nסיכון 0.15% מהתיק\nSTOP\n450 נקודות\nTP\n2000 נקודות", "Raz Gamliel", now=t0 + 10)
             self.assertEqual((s["status"], len(gw.placed)), ("unsupported", n))
             s = A.mentor.receive("מישהו אחר: SOFI כמות מלאה", "Someone", now=t0 + 20)
             self.assertEqual(s["status"], "ignored")
@@ -8918,7 +8936,7 @@ class MentorSignalsTest(unittest.TestCase):
             A._read_account(gw, "live", t0 + 40)
             A.quotes["IONQ"] = {"price": 52.0, "ts": t0 + 40, "bars": [], "source": "ibkr"}
             L = A.live_book(t0 + 41)
-            self.assertEqual([(p["symbol"], p["shares"], p["stop"]) for p in L["mentor"]["positions"]], [("IONQ", 10, 47.0)])
+            self.assertEqual([(p["symbol"], p["shares"], p["stop"]) for p in L["mentor"]["positions"]], [("IONQ", 10, 47.5)])
             self.assertEqual([(p["symbol"], p["shares"]) for p in L["manual"]["positions"]], [("IONQ", 4.0)])
             self.assertEqual(L["atlas"]["positions"], [])
             self.assertAlmostEqual(L["mentor"]["open_pnl"], 20.0)
@@ -8926,6 +8944,353 @@ class MentorSignalsTest(unittest.TestCase):
             A.set_settings({"live_max_open": 1})
             self.assertIsNone(A._live_guard(A.status["ibkr_acct"], A._get("ibkr")["orders"], t0 + 42))  # not Atlas' room
             self.assertIn("mentor", A.view())
+
+
+class MentorRulesTest(unittest.TestCase):
+    """The owner's rules of 01.12.2026 (1.493): gold, bitcoin, ethereum and silver through their ETF (his levels the
+    underlying's, mapped by the beta), shorts of those four, always a 5% trailing stop, and New York's sessions: a
+    marketable limit with outsideRth before and after the session, queued at night for the pre-market."""
+
+    NY = None
+    Gateway = MentorSignalsTest.Gateway
+
+    @classmethod
+    def setUpClass(cls):
+        from zoneinfo import ZoneInfo
+        cls.NY = ZoneInfo("America/New_York")
+
+    def at(self, *a):
+        return dt.datetime(*a, tzinfo=self.NY).timestamp()
+
+    def _setup(self, tmp, when=None):
+        A, gw, t0 = MentorSignalsTest._setup(self, tmp)
+        gw.connected = lambda: True
+        return A, gw, when or t0
+
+    @staticmethod
+    def _closes(beta=2.0, days=70):
+        """Synthetic daily closes: the ETF's log returns exactly beta times the underlying's."""
+        start, under, etf, u, e = dt.date(2026, 8, 1), {}, {}, 100_000.0, 40.0
+        for i in range(days):
+            r = 0.012 * math.sin(i * 1.7) + 0.004 * math.cos(i * 0.6)
+            u, e = u * math.exp(r), e * math.exp(beta * r)
+            d = (start + dt.timedelta(days=i)).isoformat()
+            under[d], etf[d] = u, e
+        return under, etf
+
+    def _proxy_prices(self, A, under_prices, beta=2.0, now=None):
+        """Yahoo, faked: the underlying's price now (under_prices, read at call time), and the daily closes."""
+        under, etf = self._closes(beta)
+        clock = {"now": now}
+        A.mentor.fetch = lambda sym: {"price": under_prices[sym], "ts": clock["now"] or time.time()}
+        A.mentor.fetch_daily = lambda sym: etf if sym in ("BITX", "ETHU", "AGQ", "GDX") else under
+        return clock
+
+    def test_reads_the_four_through_their_etf(self):
+        from polybot.mentor import describe, parse
+        p = parse("ביטקוין מעל 90,000 אכנס, STOP 83200, TP 95000")
+        self.assertEqual((p["kind"], p["symbol"], p["asset"], p["underlying"], p["under_symbol"], p["side"]),
+                         ("enter", "BITX", "proxy", "BTC", "BTC-USD", "long"))
+        self.assertEqual((p["trigger"], p["stop"], p["tp"]), ({"dir": "above", "price": 90000.0}, 83200.0, 95000.0))
+        self.assertIn("ביטקוין → BITX", describe(p))
+        self.assertIn("כשהמחיר של ביטקוין עובר את 90000", describe(p))
+        g = parse("זהב שורט\nכניסה מיידית\nסיכון 0.1% מהתיק\nSTOP\n4100\nTP\n3900")
+        self.assertEqual((g["symbol"], g["side"], g["under_symbol"], g["stop"], g["tp"], g["risk_pct"]), ("GDX", "short", "GC=F", 4100, 3900, 0.1))
+        self.assertEqual((parse("אתריום לונג כניסה מיידית STOP 50 נקודות")["symbol"], parse("אתריום לונג כניסה מיידית STOP 50 נקודות")["stop_pts"]), ("ETHU", 50))
+        self.assertEqual(parse("כסף מתכת מעל 52 אכנס")["symbol"], "AGQ")
+        self.assertEqual(parse("נסדק שורט כניסה מיידית")["asset"], "future")  # (the indices: not yet)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self.assertEqual(A.mentor.receive("TSLA שורט כמות מלאה", "Raz Gamliel", now=t0, run=False)["status"], "unsupported")
+            s = A.mentor.receive("ביטקוין שורט כניסה מיידית", "Raz Gamliel", now=t0 + 1, run=False)
+            self.assertEqual((s["status"], s["symbol"], s["side"]), ("go", "BITX", "short"))
+            # (his next line without a name is about bitcoin, and its price is bitcoin's)
+            s = A.mentor.receive("מתחת 85,000 אסגור", "Raz Gamliel", now=t0 + 2, run=False)
+            self.assertEqual((s["kind"], s["symbol"], s["asset"], s["trigger"]["price"]), ("exit", "BITX", "proxy", 85000.0))
+
+    def test_the_beta_and_the_levels_in_the_etf(self):
+        from polybot.mentor import ols_beta
+        under, etf = self._closes(2.0)
+        b, n = ols_beta(etf, under, 60)
+        self.assertAlmostEqual(b, 2.0, places=6)
+        self.assertEqual(n, 60)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"BTC-USD": 100_000.0})
+            self.assertEqual(A.mentor.beta("BITX", t0)["source"], "ols")
+            sig = {"asset": "proxy", "symbol": "BITX", "under_symbol": "BTC-USD", "side": "long", "stop": 90_000.0, "tp": 110_000.0}
+            lv = A.mentor.levels(sig, 50.0, t0)
+            self.assertAlmostEqual(lv["tp"], round(50 * 1.1 ** 2, 2))  # etf_now x exp(beta x ln(level / under_now))
+            self.assertAlmostEqual(lv["his_stop"], round(50 * 0.9 ** 2, 2))
+            # points: from the underlying's price now; a short's the other way
+            lv = A.mentor.levels({**sig, "side": "short", "stop": None, "tp": None, "stop_pts": 5000, "tp_pts": 10_000}, 50.0, t0)
+            self.assertEqual((lv["his_under"], lv["tp_under"]), (105_000.0, 90_000.0))
+            self.assertAlmostEqual(lv["tp"], round(50 * 0.9 ** 2, 2))
+            # his stop already past the price: not entered
+            self.assertIn("skip", A.mentor.levels({**sig, "stop": 101_000.0}, 50.0, t0))
+            # (measured beta kept within its bounds; the fund's own multiple when Yahoo has nothing)
+            under3, etf3 = self._closes(3.4)
+            A.mentor.fetch_daily = lambda sym: etf3 if sym == "GDX" else under3
+            self.assertEqual(A.mentor.beta("GDX", t0)["beta"], 3.0)
+            A.mentor.fetch_daily = lambda sym: (_ for _ in ()).throw(OSError("down"))
+            self.assertEqual((A.mentor.beta("AGQ", t0)["beta"], A.mentor.beta("AGQ", t0)["source"]), (2.0, "fallback"))
+
+    def test_the_sessions(self):
+        from polybot.mentor import Mentor
+        S = Mentor.session
+        self.assertEqual(S(self.at(2026, 10, 27, 3, 59)), "closed")
+        self.assertEqual(S(self.at(2026, 10, 27, 4, 0)), "pre")
+        self.assertEqual(S(self.at(2026, 10, 27, 9, 29)), "pre")
+        self.assertEqual(S(self.at(2026, 10, 27, 9, 30)), "open")
+        self.assertEqual(S(self.at(2026, 10, 27, 15, 59)), "open")
+        self.assertEqual(S(self.at(2026, 10, 27, 16, 0)), "post")
+        self.assertEqual(S(self.at(2026, 10, 27, 19, 59)), "post")
+        self.assertEqual(S(self.at(2026, 10, 27, 20, 0)), "closed")
+        self.assertEqual(S(self.at(2026, 10, 31, 10, 0)), "closed")  # (a Saturday)
+        self.assertEqual(S(self.at(2026, 11, 26, 10, 0)), "closed")  # (Thanksgiving)
+        self.assertEqual(S(self.at(2026, 11, 27, 12, 59)), "open")  # (the early close, 13:00)
+        self.assertEqual(S(self.at(2026, 11, 27, 13, 0)), "post")
+
+    def test_a_trigger_on_the_underlying_then_the_bracket(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            px = {"BTC-USD": 89_000.0}
+            clock = self._proxy_prices(A, px)
+            gw.prices["BITX"] = 50.0
+            s = A.mentor.receive("ביטקוין מעל 90,000 אכנס, STOP 83200, TP 95000", "Raz Gamliel", now=t0)
+            self.assertEqual(s["status"], "armed")
+            self.assertNotIn("BITX", A.mentor.watch())  # (its price is bitcoin's: poll()'s, not IBKR's stream)
+            clock["now"] = t0
+            self.assertEqual(A.mentor.poll(t0), [])
+            px["BTC-USD"] = 90_500.0
+            clock["now"] = t0 + 20
+            self.assertEqual(A.mentor.poll(t0 + 3), [])  # (a few seconds apart: not read again yet)
+            self.assertEqual(A.mentor.poll(t0 + 20), [s["id"]])
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "done")
+            m = gw.mentor_orders[-1]
+            self.assertEqual((m["symbol"], m["action"], m["qty"], m["entry"], m["trail_pct"], m["stop"]),
+                             ("BITX", "BUY", 20, ("market", None), 5.0, 47.5))  # $1,000 / $50; IBKR's 5% trailing stop
+            self.assertAlmostEqual(m["tp"], round(50 * math.exp(2 * math.log(95_000 / 90_500)), 2))
+            o = next(o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor")
+            self.assertEqual((o["side"], o["trail_pct"], o["proxy"]["of"], o["proxy"]["under"], o["proxy"]["stop"]), ("long", 5.0, "BTC", 90_500.0, 83_200.0))
+            self.assertAlmostEqual(o["his_stop"], round(50 * (83_200 / 90_500) ** 2, 2))
+
+    def test_before_and_after_the_session_a_marketable_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            pre = self.at(2026, 10, 27, 5, 0)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=pre, run=False)
+            self.assertEqual(A.mentor.execute(s["id"], pre)["status"], "done")
+            m = gw.mentor_orders[-1]
+            self.assertEqual((m["action"], m["entry"], m["trail_pct"], m["stop"]), ("BUY", ("limit", round(50.1 * 1.005, 2)), 5.0, 47.5))
+            # a stock's trigger outside the session fires too, on the price read by poll()
+            s2 = A.mentor.receive("VRT מעל 240 אכנס חצי כמות", "Raz Gamliel", now=pre + 1)
+            gw.prices["VRT"] = 241.0
+            self.assertEqual(A.mentor.poll(pre + 10), [s2["id"]])
+            self.assertEqual(gw.mentor_orders[-1]["entry"][0], "limit")
+            # an ask far from the last price (a thin pre-market) isn't the market's: the last is taken
+            self.assertEqual(A.mentor.marketable({"price": 10.0, "ask": 11.0, "bid": 9.99}, "BUY"), round(10 * 1.005, 2))
+            self.assertEqual(A.mentor.marketable({"price": 10.0, "ask": 10.02, "bid": 9.99}, "SELL"), round(9.99 * 0.995, 2))
+            self._fill_all(A, gw, pre + 30)
+            # after the close, his exit: a limit sale under the bid, outsideRth
+            post = self.at(2026, 10, 27, 17, 0)
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=post, run=False)
+            self.assertEqual(A.mentor.execute(s["id"], post)["status"], "done")
+            self.assertEqual(gw.limits[-1], ("IONQ", "SELL", 20, round(49.9 * 0.995, 2)))
+            self.assertEqual(gw.markets, [])
+            o = A._get("ibkr")["orders"][f"mentor:IONQ:{gw_sig(A, 'IONQ כמות מלאה')}"]
+            self.assertEqual(o["exit_limit"], round(49.9 * 0.995, 2))
+
+    def _fill_all(self, A, gw, at):
+        for o in A._get("ibkr")["orders"].values():
+            if o.get("strategy") == "mentor" and o["status"] == "sent":
+                gw.state[o["ids"]["parent"]] = {"status": "Filled", "filled": o["qty"], "avg_price": gw.prices[o["symbol"]]}
+        A.ibkr_tick(at, gw)
+
+    def test_at_night_queued_and_sent_when_the_pre_market_opens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            night = self.at(2026, 10, 30, 21, 0)  # (a Friday night)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=night)
+            self.assertEqual(s["status"], "queued")
+            self.assertEqual([x["id"] for x in A.mentor.view()["queued"]], [s["id"]])
+            self.assertEqual(A.mentor.tick(night + 60), [])
+            self.assertEqual(A.mentor.tick(self.at(2026, 11, 1, 12, 0)), [])  # (the weekend: still queued, never expired)
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "queued")
+            self.assertEqual(gw.mentor_orders, [])
+            self.assertEqual(A.mentor.tick(self.at(2026, 11, 2, 3, 59)), [])
+            mon = self.at(2026, 11, 2, 4, 0, 20)
+            self.assertEqual(A.mentor.tick(mon), [s["id"]])
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "done")
+            self.assertEqual(gw.mentor_orders[-1]["entry"], ("limit", round(50.1 * 1.005, 2)))
+            self._fill_all(A, gw, mon + 30)
+            # his exit at night: queued as well, no market-on-open any more
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=self.at(2026, 11, 2, 22, 0))
+            self.assertEqual(s["status"], "queued")
+            self.assertEqual(gw.sold, [])
+            self.assertEqual(A.mentor.tick(self.at(2026, 11, 3, 4, 0, 5)), [s["id"]])
+            self.assertEqual(gw.limits[-1], ("IONQ", "SELL", 20, round(49.9 * 0.995, 2)))
+            # the owner says yes at night to one that waited: queued too
+            A.set_settings({"mentor_auto": False})
+            s = A.mentor.receive("SOFI כמות מלאה", "Raz Gamliel", now=self.at(2026, 11, 3, 21, 0))
+            self.assertEqual(A.mentor.decide(s["id"], True, now=self.at(2026, 11, 3, 21, 5))["status"], "queued")
+            # a holiday is closed
+            A.set_settings({"mentor_auto": True, "confirm_live": True})
+            self.assertEqual(A.mentor.receive("ZETA כמות מלאה", "Raz Gamliel", now=self.at(2026, 11, 26, 11, 0))["status"], "queued")
+
+    def test_a_short_of_bitcoin_through_bitx_its_profit_and_its_cover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"BTC-USD": 90_000.0})
+            gw.prices["BITX"] = 40.0
+            s = A.mentor.receive("ביטקוין שורט\nכניסה מיידית\nסיכון 0.25% מהתיק\nSTOP\n95000\nTP\n80000", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            m = gw.mentor_orders[-1]
+            # SELL to open; 0.25% of $10,500 at the 5% trailing stop's distance ($2 a share); its stop a buy, above
+            self.assertEqual((m["action"], m["qty"], m["entry"], m["stop"], m["trail_pct"]), ("SELL", 13, ("market", None), 42.0, 5.0))
+            self.assertAlmostEqual(m["tp"], round(40 * (80_000 / 90_000) ** 2, 2))
+            self._fill_all(A, gw, t0 + 30)
+            o = next(o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor")
+            self.assertEqual((o["status"], o["side"], o["entry"], o["risk_usd"]), ("open", "short", 40.0, 26.0))
+            # the account holds it short: the mentor's book, below zero, its profit as the price falls
+            gw.acc["positions"] = [{"symbol": "BITX", "shares": -13.0, "avg_cost": 40.0, "price": 38.0, "value": -494.0,
+                                    "unrealized": 26.0, "stop": 41.5}]
+            A._read_account(gw, "live", t0 + 40)
+            A.quotes["BITX"] = {"price": 38.0, "ts": t0 + 40, "bars": [], "source": "ibkr"}
+            L = A.live_book(t0 + 41)
+            p = L["mentor"]["positions"][0]
+            self.assertEqual((p["symbol"], p["shares"], p["stop"], p["source"], p["side"]), ("BITX", -13.0, 42.0, "mentor", "short"))
+            self.assertAlmostEqual(p["unrealized"], 26.0)
+            self.assertAlmostEqual(p["risk"], 26.0)  # (42 - 40) x 13
+            self.assertEqual(L["manual"]["positions"], [])
+            # a long of his in the same ETF now: never a buy that would cover the short
+            s2 = A.mentor.receive("ביטקוין לונג כניסה מיידית", "Raz Gamliel", now=t0 + 50, run=False)
+            self.assertEqual(A.mentor.execute(s2["id"], t0 + 50)["status"], "skipped")
+            # his "close": bought back
+            s = A.mentor.receive("ביטקוין סגרתי", "Raz Gamliel", now=t0 + 60, run=False)
+            self.assertEqual(A.mentor.execute(s["id"], t0 + 60)["status"], "done")
+            self.assertEqual(gw.markets[-1], ("BITX", "BUY", 13))
+            gw.state[o["ids"]["stop"]]["status"] = "Cancelled"
+            gw.state[5001] = {"status": "Filled", "filled": 13, "avg_price": 38.0}
+            A.ibkr_tick(t0 + 90, gw)
+            o = A._get("ibkr")["orders"][o["key"]]
+            self.assertEqual((o["status"], o["exit"], o["why"]), ("closed", 38.0, "mentor"))
+            self.assertAlmostEqual(o["pnl"], 26.0 - 2.0)  # (40 - 38) x 13, less the fees
+
+    def test_a_short_stopped_out_and_one_against_a_long_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"ETH-USD": 3000.0})
+            gw.prices["ETHU"] = 20.0
+            s = A.mentor.receive("אתריום שורט כניסה מיידית", "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0)
+            self._fill_all(A, gw, t0 + 30)
+            o = next(o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor")
+            gw.state[o["ids"]["stop"]] = {"status": "Filled", "filled": o["filled"], "avg_price": 21.0}
+            A.ibkr_tick(t0 + 60, gw)
+            o = A._get("ibkr")["orders"][o["key"]]
+            self.assertEqual((o["status"], o["why"]), ("closed", "stop"))
+            self.assertAlmostEqual(o["pnl"], -1.0 * 50 - 2 * max(1.0, 0.005 * 50))  # (20 - 21) x 50 shares
+            # the owner holds the ETF long: a short of it would sell his shares, never opened
+            gw.acc["positions"] = [{"symbol": "AGQ", "shares": 5.0, "avg_cost": 30.0, "price": 30.0, "value": 150.0, "unrealized": 0.0, "stop": None}]
+            A._read_account(gw, "live", t0 + 70)
+            self._proxy_prices(A, {"SI=F": 30.0})
+            gw.prices["AGQ"] = 30.0
+            s = A.mentor.receive("כסף מתכת שורט כניסה מיידית", "Raz Gamliel", now=t0 + 80, run=False)
+            s = A.mentor.execute(s["id"], t0 + 80)
+            self.assertEqual(s["status"], "skipped")
+            self.assertIn("בכיוון ההפוך", s["why"])
+
+    def test_the_owners_hand_on_the_stop_keeps_it_trailing_long_and_short(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"] = 50.0
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0)
+            self._fill_all(A, gw, t0 + 30)
+            A.quotes["IONQ"] = {"price": 52.0, "ts": t0 + 40, "bars": [], "source": "ibkr"}
+            r = A.tighten_stop("IONQ", 49.0, now=t0 + 40, book="mentor")
+            sid = next(o for o in A._get("ibkr")["orders"].values() if o["symbol"] == "IONQ")["ids"]["stop"]
+            self.assertEqual(gw.modified[-1], (sid, {"trailingPercent": round(3 / 52 * 100, 2), "trailStopPrice": 49.0}))
+            self.assertTrue(r["tight"])
+            o = next(o for o in A._get("ibkr")["orders"].values() if o["symbol"] == "IONQ")
+            self.assertEqual((o["stop"], o["trail_pct"]), (49.0, round(3 / 52 * 100, 2)))
+            r = A.tighten_stop("IONQ", 47.0, now=t0 + 45, book="mentor")  # (further: still trailing, wider)
+            self.assertEqual((gw.modified[-1][1]["trailingPercent"], r["tight"]), (round(5 / 52 * 100, 2), False))
+            with self.assertRaises(ValueError):
+                A.tighten_stop("IONQ", 53.0, now=t0 + 46)  # (a long's stop is under the price)
+            # a short's: above the price, tightened down
+            self._proxy_prices(A, {"BTC-USD": 90_000.0})
+            gw.prices["BITX"] = 40.0
+            s = A.mentor.receive("ביטקוין שורט כניסה מיידית", "Raz Gamliel", now=t0 + 50, run=False)
+            A.mentor.execute(s["id"], t0 + 50)
+            self._fill_all(A, gw, t0 + 60)
+            A.quotes["BITX"] = {"price": 38.0, "ts": t0 + 70, "bars": [], "source": "ibkr"}
+            with self.assertRaises(ValueError):
+                A.tighten_stop("BITX", 37.0, now=t0 + 70)
+            r = A.tighten_stop("BITX", 39.0, now=t0 + 70, book="mentor")
+            sid = next(o for o in A._get("ibkr")["orders"].values() if o["symbol"] == "BITX")["ids"]["stop"]
+            self.assertEqual(gw.modified[-1], (sid, {"trailingPercent": round(1 / 38 * 100, 2), "trailStopPrice": 39.0}))
+            self.assertEqual((r["tight"], r["up"]), (True, False))
+            # IBKR trails it on: the record follows where IBKR has it, only the way it trails
+            o = next(o for o in A._get("ibkr")["orders"].values() if o["symbol"] == "BITX")
+            st = A._get("ibkr")
+            A._follow_trails(st, {"stops": {sid: 38.6}})
+            A._follow_trails(st, {"stops": {sid: 39.4}})
+            self.assertEqual(st["orders"][o["key"]]["stop"], 38.6)
+
+    def test_a_shorts_stop_in_the_account_is_a_buy_above(self):
+        from types import SimpleNamespace as N
+        from polybot.ibkr import stops_of
+        UNSET = 1.7976931348623157e308
+        t = lambda act, typ, **o: N(contract=N(symbol="BITX"), order=N(action=act, orderType=typ, clientId=7, orderId=o.get("id", 1),
+                                                                         auxPrice=o.get("aux", UNSET), trailStopPrice=o.get("tsp", UNSET),
+                                                                         trailingPercent=o.get("pct", UNSET)))
+        got = stops_of([t("BUY", "TRAIL", pct=5.0, id=1), t("BUY", "STP", aux=43.0, id=2), t("SELL", "STP", aux=30.0, id=3)],
+                       {"BITX": 40.0}, client_id=7, side="BUY")
+        self.assertEqual((got["BITX"]["price"], got["BITX"]["id"], got["BITX"]["pct"]), (42.0, 1, 5.0))  # (the nearest, above)
+        self.assertEqual(stops_of([t("SELL", "STP", aux=30.0, id=3)], {"BITX": 40.0})["BITX"]["price"], 30.0)
+
+    def test_a_limit_outside_the_session_not_filled_is_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            pre = self.at(2026, 10, 27, 5, 0)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=pre, run=False)
+            A.mentor.execute(s["id"], pre)
+            o = next(o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor")
+            A.ibkr_tick(pre + 60, gw)
+            self.assertNotIn(o["ids"]["parent"], gw.cancelled)  # (a minute: still waiting)
+            A.ibkr_tick(pre + 301, gw)
+            self.assertIn(o["ids"]["parent"], gw.cancelled)  # (five minutes and the price ran from it: cancelled, said)
+            gw.state[o["ids"]["parent"]] = {"status": "Cancelled", "filled": 0.0, "avg_price": 0.0}
+            A.ibkr_tick(pre + 360, gw)
+            self.assertEqual(A._get("ibkr")["orders"][o["key"]]["status"], "skipped")
+
+    def test_queued_waits_for_the_gateway_at_the_pre_market(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            gw.prices["IONQ"] = 50.0
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=self.at(2026, 10, 27, 22, 0))
+
+            def down():
+                raise ValueError("אין חיבור ל-IB Gateway")
+            A._gateway = down
+            t = self.at(2026, 10, 28, 4, 0, 10)
+            self.assertEqual(A.mentor.tick(t), [s["id"]])
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "queued")  # (tried again in a minute)
+            self.assertEqual(A.mentor.tick(t + 30), [])
+            A._gateway = lambda: gw
+            self.assertEqual(A.mentor.tick(t + 70), [s["id"]])
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "done")
+
+
+def gw_sig(A, text):
+    """The id of the mentor's signal of this message."""
+    return next(s["id"] for s in A.mentor._state()["signals"].values() if s["text"] == text)
 
 
 class AtlasStaleSignalsTest(unittest.TestCase):

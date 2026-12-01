@@ -116,8 +116,9 @@ def _ladder(stop, entry, target):
 def card_html(t, account, cid=None, mode="sim"):
     """An entry, as the owner asked (18.11.2026): everything about it in tiles, clear at a glance."""
     entry, stop, target, shares = t["entry"], t.get("stop") or t.get("stop0"), t.get("target"), t["shares"]
-    win = (target - entry) * shares if target else None
-    loss = (entry - stop) * shares
+    k = -1 if t.get("side") == "short" else 1  # (the mentor's shorts: a short gains as the price falls; 1.493)
+    win = (target - entry) * shares * k if target else None
+    loss = (entry - stop) * shares * k
     S = equity.STRATEGIES.get(t["strategy"]) or {}
     badge = lambda txt, bg, c: (f'<span style="display:inline-block;background:{bg};color:{c};border-radius:999px;'
                                 f'padding:4px 12px;font-size:13px;font-weight:700;margin:0 0 6px 6px">{txt}</span>')
@@ -352,7 +353,7 @@ class AtlasMail:
         # (the owner, 18.11.2026: a mail of its own for each entry, its subject 📈 and the stock, the rest in the body)
         label = "סימולציה" if mode == "sim" else "כסף אמיתי"
         for t, card, imgs in parts:
-            loss = (t["entry"] - (t.get("stop") or t["stop0"])) * t["shares"]
+            loss = (t["entry"] - (t.get("stop") or t["stop0"])) * t["shares"] * (-1 if t.get("side") == "short" else 1)
             preheader = f"{label} · {strategy_name(t['strategy'])} · נכנס ב-{_money(t['entry'])} · {_money(loss)} בסיכון"
             self.n._safe_send(f"📈 {t['symbol']}{_real(mode)}", shell(f"נכנס טרייד · {label}", card, self.n.url, preheader), imgs)
 

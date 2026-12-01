@@ -58,6 +58,9 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             # the entry; trailing or fixed), and whose messages count.
             "mentor_on": True, "mentor_auto": True, "mentor_stop_pct": 6.0, "mentor_trail": False,
             "mentor_author": "Raz Gamliel",
+            # (1.493; the owner, 01.12.2026: "always an IBKR trailing stop of 5%, whatever stop he gives": every mentor
+            #  trade's stop, long or short; mentor_stop_pct / mentor_trail above are no longer read)
+            "mentor_trail_pct": 5.0,
             # The live lab (livelab.py, the owner 28.10.2026): experiment 1 every day in real time on the whole
             # market (each variant's simulation); the ones the owner moves to real money trade there (lanes).
             "livelab_on": True,
@@ -109,6 +112,12 @@ NOT_MARKET = re.compile(r"\b(mortgages?|refinanc\w*|credit cards?|retire\w*|401\
 NEWS_SUMMARY_HOURS = 2
 MODEL = "claude-opus-5-5"
 
+
+
+def side_of(o):
+    """+1 for a long order record, -1 for a short (the mentor's shorts, 1.493): (exit - entry) x side x shares is its
+    profit, and its stop is under the price times the side."""
+    return -1 if o.get("side") == "short" else 1
 
 
 def live_qty(qty, price, size):
@@ -291,6 +300,11 @@ class Atlas:
                 v = float(v)
                 if not 1 <= v <= 30:
                     raise ValueError("הסטופ כשהמנטור לא נותן: בין 1% ל-30%")
+                s[k] = v
+            elif k == "mentor_trail_pct":
+                v = float(v)
+                if not 1 <= v <= 30:
+                    raise ValueError("הסטופ הנגרר של המנטור: בין 1% ל-30%")
                 s[k] = v
             elif k in ("lanes", "lanes_since"):
                 continue  # (set_lane only)
@@ -1343,7 +1357,7 @@ class Atlas:
             return
         t = {"id": o["key"], "strategy": o["strategy"], "symbol": o["symbol"], "day": o.get("entry_day"), "in": o.get("entry_day"),
              "entry": o.get("entry"), "stop": o["stop"], "stop0": o.get("stop0", o["stop"]), "target": o.get("target"),
-             "shares": o.get("filled") or o["qty"], "risk_usd": o.get("risk_usd")}
+             "shares": o.get("filled") or o["qty"], "risk_usd": o.get("risk_usd"), "side": o.get("side") or "long"}
         if kind == "open":
             self.queue_mails("live", [t], [], now)
         else:
@@ -1429,6 +1443,7 @@ class Atlas:
         self.status.update(ibkr_error=None, ibkr_account=accounts[0], ibkr_ts=now)
         acc = self._read_account(gw, mode, now)
         self._grow_stops(gw, st, acc, now)
+        self._follow_trails(st, acc)
         book = self.paper_book()
         t = dt.datetime.fromtimestamp(now, NY)
         session = in_session(t, (9, 28))
@@ -1545,6 +1560,19 @@ class Atlas:
                                  + f" (באינטראקטיב: {o['ib_status']}{' · ' + o['ib_why'] if o.get('ib_why') else ''})")
                         self.ibkr_alert("הוראת שוק לא התמלאה ובוטלה", o["why"], o["symbol"], now)
                         continue
+                    if (not fill and o.get("strategy") == "mentor" and o.get("limit") and o.get("session") in ("pre", "post") and not o.get("ext_cancel")
+                            and now - o["sent"] > self.EXT_STUCK and par and par["status"] not in ("Filled", "Cancelled", "ApiCancelled", "Inactive")):
+                        # (1.493: the mentor's marketable limit outside the session, not filled in EXT_STUCK seconds: the
+                        #  price ran from it. Cancelled at IBKR (its legs with it); what filled of it, if any, stays a
+                        #  position at the next look, as every cancelled entry with a fill)
+                        try:
+                            gw.cancel(o["ids"]["parent"])
+                        except Exception as e:
+                            log.warning("IBKR cancel of the mentor's limit %s: %s", o["key"], e)
+                        o["ext_cancel"] = now
+                        self.ibkr_alert("כניסה של המנטור מחוץ לשעות המסחר לא התמלאה ובוטלה",
+                                        f"לימיט ${o['limit']:,.2f} לא התמלא תוך {self.EXT_STUCK // 60} דקות", o["symbol"], now)
+                        continue
                     if not par:
                         # (IBKR no longer lists it: a reconnect forgets the session's finished orders. Whether it filled
                         # is its own execution's to say, never the stock's position in the account, which may be the
@@ -1577,7 +1605,7 @@ class Atlas:
                                  entry_day=o.get("entry_day") if o.get("manual") else
                                  t.date().isoformat() if session or t.hour >= 16 else o.get("entry_day"))
                         o["entry_day"] = o["entry_day"] or t.date().isoformat()
-                        o["risk_usd"] = round(max(0.0, price - o["stop"]) * o["filled"], 2)
+                        o["risk_usd"] = round(max(0.0, (price - o["stop"]) * side_of(o)) * o["filled"], 2)  # (a short's stop is above)
                         if o["ids"].get("target") and o["rr"]:
                             o["target"] = round(price + o["rr"] * (price - o["stop"]), 2)  # (from the real entry)
                             try:
@@ -1593,30 +1621,39 @@ class Atlas:
                         o.update(status="skipped", why=("לא הגיעה למחיר הכניסה עד הסגירה" if o.get("order")
                                                         else "המניה פתחה מעל התקרה (לא רודפים)" if o["ceiling"] else par["status"]))
                     continue
+                ex = (o.get("ids") or {}).get("exit")
+                if (o.get("exit_limit") and ex and not o.get("exit_alerted") and now - (o.get("exit_sent") or now) > self.EXT_STUCK
+                        and (known.get(ex) or {}).get("status") not in ("Filled", None)):
+                    # (1.493: the mentor's way out outside the session, a limit, not filled: said, once. Its stop was taken
+                    #  off when it was sent, so the owner must know)
+                    o["exit_alerted"] = now
+                    self.ibkr_alert("יציאה של המנטור מחוץ לשעות המסחר לא התמלאה",
+                                    f"לימיט ${o['exit_limit']:,.2f} ממתין כבר {self.EXT_STUCK // 60} דקות, והפוזיציה בלי סטופ", o["symbol"], now)
                 if self._gone(gw, o, known, held, now):
                     continue
                 for leg, why in (("stop", "stop"), ("target", "target"), ("exit", o.get("exit_why") or "time")):
                     x = known.get(o["ids"].get(leg)) if o["ids"].get(leg) else None
                     if x and x["status"] == "Filled":
-                        exit_ = x["avg_price"]
-                        why = ("trail" if o["stop"] > o["entry"] else "breakeven" if abs(o["stop"] - o["entry"]) < 0.01 else "stop") if leg == "stop" else why
+                        exit_, k = x["avg_price"], side_of(o)  # (a short gains as the price falls: 1.493)
+                        why = ("trail" if (o["stop"] - o["entry"]) * k > 0 else "breakeven" if abs(o["stop"] - o["entry"]) < 0.01 else "stop") if leg == "stop" else why
                         fee = 2 * max(1.0, 0.005 * o["filled"])
                         o.update(status="closed", exit=round(exit_, 2), why=why, closed=now,
-                                 pnl=round((exit_ - o["entry"]) * o["filled"] - fee, 2))
+                                 pnl=round((exit_ - o["entry"]) * k * o["filled"] - fee, 2))
                         self._live_mail(o, "close", now)
                         if leg != "exit":  # (the adds under its stop: their shares went with it)
                             for a in orders.values():
                                 if (a is not o and a["symbol"] == o["symbol"] and a["status"] == "open" and a.get("mode", "paper") == mode
+                                        and side_of(a) == k
                                         and not (a.get("ids") or {}).get("stop") and not (a.get("ids") or {}).get("exit")):
                                     a.update(status="closed", exit=round(exit_, 2), why=why, closed=now,
-                                             pnl=round((exit_ - a["entry"]) * a["filled"] - 2 * max(1.0, 0.005 * a["filled"]), 2))
+                                             pnl=round((exit_ - a["entry"]) * k * a["filled"] - 2 * max(1.0, 0.005 * a["filled"]), 2))
                         break
         # 3. The stop as the simulation's, and the simulation's time exits.
         if book:
             sim_open = {x.get("id"): x for x in book["open"]}
             sim_closed = {x["id"]: x for x in book["trades"][-300:]}
             for o in [x for x in orders.values() if x["status"] == "open" and x.get("mode", "paper") == mode
-                      and (x.get("ids") or {}).get("stop")]:
+                      and (x.get("ids") or {}).get("stop") and x.get("strategy") != "mentor"]:  # (the mentor's: no twin)
                 sid = f"{o['strategy']}:{o['symbol']}:{o.get('entry_day')}"
                 s_t = sim_open.get(sid)
                 try:
@@ -2048,15 +2085,16 @@ class Atlas:
                 raise ValueError(f"כבר יש סטופ על {symbol} (${pos['stop']:,.2f})")
             q = self.quotes.get(symbol)
             price = q["price"] if q and now - q.get("ts", 0) <= 120 else pos["price"]
-            stop = round(price * (1 - pct / 100), 2)
+            short = pos["shares"] < 0  # (a short's stop: a buy above the price; 1.493)
+            stop = round(price * (1 + pct / 100 if short else 1 - pct / 100), 2)
             try:
-                oid = gw.place_stop(symbol, pos["shares"], stop, pct if kind == "trail" else None)
+                oid = gw.place_stop(symbol, abs(pos["shares"]), stop, pct if kind == "trail" else None, **({"action": "BUY"} if short else {}))
             except Exception as e:
                 self.ibkr_alert("הצבת סטופ", f"{type(e).__name__}: {e}", symbol, now)
                 raise ValueError(f"אינטראקטיב: {type(e).__name__}: {e}"[:300])
             self._read_account(gw, mode, now)
             self._patch_stop(symbol, stop, {"id": oid, "mine": True, "trail": kind == "trail", "pct": pct if kind == "trail" else None})
-        what = f"סטופ נגרר {pct:g}%" if kind == "trail" else f"סטופ ב-${stop:,.2f} ({pct:g}% מתחת)"
+        what = f"סטופ נגרר {pct:g}%" if kind == "trail" else f"סטופ ב-${stop:,.2f} ({pct:g}% {'מעל' if short else 'מתחת'})"
         self.note("ibkr", f"🛡️ הוצב סטופ: {symbol}", what, now=now)
         log.warning("IBKR (the owner's): stop on %s: %s", symbol, what)
         return {"order": oid, "stop": stop, "kind": kind, "pct": pct}
@@ -2086,7 +2124,7 @@ class Atlas:
         before = so["price"]
         try:
             if so.get("trail"):
-                pct = round(max(0.1, (price - stop) / price * 100), 2)
+                pct = round(max(0.1, abs(price - stop) / price * 100), 2)  # (a short's is above the price: 1.493)
                 ok = gw.modify(so["id"], trailingPercent=pct, trailStopPrice=stop)
             else:
                 ok = gw.modify(so["id"], auxPrice=stop)
@@ -2097,15 +2135,18 @@ class Atlas:
             raise ValueError("הסטופ כבר לא יושב באינטראקטיב (אולי בוצע או בוטל)")
         self._patch_stop(symbol, stop, {"pct": pct} if so.get("trail") else None)
         up = stop > before
-        self.note("ibkr", f"🛡️ הסטופ {'הודק' if up else 'הורד'}: {symbol}", f"ל-${stop:,.2f}" + (" · ממשיך להיגרר עם המניה" if so.get("trail") else ""), now=now)
-        return {"stop": stop, "orders": 1, "up": up}
+        tight = up == (pos["shares"] > 0)  # (a short's stop tightens down)
+        self.note("ibkr", f"🛡️ הסטופ {'הודק' if tight else 'הורד' if pos['shares'] > 0 else 'הורחק'}: {symbol}", f"ל-${stop:,.2f}" + (" · ממשיך להיגרר עם המניה" if so.get("trail") else ""), now=now)
+        return {"stop": stop, "orders": 1, "up": up, "tight": tight}
 
-    def tighten_stop(self, symbol, stop, now=None):
+    def tighten_stop(self, symbol, stop, now=None, book=None):
         """The owner drags a position's stop on its bar (02.11.2026: "tighten it while it keeps rising by itself"; and the
         same day: "lower it too, and it stays managed, still rising with the stock"): up or down, under the price now.
         At IBKR the resting stop moves there (a trailing one keeps trailing, at the new distance: closer when raised,
         wider when lowered); the simulation's twin takes the same stop and distance, so the brain goes on managing it
-        from there: it rises by itself with every new high, at the new distance, and never comes down on its own."""
+        from there: it rises by itself with every new high, at the new distance, and never comes down on its own.
+        (1.493, the mentor's: a short's stop is above the price, tightened down; one trailing by a percent keeps trailing
+        by the percent of the new distance. book: the tab it was dragged in, when the stock is in two books.)"""
         now = now or time.time()
         stop = round(float(stop), 2)
         q = self.quotes.get(symbol)
@@ -2115,22 +2156,34 @@ class Atlas:
             st = self._get("ibkr", {"orders": {}})
             mine = [o for o in st["orders"].values() if o["symbol"] == symbol and o["status"] == "open"
                     and (o.get("ids") or {}).get("stop")]
+            if book in ("atlas", "mentor"):
+                mine = [o for o in mine if (o.get("strategy") == "mentor") == (book == "mentor")]
+            if len({side_of(o) for o in mine}) > 1:
+                raise ValueError(f"ב-{symbol} יש לונג ושורט: מזיזים את הסטופ מהטאב של כל אחד")
             if price is None:
                 mode = self.settings().get("ibkr_mode", "paper")
                 pos = next((p for p in (self._read_account(gw, mode, now) or {}).get("positions") or [] if p["symbol"] == symbol), None)
                 price = pos and pos["price"]
-            if not price or stop >= price * 0.999:
-                raise ValueError(f"הסטופ חייב להיות מתחת למחיר עכשיו (${price or 0:,.2f})")
+            cached = next((p for p in (self.status.get("ibkr_acct") or {}).get("positions") or [] if p["symbol"] == symbol), None)
+            k = side_of(mine[0]) if mine else (-1 if cached and cached["shares"] < 0 else 1)
+            if not price or (stop <= price * 1.001 if k < 0 else stop >= price * 0.999):
+                raise ValueError(f"הסטופ חייב להיות {'מעל' if k < 0 else 'מתחת ל'}מחיר עכשיו (${price or 0:,.2f})")
             if stop <= 0.01:
                 raise ValueError("הסטופ חייב להיות מעל $0")
             if not mine:  # (the owner's own position: its own stop)
                 return self._move_own_stop(gw, symbol, stop, price, now)
-            changed, before = [], max(o["stop"] for o in mine)
+            changed = []
+            before = max(o["stop"] for o in mine) if k > 0 else min(o["stop"] for o in mine)
             for o in mine:
                 if abs(stop - o["stop"]) < 0.005:
                     continue
                 try:
-                    if o.get("trail"):
+                    if o.get("trail_pct"):  # (IBKR's trailing percent: the new distance as a percent, still trailing)
+                        pct = round(max(0.1, abs(price - stop) / price * 100), 2)
+                        ok = gw.modify(o["ids"]["stop"], trailingPercent=pct, trailStopPrice=stop)
+                        if ok:
+                            o["trail_pct"] = pct
+                    elif o.get("trail"):
                         dist = round(max(0.01, price - stop), 2)
                         ok = gw.modify(o["ids"]["stop"], auxPrice=dist, trailStopPrice=stop)
                         if ok:
@@ -2147,19 +2200,23 @@ class Atlas:
                 raise ValueError(f"הסטופ כבר ב-${before:,.2f}")
             self._set("ibkr", st)
             self._patch_stop(symbol, stop)
-        # (the twin takes it both ways: were it left higher, the live stop would be raised back to it on the next pass)
-        with self.lock:
-            book = self.paper_book()
-            if book:
-                for t in book["open"]:
-                    if t["symbol"] == symbol:
-                        t["stop"] = stop
-                        t["dist"] = round(max(0.01, max(t.get("best", price), price) - stop), 4)
-                self._set("paper", book)
+        # (the twin takes it both ways: were it left higher, the live stop would be raised back to it on the next pass;
+        #  the mentor's have none)
+        if any(o.get("strategy") != "mentor" for o in changed):
+            with self.lock:
+                paper = self.paper_book()
+                if paper:
+                    for t in paper["open"]:
+                        if t["symbol"] == symbol:
+                            t["stop"] = stop
+                            t["dist"] = round(max(0.01, max(t.get("best", price), price) - stop), 4)
+                    self._set("paper", paper)
         up = stop > before
-        self.note("ibkr", f"🛡️ הסטופ {'הודק' if up else 'הורד'}: {symbol}", f"ל-${stop:,.2f} · ממשיך לעלות לבד עם המניה", now=now)
-        log.warning("IBKR (the owner's): stop of %s %s to %.2f", symbol, "tightened" if up else "lowered", stop)
-        return {"stop": stop, "orders": len(changed), "up": up}
+        tight = (stop - before) * k > 0
+        self.note("ibkr", f"🛡️ הסטופ {'הודק' if tight else 'הורד' if k > 0 else 'הורחק'}: {symbol}",
+                  f"ל-${stop:,.2f} · ממשיך {'לעלות' if k > 0 else 'לרדת'} לבד עם המניה", now=now)
+        log.warning("IBKR (the owner's): stop of %s %s to %.2f", symbol, "tightened" if tight else "loosened", stop)
+        return {"stop": stop, "orders": len(changed), "up": up, "tight": tight}
 
     TEST_HOLD = 25  # seconds the test share is held
 
@@ -2285,7 +2342,7 @@ class Atlas:
             mine = [o for o in (atl if book == "atlas" else men if book == "mentor" else []) if (o.get("ids") or {}).get("stop")]
             legs = lambda os_: [i for o in os_ for leg, i in (o.get("ids") or {}).items() if leg in ("stop", "target") and i]
             whole = have[book] >= abs(pos["shares"]) - 1e-6  # (one book holds it all: the stop resting on it is its own)
-            own_stop = max((o["stop"] for o in mine), default=None) if book != "manual" else None
+            own_stop = (max if long else min)((o["stop"] for o in mine), default=None) if book != "manual" else None  # (a short's nearest is the lowest: 1.493)
             stop = (pos.get("stop") or own_stop) if whole else (own_stop if book != "manual" else pos.get("stop"))
             q = self.quotes.get(symbol)
             price = q["price"] if q and now - q.get("ts", 0) <= 120 else (pos.get("price") or self._price_now(symbol))
@@ -2311,7 +2368,7 @@ class Atlas:
             elif mine:  # (Atlas' or the mentor's position: theirs, under its stop; the system manages them from here)
                 base = max(mine, key=lambda o: o["sent"])
                 key = f"add:{mode}:{symbol}:{int(now)}"
-                st["orders"][key] = {"key": key, "strategy": base["strategy"], "symbol": symbol, "qty": add, "stop": round(stop, 2),
+                st["orders"][key] = {"key": key, "strategy": base["strategy"], "symbol": symbol, "side": base.get("side") or "long", "qty": add, "stop": round(stop, 2),
                                      "order": None, "ceiling": None, "target": None, "rr": None, "ids": {"parent": oid},
                                      "status": "sent", "sent": now, "signal_day": base.get("signal_day"),
                                      "entry_day": dt.datetime.fromtimestamp(now, NY).date().isoformat(), "manual": f"add {pct:.0%}",
@@ -2345,15 +2402,17 @@ class Atlas:
         since = o.setdefault("gone_since", now)
         if now - since < self.GONE_AFTER:
             return False
-        sold = None
+        sold, k = None, side_of(o)
         try:
-            sold = {norm(k): v for k, v in ((getattr(gw, "sells", None) or (lambda: {}))() or {}).items()}.get(norm(o["symbol"]))
+            # (a short went out by a buy: 1.493)
+            got = (getattr(gw, "sells", None) or (lambda *a: {}))(*(() if k > 0 else ("BOT",))) or {}
+            sold = {norm(s): v for s, v in got.items()}.get(norm(o["symbol"]))
         except Exception as e:
             log.warning("IBKR sells: %s", e)
         exit_ = sold[1] if sold else o["stop"]
         fee = 2 * max(1.0, 0.005 * o["filled"])
-        o.update(status="closed", exit=round(exit_, 2), closed=now, pnl=round((exit_ - o["entry"]) * o["filled"] - fee, 2),
-                 why=("trail" if exit_ > o["entry"] + 0.005 else "breakeven" if abs(exit_ - o["entry"]) <= 0.005 else "stop")
+        o.update(status="closed", exit=round(exit_, 2), closed=now, pnl=round((exit_ - o["entry"]) * k * o["filled"] - fee, 2),
+                 why=("trail" if (exit_ - o["entry"]) * k > 0.005 else "breakeven" if abs(exit_ - o["entry"]) <= 0.005 else "stop")
                  if not sold else "manual", gone=True, estimated=not sold)
         o.pop("gone_since", None)
         for leg in ("stop", "target", "exit"):
@@ -2367,6 +2426,7 @@ class Atlas:
         self._live_mail(o, "close", now)
         return True
 
+    EXT_STUCK = 300  # seconds the mentor's marketable limit outside the session may wait to fill (1.493)
     STUCK = 30  # seconds a market order of the owner's may wait in the session: then cancelled, and the page back as it was
     SOON = (3, 10, 25, 35)  # seconds after an order of the owner's: IBKR looked at again (its fill on the page in seconds)
 
@@ -2441,6 +2501,17 @@ class Atlas:
                 self.ibkr_alert("הגדלה לא התמלאה ובוטלה", f"לא התמלאה תוך {self.STUCK} שניות (באינטראקטיב: {a['ib']})", a["symbol"], now)
             elif now - a["sent"] > 3 * 86400:
                 adds.pop(k)
+
+    def _follow_trails(self, st, acc):
+        """The mentor's trailing stops (1.493): IBKR moves them itself, tick by tick; each record follows where IBKR has its
+        stop now (the bar, the risk, a close's "trail" read it), only ever the way it trails."""
+        stops = (acc or {}).get("stops") or {}
+        for o in st["orders"].values():
+            if o["status"] != "open" or not o.get("trail_pct"):
+                continue
+            at = stops.get((o.get("ids") or {}).get("stop"))
+            if at and (at - o["stop"]) * side_of(o) > 0.005:
+                o["stop"] = round(at, 2)
 
     def _grow_stops(self, gw, st, acc, now):
         """An owner's position he added to: once the new shares are in, its stop on all of them (kept 3 days at most)."""
@@ -3042,7 +3113,12 @@ class Atlas:
                 moved += (q["price"] - p["price"]) * p["shares"]
                 p = {**p, "price": q["price"], "value": q["price"] * p["shares"],
                      "unrealized": (q["price"] - p["avg_cost"]) * p["shares"]}
-            mine = [x for x in orders if x["symbol"] == p["symbol"] and x["status"] == "open"]
+            # (a short's shares are below zero, IBKR's way: the mentor's shorts, 1.493. Each book's part is signed the same,
+            #  so value, profit and risk (price - cost) x shares come out right for both; only orders of the position's
+            #  own side count as its owners'. Until then a short in the account was in none of the three books)
+            k = -1 if p["shares"] < 0 else 1
+            n_sh = abs(p["shares"])
+            mine = [x for x in orders if x["symbol"] == p["symbol"] and x["status"] == "open" and side_of(x) == k]
             # (three hands in one account: Atlas' orders, the mentor's (mentor.py) and the owner's own buys)
             atl = [x for x in mine if x.get("strategy") != "mentor"]
             men = [x for x in mine if x.get("strategy") == "mentor"]
@@ -3050,8 +3126,10 @@ class Atlas:
             stop = p.get("stop") or (o and o.get("stop"))
             ours_a, ours_m = sum(x.get("filled") or 0 for x in atl), sum(x.get("filled") or 0 for x in men)
             ours = ours_a + ours_m
-            sys_sh = min(ours_a, p["shares"])
-            men_sh = min(ours_m, max(0.0, p["shares"] - sys_sh))
+            sys_sh = k * min(ours_a, n_sh)
+            men_sh = k * min(ours_m, max(0.0, n_sh - abs(sys_sh)))
+            tight = max if k > 0 else min  # (the stop nearest the price: the highest under a long, the lowest over a short)
+            loose = min if k > 0 else max
             X = (self.__dict__.get("ext_quotes") or {}).get(p["symbol"])
             own = self.day_price(p["symbol"], now) if by_hour else None  # (outside the session: today by the prices themselves)
             # (the percent "from the close": the last close before this trading, yesterday's in the pre-market, today's after it)
@@ -3063,12 +3141,13 @@ class Atlas:
                               "prev_close": prev, "sys_shares": sys_sh, "sys_cost": avg(atl), "man_shares": p["shares"] - sys_sh - men_sh,
                               "atlas_strategy": atl and max(atl, key=lambda x: x["sent"])["strategy"],
                               "atlas_day": atl and max(atl, key=lambda x: x["sent"]).get("entry_day"),
-                              "atlas_stop": max((x["stop"] for x in atl), default=None),
+                              "atlas_stop": tight((x["stop"] for x in atl), default=None),
                               # (where the stop started, at the entry, and the target: the positions' bar, 30.10.2026)
-                              "atlas_stop0": min((x.get("stop0") or x["stop"] for x in atl), default=None),
+                              "atlas_stop0": loose((x.get("stop0") or x["stop"] for x in atl), default=None),
                               "atlas_target": next((x.get("target") for x in sorted(atl, key=lambda x: -x["sent"]) if x.get("target")), None),
-                              "men_stop0": min((x.get("stop0") or x["stop"] for x in men), default=None),
-                              "men_shares": men_sh, "men_cost": avg(men), "men_stop": max((x["stop"] for x in men), default=None),
+                              "men_stop0": loose((x.get("stop0") or x["stop"] for x in men), default=None),
+                              "men_shares": men_sh, "men_cost": avg(men), "men_stop": tight((x["stop"] for x in men), default=None),
+                              "side": "short" if k < 0 else "long",
                               "men_day": men and max(men, key=lambda x: x["sent"]).get("entry_day"),
                               "men_target": next((x.get("target") for x in men if x.get("target")), None),
                               "men_units": round(sum(x.get("units") or 0 for x in men), 3),
@@ -3083,7 +3162,7 @@ class Atlas:
                               "day_price": own and own["price"], "day_base": own and own["base"], "day_ext": bool(own and own["ext"]),
                               "day_base_day": own and own["base_day"],
                               "source": ("mentor" if not ours_a else "system" if not ours_m else "mixed")
-                              if ours >= p["shares"] - 1e-6 and ours else "mixed" if ours else "manual",
+                              if ours >= n_sh - 1e-6 and ours else "mixed" if ours else "manual",
                               "risk": (max(0.0, (p["avg_cost"] - stop) * p["shares"]) if stop else abs(p["value"])),
                               # (what the system bought, against what IBKR says the account holds)
                               "ours": ours,
@@ -3111,6 +3190,11 @@ class Atlas:
                             "stop": round(entry * (1 - x["trail"] / 100 if long else 1 + x["trail"] / 100), 2) if entry and x.get("trail") else None,
                             "price": q and q.get("price"), "ib": x.get("ib"), "filled": x.get("filled") or 0})
         books["manual"]["pending"] = waiting
+        try:  # (the mentor's entries not in yet, in his table greyed, as Atlas': 1.493)
+            books["mentor"]["pending"] = self.mentor.pending(orders, now)
+        except Exception as e:
+            log.warning("The mentor's waiting entries: %s", e)
+            books["mentor"]["pending"] = []
         # (Atlas' own entries not in yet, in the robot's table greyed: the owner, 27.11.2026, "I don't want a list of entry
         #  stocks waiting: from now on every entry order appears in our bot's table of trades, half transparent, so I can
         #  understand what got in and what didn't")
@@ -3156,8 +3240,8 @@ class Atlas:
         def part(kind):
             rows = []
             for p in positions:
-                sh = p[SH[kind]]
-                if sh <= 1e-9:
+                sh = p[SH[kind]]  # (signed: below zero for a short, 1.493)
+                if abs(sh) <= 1e-9:
                     continue
                 cost = {"atlas": p["sys_cost"], "mentor": p["men_cost"]}.get(kind) or p["avg_cost"]
                 stop = {"atlas": p.get("atlas_stop"), "mentor": p.get("men_stop")}.get(kind) or p.get("stop")
@@ -3167,17 +3251,17 @@ class Atlas:
                 prev = p["day_base"] if own else p.get("prev_close")
                 base = cost if kind != "manual" and day == today else prev  # (bought today: its day starts at the entry)
                 day_usd = (px - base) * sh if base else None
-                day_pct = px / base - 1 if base else None
+                day_pct = (px / base - 1) * (1 if sh > 0 else -1) if base else None
                 if kind == "manual" and not own and p.get("daily") is not None and p["shares"]:
                     # (the owner's own: IBKR's own figure for today, which knows when he bought; 09.11.2026)
                     day_usd = p["daily"] * sh / p["shares"]
-                    day_pct = day_usd / (p["price"] * sh - day_usd) if p["price"] * sh - day_usd else None
+                    day_pct = day_usd / abs(p["price"] * sh - day_usd) if p["price"] * sh - day_usd else None
                 ext = p.get("ext") and dict(p["ext"], usd=(p["ext"]["price"] - p["price"]) * sh)  # (this book's shares)
                 rows.append({**p, "shares": sh, "avg_cost": cost, "value": p["price"] * sh, "unrealized": (p["price"] - cost) * sh,
                              "ext": ext, "value_now": px * sh, "unrealized_now": (px - cost) * sh,
                              "day_usd": day_usd, "day_pct": day_pct, "stop": stop, "day": day,
                              "source": {"atlas": "system", "mentor": "mentor"}.get(kind, "manual"),
-                             "risk": max(0.0, (cost - stop) * sh) if stop else p["price"] * sh,
+                             "risk": max(0.0, (cost - stop) * sh) if stop else abs(p["price"] * sh),  # (a short without a stop: all of it)
                              "strategy": {"atlas": p.get("atlas_strategy"), "mentor": "mentor"}.get(kind),
                              "target": {"atlas": p.get("atlas_target"), "mentor": p.get("men_target")}.get(kind),
                              "stop0": {"atlas": p.get("atlas_stop0"), "mentor": p.get("men_stop0")}.get(kind),
@@ -3382,6 +3466,10 @@ class Atlas:
                 self.live_tick()
             except Exception as e:
                 log.warning("Atlas live loop: %s", e)
+            try:  # (the mentor's armed prices: the gold's, bitcoin's... underlying, and in the pre-market and after the close; 1.493)
+                self.mentor.poll()
+            except Exception as e:
+                log.warning("Mentor prices: %s", e)
             stop.wait(self.LIVE_EVERY)
 
     def livelab_loop(self, stop):
