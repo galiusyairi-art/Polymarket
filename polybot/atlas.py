@@ -162,6 +162,7 @@ class Atlas:
             self._set("live_max_open_30", True)
         self._focus_once()
         self._regime_once()
+        self._burst_shadow_once()
 
     # The owner, 24.11.2026, of no entry since 19.11 ("why were there no entries lately?"): the market's filter, the S&P
     # under its 200-day average since 18.11, shut every signal out (27 on the last day). On the five years of daily bars
@@ -207,6 +208,46 @@ class Atlas:
         since = self.status.get("ibkr_down_since")
         return {"on": bool(self.settings().get("ibkr_on")), "up": not since,
                 "kind": self.status.get("ibkr_down_kind") if since else None, "down_for": int(now - since) if since else 0}
+
+    def _burst_shadow_once(self):
+        """(1.500; the owner, 03.12.2026, on the panel's finding: burst_id, 203 real orders and 6 fills, its edge no better
+        than a random entry in 9 years and negative in the last 6 months: "burst_id to a shadow card") Once: out of real
+        money, kept in the simulation (its shadow); its entries still waiting at IBKR are cancelled (_burst_cancel)."""
+        if self._get("burst_shadow_20261203") or self._get("settings") is None:
+            return
+        s = self.settings()
+        L = self.lanes(s)
+        if "burst_id" in L["live"]:
+            L["live"]["burst_id"] = "out"
+            if L["sim"].get("burst_id") != "on":  # (the shadow is the simulation's: paper only)
+                L["sim"]["burst_id"] = "on"
+                s.setdefault("strategies", {})["burst_id"] = True
+                s.setdefault("lanes_since", {}).setdefault("sim", {})["burst_id"] = dt.datetime.now(NY).date().isoformat()
+            s["lanes"] = L
+            self._set("settings", s)
+            self.note("lane", "💵 כסף אמיתי · burst_id", "הוצאה לכרטיס צל: ממשיכה רק בסימולציה (ההחלטה שלך, 03.12)")
+        self._set("burst_shadow_20261203", True)
+        log.warning("Atlas: burst_id out of real money (a shadow card)")
+
+    def _burst_cancel(self, now, gateway=None):
+        """burst_id's real entries still waiting at IBKR, cancelled, after it left real money (1.500): tried at each pass
+        till none is left; a failure (the gateway down) waits for the next."""
+        if self._get("burst_cancel_done") or not self._get("burst_shadow_20261203"):
+            return
+        if self.lanes()["live"].get("burst_id") == "on":  # (the owner put it back himself: his)
+            self._set("burst_cancel_done", True)
+            return
+        st = self._get("ibkr", {"orders": {}})
+        left = [k for k, o in st["orders"].items() if o.get("strategy") == "burst_id" and o.get("status") == "sent"
+                and not o.get("manual") and not o.get("filled")]
+        for k in left:
+            try:
+                self.cancel_order(k, now=now, gateway=gateway)
+            except ValueError as e:
+                log.warning("Atlas: cancelling burst_id's %s: %s", k, e)
+                if "אינטראקטיב:" in str(e):
+                    return  # (IBKR didn't answer: at the next pass)
+        self._set("burst_cancel_done", True)
 
     def _focus_once(self):
         if self._get("focus_20261123") or self._get("settings") is None:
@@ -427,6 +468,7 @@ class Atlas:
                 book["pending"] = [tuple(x) for x in book["pending"]]
                 equity.step(book, prepared, d, plans, port, signals=True, active=active)
             if days:
+                self._shadow_pullback(prepared, days, plans, port)
                 book["skipped"] = book.get("skipped", [])[-100:]
                 self._set("paper", book)
                 # The trades that opened and closed, for the mails (a trade opened and closed in the days
@@ -436,6 +478,38 @@ class Atlas:
                 opened += [{**t, "day": t["in"]} for t in closed if t["id"] not in before_open]
                 self.queue_mails("sim", opened, closed)
                 log.warning("Atlas: the simulation is at %s (%d open, %d closed)", book["last"], len(book["open"]), len(book["trades"]))
+
+    # The shadow card of the pullback's entry (1.500; the owner, 03.12.2026, "yes" to the panel's card): every evening's
+    # pullback signals, whatever the simulation had room for, each with its limit now (close - limit_atr ATR) and the
+    # card's (close - SHADOW_PB_ATR ATR). Nothing is sent. Read through the research route (view=atlas_orders,
+    # "shadow_pb"); the verdict by the rules in STATUS.md, against the days' real bars.
+    SHADOW_PB_ATR = 0.25
+    SHADOW_PB_KEEP = 600
+
+    def _shadow_pullback(self, prepared, days, plans, port):
+        P = plans.get("pullback")
+        if not P:
+            return
+        rows = self._get("shadow_pb") or {}
+        for d in days:
+            try:
+                sigs = equity.signals_for(prepared, d, {"pullback": P}, port)
+            except Exception as e:
+                log.warning("Atlas: the pullback's shadow card on %s: %s", d, e)
+                continue
+            for kind, sym, stop, ceiling, order in sigs:
+                p = prepared.get(sym)
+                i = p and p["index"].get(d)
+                if i is None or not p["atr"][i]:
+                    continue
+                c, a = p["c"][i], p["atr"][i]
+                rows[f"pullback:{sym}:{d}"] = {"symbol": sym, "day": d, "close": round(c, 4), "atr": round(a, 4),
+                                               "limit": order[1] if order and order[0] == "limit" else None,
+                                               "limit_atr": P.get("limit_atr"), "shadow": round(c - self.SHADOW_PB_ATR * a, 2),
+                                               "stop": round(stop, 2), "ceiling": ceiling and round(ceiling, 2)}
+        if len(rows) > self.SHADOW_PB_KEEP:
+            rows = dict(sorted(rows.items(), key=lambda kv: kv[1]["day"])[-self.SHADOW_PB_KEEP:])
+        self._set("shadow_pb", rows)
 
     def run_audit(self, now=None):
         """The audit of every calculation (equity.audit_trades), on the server's own data: the backtest of the
@@ -1377,6 +1451,31 @@ class Atlas:
             want = prev_trading_day(want)  # (a holiday has no close of its own: the trading day before's, 27.11.2026)
         return str(book.get("last") or "") >= want.isoformat()
 
+    def _unfilled_why(self, o):
+        """Why an entry order ended unfilled, by its session's bar (1.500; the panel of 03.12.2026: PANW, NET and ZS opened
+        9-12% up, past their buy-stop's limit, and would have read "didn't reach the entry price")."""
+        why = "לא הגיעה למחיר הכניסה עד הסגירה"
+        try:
+            kind, price = o["order"][0], float(o["order"][1])
+            p = self.eq.prepared.get(o["symbol"])
+            sent = dt.datetime.fromtimestamp(o["sent"], NY)
+            d = sent.date()
+            if not is_trading_day(d) or (sent.hour, sent.minute) >= close_hm(d):
+                d = next_trading_day(d)
+            if not p or d.isoformat() not in p["day"]:
+                return why
+            i = p["day"].index(d.isoformat())
+            if kind == "stop" and p["h"][i] >= price:
+                cap = o.get("ceiling")
+                if cap and p["l"][i] > cap:
+                    return "המניה קפצה מעל התקרה: הגיעה לטריגר אבל לא רודפים"
+                return "הגיעה לטריגר ולא התמלאה (בדוק באינטראקטיב)"
+            if kind == "limit" and p["l"][i] <= price:
+                return "המחיר נגע בלימיט ולא התמלאה (בדוק באינטראקטיב)"
+        except Exception:
+            pass
+        return why
+
     @staticmethod
     def _entry_expired(o, now):
         """An entry order's day is over (they are all for one session: the open's, a buy-stop's, a limit's): the
@@ -1393,7 +1492,13 @@ class Atlas:
         stop moved as the simulation's, a sale at the next open when the simulation left on time) and
         record each trade beside the simulation's. Paper accounts only."""
         with self.ib_lock:
-            return self._ibkr_tick(now, gateway)
+            out = self._ibkr_tick(now, gateway)
+        if self.settings().get("ibkr_on") and self.ibkr is not None:
+            try:
+                self._burst_cancel(now or time.time(), gateway or self.ibkr)
+            except Exception as e:
+                log.warning("Atlas: burst_id's cancels: %s", e)
+        return out
 
     def _ibkr_tick(self, now=None, gateway=None):
         from . import ibkr
@@ -1623,7 +1728,7 @@ class Atlas:
                         o.update(status="skipped", why="אינטראקטיב דחתה את ההזמנה")
                         self.ibkr_alert("אינטראקטיב דחתה הזמנת כניסה", par.get("why") or "Inactive", o["symbol"], now)
                     elif par and par["status"] in ("Cancelled", "ApiCancelled") and not par["filled"]:
-                        o.update(status="skipped", why=("לא הגיעה למחיר הכניסה עד הסגירה" if o.get("order")
+                        o.update(status="skipped", why=(self._unfilled_why(o) if o.get("order")
                                                         else "המניה פתחה מעל התקרה (לא רודפים)" if o["ceiling"] else par["status"]))
                     continue
                 if (o.get("strategy") == "mentor" and (o.get("ids") or {}).get("exit")
@@ -2551,7 +2656,12 @@ class Atlas:
                 held[key] = {"why": guard, "ts": now}
                 return None
             return skip(guard)
-        est = ceiling or (order[1] if order else None) or (p["c"][-1] if p else None)
+        # (1.500, the panel of 03.12.2026: a limit entry never pays more than its limit, so it is sized, its stop capped and
+        #  its target set from the limit, as the simulation does from its entry. Till then from the ceiling, close + 1 ATR,
+        #  1.5 ATR above a pullback's limit: in 18 of 33 real orders the stop was at or above the limit, and a fill was
+        #  sold again within a minute, its target below what it paid)
+        est = ((order[1] if order and order[0] == "limit" else None) or ceiling or (order[1] if order else None)
+               or (p["c"][-1] if p else None))
         if not est or est <= stop:
             return None
         qty = int(min(port["account"] * port["risk_pct"] / 100 / (est - stop), port["max_position"] / est))
@@ -2700,7 +2810,8 @@ class Atlas:
                              int(S.get("live_max_open") or self.port()["max_open"]))
         return [x for x in out[:max(0, room)]] + [x for x in out[max(0, room):] if f"{x[0]}:{x[1]}:{book['last']}" in keys]
 
-    NOT_FILLED = ("לא התמלאה עד הסגירה", "לא הגיעה למחיר הכניסה עד הסגירה")
+    NOT_FILLED = ("לא התמלאה עד הסגירה", "לא הגיעה למחיר הכניסה עד הסגירה",
+                  "המחיר נגע בלימיט ולא התמלאה (בדוק באינטראקטיב)")
 
     def _carried_live(self, orders, mode, on, prepared, last, taken):
         """Real money's own limits of the session before that didn't fill: one more session each (equity.carries), as

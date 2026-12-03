@@ -6143,6 +6143,94 @@ class AtlasToIbkrPaperTest(unittest.TestCase):
             self.state[999] = {"status": "Submitted", "filled": 0.0, "avg_price": 0.0}
             return 999
 
+    def test_a_limit_entry_is_sized_and_stopped_from_its_limit_not_its_ceiling(self):
+        # (1.500, the panel of 03.12.2026: from the ceiling (close + 1 ATR) the capped stop went above a pullback's limit
+        #  in 18 of 33 real orders, and a fill was sold again within a minute)
+        from polybot import equity
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        evening = dt.datetime(2026, 10, 26, 17, 0, tzinfo=ny).timestamp()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            book = equity.new_book(100_000)
+            book.update(last="2026-10-26", pending=[("pullback", "SNOW", 130.0, 170.0, ["limit", 150.0])],
+                        curve=[("2026-10-26", 100_000)])
+            A._set("paper", book)
+            A.set_settings({"ibkr_on": True})
+            gw = self.Gateway()
+            A.ibkr_tick(evening, gw)
+            sym, qty, limit, target, stop = gw.placed[0]
+            P = A.plans(["pullback"])["pullback"]
+            want = 150.0 * (1 - P["max_stop_pct"]) if P.get("max_stop_pct") and 20 > P["max_stop_pct"] * 150 else 130.0
+            self.assertEqual(sym, "SNOW")
+            self.assertAlmostEqual(stop, want, places=6)
+            self.assertLess(stop, 150.0)  # (under what it may pay: never sold again at once)
+            self.assertAlmostEqual(gw.trails[0], 150.0 - want, places=6)
+            if target:
+                self.assertGreater(target, 150.0)
+
+    def test_burst_id_leaves_real_money_for_its_shadow_and_its_waiting_entries_are_cancelled(self):
+        # (1.500; the owner, 03.12.2026: "burst_id to a shadow card")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            A.set_lane("live", "burst_id", "on", confirm_live=True)  # (as it was: put in real money from the page)
+            self.assertEqual(A.lanes()["live"]["burst_id"], "on")
+            A._burst_shadow_once()
+            self.assertEqual(A.lanes()["live"]["burst_id"], "out")
+            self.assertEqual(A.lanes()["sim"]["burst_id"], "on")  # (its shadow: the simulation)
+            self.assertTrue(A._get("burst_shadow_20261203"))
+            st = {"orders": {
+                "burst_id:LLY:2026-12-03": {"key": "burst_id:LLY:2026-12-03", "strategy": "burst_id", "symbol": "LLY",
+                                            "qty": 1, "status": "sent", "ids": {"parent": 7, "stop": 9}, "sent": 1.0},
+                "burst_id:ZS:2026-11-27": {"key": "burst_id:ZS:2026-11-27", "strategy": "burst_id", "symbol": "ZS",
+                                           "qty": 1, "status": "open", "ids": {"parent": 3, "stop": 5}, "sent": 1.0},
+                "pullback:HD:2026-12-03": {"key": "pullback:HD:2026-12-03", "strategy": "pullback", "symbol": "HD",
+                                           "qty": 1, "status": "sent", "ids": {"parent": 11, "stop": 12}, "sent": 1.0}}}
+            A._set("ibkr", st)
+            gw = self.Gateway()
+            A._burst_cancel(100.0, gw)
+            o = A._get("ibkr")["orders"]
+            self.assertEqual(o["burst_id:LLY:2026-12-03"]["status"], "skipped")
+            self.assertEqual(o["burst_id:ZS:2026-11-27"]["status"], "open")  # (a trade in: its stop stays)
+            self.assertEqual(o["pullback:HD:2026-12-03"]["status"], "sent")
+            self.assertEqual(sorted(gw.cancelled), [7, 9])
+            self.assertTrue(A._get("burst_cancel_done"))
+
+    def test_an_unfilled_entry_says_why_by_its_sessions_bar(self):
+        # (1.500: a buy-stop that the stock jumped past its limit read "didn't reach the entry price")
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            sent = dt.datetime(2026, 12, 2, 16, 30, tzinfo=ny).timestamp()
+            bar = lambda o, h, l: {"day": ["2026-12-02", "2026-12-03"], "o": [0, o], "h": [0, h], "l": [0, l], "c": [0, h]}
+            eq.prepared["PANW"] = bar(220, 230, 218)
+            o = {"symbol": "PANW", "sent": sent, "order": ["stop", 200.0], "ceiling": 205.0}
+            self.assertIn("קפצה מעל התקרה", A._unfilled_why(o))
+            eq.prepared["PANW"] = bar(199, 203, 198)
+            self.assertIn("הגיעה לטריגר", A._unfilled_why(o))
+            eq.prepared["PANW"] = bar(195, 198, 190)
+            self.assertEqual(A._unfilled_why(o), "לא הגיעה למחיר הכניסה עד הסגירה")
+            o = {"symbol": "PANW", "sent": sent, "order": ["limit", 192.0], "ceiling": 210.0}
+            self.assertIn("נגע בלימיט", A._unfilled_why(o))
+            self.assertIn(A._unfilled_why(o), A.NOT_FILLED)  # (a limit touched: carried as any unfilled one)
+
+    def test_the_pullbacks_shadow_card_records_each_signal_with_both_limits(self):
+        # (1.500; the owner, 03.12.2026: a shadow card of the pullback's limit at close - 0.25 ATR)
+        from polybot import equity
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            sym = next(k for k in eq.prepared if k != "SPY")
+            p = eq.prepared[sym]
+            d = p["day"][-1]
+            i = p["index"][d]
+            c, a = p["c"][i], p["atr"][i]
+            sig = [("pullback", sym, c - 2 * a, c + a, ["limit", round(c - 0.5 * a, 2)])]
+            with mock.patch.object(equity, "signals_for", return_value=sig):
+                A._shadow_pullback(eq.prepared, [d], A.plans(list(equity.STRATEGIES)), A.port())
+            r = A._get("shadow_pb")[f"pullback:{sym}:{d}"]
+            self.assertEqual((r["limit"], r["shadow"]), (round(c - 0.5 * a, 2), round(c - 0.25 * a, 2)))
+
     def test_signals_go_at_the_open_and_follow_the_simulation(self):
         from polybot import equity
         from zoneinfo import ZoneInfo
@@ -11824,7 +11912,9 @@ class AtlasFocusTest(unittest.TestCase):
             self.assertEqual(sorted(k for k, v in L["live"].items() if v == "on"), ["gap", "pullback"])
             self.assertTrue(all(v == "out" for k, v in L["live"].items() if k not in ("gap", "pullback")))
             self.assertEqual(L["live"]["V1"], "out")  # (the intraday ones too)
-            self.assertEqual(L["sim"], sim_before)  # the simulation as it was
+            # the simulation as it was, but burst_id: its shadow card runs there (1.501, the owner's of 03.12.2026)
+            self.assertEqual({k: v for k, v in L["sim"].items() if k != "burst_id"}, {k: v for k, v in sim_before.items() if k != "burst_id"})
+            self.assertEqual(L["sim"]["burst_id"], "on")
             A2.set_lane("live", "fib", "on", confirm_live=True)  # the owner's own change afterwards stays
             self.assertEqual(atlas.Atlas(eq).lanes()["live"]["fib"], "on")
             self.assertTrue(set(equity.STRATEGIES) | set(livelab.LIVE) >= set(L["live"]))
@@ -17047,6 +17137,32 @@ class RealTrialTest(unittest.TestCase):
             self.assertGreater(len([x for x in tr.log if x[0] == "place"]), 2)
             self.assertEqual(T.db.execute("SELECT COUNT(*) FROM live_trades WHERE status='filled'").fetchone()[0], 1)  # (once)
 
+    def test_a_ghost_order_the_account_no_longer_lists_is_forgotten(self):
+        # (1.500: five orders whose cancel was never confirmed, from 28-29.11.2026, kept as resting for days: phantom
+        #  rewards counted for them, and their key blocked the market's sale)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            self._on(T)
+            tr = T.trader
+            T.mm_read(self._books(T), self.T0)
+            tr.cancel_maker = lambda oid: (tr.log.append(("cancel", oid)), False)[1]
+            listed = {"v": True}
+            tr.order_open = lambda oid: listed["v"]
+            tr.stop = {"why": "the owner"}
+            T.mm_read(self._books(T), self.T0 + 60)
+            self.assertTrue(all(o.get("out") for o in T.live_orders.values()))
+            t = self.T0 + 60 + P.GHOST_AFTER + 60
+            T.mm_read(self._books(T), t)
+            self.assertEqual(len(T.live_orders), 2)  # (still listed as open: still the market's)
+            listed["v"] = None
+            T.mm_read(self._books(T), t + P.GHOST_ASK + 60)
+            self.assertEqual(len(T.live_orders), 2)  # (Polymarket can't say: kept)
+            listed["v"] = False
+            T.mm_read(self._books(T), t + 2 * P.GHOST_ASK + 120)
+            self.assertEqual(T.live_orders, {})
+            kinds = [r[0] for r in T.db.execute("SELECT kind FROM brain_events")]
+            self.assertEqual(kinds.count("ghost_dropped"), 2)
+
     def test_a_stop_from_before_its_switch_does_not_hold_it_and_one_after_does(self):
         # (the owner, 25.11.2026: real money had stopped that morning on the day's loss limit; that afternoon he switched
         # the trial on and asked for "a final check that everything is in order": it would have sent nothing, and said nothing)
@@ -19042,6 +19158,14 @@ class LivingBrainTest(unittest.TestCase):
             self.assertEqual((sells[-1][1], sells[-1][2]), ("Yc2", 0.31))  # (joined at the best ask, not above cost)
             self.assertAlmostEqual(sells[-1][3], 999.99, places=2)  # (all held)
             self.assertFalse(T2._selldown("c2", PT.SELLDOWN_START - 60))  # (not before 3.12)
+            # (3.12.2026: the canary pulled the joined sale ~10 s after each placing, 589 times a day: at the best price by
+            #  design, its own sale is the best ask the socket reports. A joined sale is not the canary's)
+            o = T2.live_orders[("c2", "no")]
+            self.assertTrue(o.get("join"))
+            for dt in (5, 9, 20):
+                T2._live_canary("Yc2", "0.29", t + dt, best_ask="0.31")
+            self.assertIn(("c2", "no"), T2.live_orders)
+            self.assertIsNone(T2._pause_why.get("c2"))
             self._settle()
 
     def test_the_research_data_reads_by_its_own_key_only_and_changes_nothing(self):

@@ -730,6 +730,18 @@ class LiveTrader:
         cache[token] = (now, value)
         return value
 
+    def order_open(self, order_id):
+        """Whether an order still rests in the book, by the account's own list of open orders: True or False; None when
+        Polymarket can't say. (1.500: five orders whose cancel was never confirmed, from 28-29.11.2026, were kept as
+        resting for days, blocking their markets' sales; get_order no longer answered for them)"""
+        try:
+            for o in self._client().list_open_orders(id=order_id).iter_items():
+                if str(getattr(o, "id", "")).lower() == str(order_id).lower():
+                    return True
+            return False
+        except Exception:
+            return None
+
     def maker_matched(self, order_id):
         """How many of a resting order's shares sellers took so far (raises when Polymarket can't say)."""
         order = self._client().get_order(order_id=order_id)

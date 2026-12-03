@@ -233,13 +233,15 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
                     I = kv.get("ibkr") or {}
                     self._send(200, {"orders": I.get("orders") or {}, "paper": trim(kv.get("paper")),
                                      "notes": (kv.get("notes") or [])[-300:] if isinstance(kv.get("notes"), list) else kv.get("notes"),
+                                     "shadow_pb": kv.get("shadow_pb") or {},
+                                     "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
                     return
                 if view == "maker":

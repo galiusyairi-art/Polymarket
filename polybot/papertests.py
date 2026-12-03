@@ -214,6 +214,10 @@ BRAIN_CHEAP = ((0.12, 0.35), (0.65, 0.88))  # where only the cheap side is bid
 BRAIN_JUMP = 0.5  # of the band: a trade this far from the middle moves the price
 BRAIN_FAM_COOL = 600
 BRAIN_CANARY_COOL = 600
+# (1.500) An order whose cancel Polymarket hasn't confirmed for GHOST_AFTER seconds, and that the account's own list of
+# open orders no longer has, is out of the book: forgotten, and its market's side free again (a "ghost" until then).
+GHOST_AFTER = 6 * 3600
+GHOST_ASK = 600
 BRAIN_CANARY_HOLD = 3  # seconds the others must stay gone (makers requote in milliseconds: a flicker is not a canary)
 BRAIN_WAIT = 2700  # the wait45 way's time out after a trade that moved the price
 BRAIN_WS_STALE = 30
@@ -1661,6 +1665,7 @@ class PaperTests:
                 picked = []
             pause = self.__dict__.get("_live_pause") or {}
             sells = set()
+            self._joins = set()  # (this minute's selldown sales joined at the best price: see _live_canary)
             for s in picked:
                 q = s["v"][qv]["quote"]
                 if brain and q:
@@ -1716,7 +1721,7 @@ class PaperTests:
             # (and, the pair sized to the cash, an order far from its size now: placed again at it)
             resize = bool(w and brain and cash is not None and abs(o["shares"] - w[2]) > 0.15 * w[2] + 1)
             if (o.get("out") or o.get("refresh") or not w or resize or abs(w[1] - o["price"]) > 1e-9 or o["matched"] >= o["shares"] - 0.01
-                    or bool(o.get("sell")) != (k in sells)):
+                    or bool(o.get("sell")) != (k in sells) or bool(o.get("join")) != (k in self._joins)):
                 self._live_drop(k, o, now)  # (moved, pulled, or taken whole: the next is a fresh one)
         for k, (token, price, n) in want.items():
             if k in self.live_orders or now - self.live_rej.get(k, 0) < LIVE_REJ_REST:
@@ -1728,6 +1733,7 @@ class PaperTests:
             if oid:
                 self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key,
                                        **({"sell": True} if sell else {}),
+                                       **({"join": True} if sell and k in self._joins else {}),
                                        **({"unload": True} if sell and k[0] in (self.__dict__.get("_unload") or ()) else {})}
                 if sell and not self.__dict__.get("_sold_once"):
                     self._sold_once = True
@@ -2248,7 +2254,7 @@ class PaperTests:
             return
         mins, by = (now - last) / 60, {}
         for (cid, side), o in list(self.live_orders.items()):
-            if o.get("since", now) > last:
+            if o.get("since", now) > last or o.get("out"):  # (1.500: an order whose cancel is unconfirmed earns nothing known)
                 continue
             by.setdefault(cid, []).append((o["price"] if side == "yes" else round(1 - o["price"], 6),
                                            o["shares"] - o["matched"], "bid" if side == "yes" else "ask"))
@@ -2685,6 +2691,15 @@ class PaperTests:
                                                                 "error": str(getattr(self.trader, "last_error", "") or "")[-240:]})
             o["out"] = o.get("out") or now
             o["tries"] = (o.get("tries") or 0) + 1
+            ask = getattr(self.trader, "order_open", None)
+            if ask and now - o["out"] >= GHOST_AFTER and now - (o.get("ghost_ask") or 0) >= GHOST_ASK:
+                o["ghost_ask"] = now
+                if ask(o["id"]) is False:  # (not in the account's open orders: it rests no more)
+                    self._brain_event(now, key[0], "ghost_dropped", {"side": key[1], "price": o["price"], "order": str(o["id"])[:18],
+                                                                     "after": round(now - o["out"]), "matched": o["matched"]})
+                    if save:
+                        self._live_save()
+                    return
             other = self.live_orders.setdefault(key, o)
             if other is not o and not o.get("orphan"):
                 o["orphan"] = True  # (a new order took its place meanwhile: this one is no longer followed)
@@ -3233,7 +3248,8 @@ class PaperTests:
             k, token, price, held = (m["cid"], "yes"), m["no"], q["bid"], -net
         n = min(stake / max(0.05, q["bid"] + 1 - q["ask"]), held)
         st = s.get("st") or {}
-        if join and st.get("bb") and st.get("ba"):  # (1.490, the selldown: all held, at the best price on the other side)
+        joined = bool(join and st.get("bb") and st.get("ba"))
+        if joined:  # (1.490, the selldown: all held, at the best price on the other side)
             price = round(1 - st["ba"], 6) if net > 0 else st["bb"]
             n = held
         read = getattr(self.trader, "token_balance", None)
@@ -3249,6 +3265,8 @@ class PaperTests:
         if n + 1e-9 < m["min_size"]:
             return None
         want[k] = (token, price, n)
+        if joined:
+            self.__dict__.setdefault("_joins", set()).add(k)
         return k
 
     def _live_pull(self, cid, why, cool, now):
@@ -3280,8 +3298,8 @@ class PaperTests:
         bb, ba = num(best_bid), num(best_ask)
         now = now or time.time()
         for k, o in list(self.live_orders.items()):
-            if o.get("token") != asset or o.get("out"):
-                continue
+            if o.get("token") != asset or o.get("out") or o.get("join"):
+                continue  # (a selldown sale rests at the best price by design: being the best there is not the others leaving)
             if o.get("sell"):  # (a sale rests on the ask side of its own token: there the others' asks leave us first)
                 if ba <= 0:
                     continue
@@ -5095,7 +5113,7 @@ class PaperTests:
                 "fill_x": BRAIN_FILL_X, "reward_x": BRAIN_REWARD_X}
 
     BRAIN_KINDS = ("canary", "family", "jump", "stale", "unscored", "demote", "swap", "pick", "merge", "merge_failed", "no_reward",
-                   "cancel_stuck", "cancel_cleared", "cancel_orphan", "unload")
+                   "cancel_stuck", "cancel_cleared", "cancel_orphan", "ghost_dropped", "unload")
 
     def brain_view(self, now=None):
         """The card "the living brain": what of it is on in real money, what its senses did today, the research's

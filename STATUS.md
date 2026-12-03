@@ -1,10 +1,37 @@
 # Polybot: where things stand
 
-Last updated 03.12.2026, at version 1.500. The owner is in Vienna. Polymarket pays the
+Last updated 03.12.2026, at version 1.501. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## 03.12.2026: the panel on two problems (waiting for the owner's decisions)
+## 1.501 (03.12.2026): the owner's "yes to all, burst_id to a shadow card"
+- **Maker:**
+  - The canary skips a selldown sale joined at the best price (a `join` flag on the order).
+  - An order "out" (cancel unconfirmed) earns nothing in `_live_score`. After GHOST_AFTER (6 h), one the account's
+    own open orders no longer list (`order_open`, asked every GHOST_ASK) is dropped: event `ghost_dropped`, its key
+    freed for the sale.
+- **Atlas:**
+  - A limit entry is sized, stopped and targeted from its limit (was the ceiling).
+  - An unfilled entry's "why" comes from its session's bar: the trigger reached but the stock jumped past the limit
+    ("קפצה מעל התקרה"), the trigger reached and not filled, or the limit touched and not filled. The last is carried
+    like any unfilled limit.
+  - The page's actions are unchanged.
+- **burst_id, a shadow card:** out of real money (live lane "out", the simulation's lane "on"). Its entries still
+  waiting at IBKR are cancelled once (`_burst_cancel`); trades already in keep their stops.
+  - Verdict rule, set now: at 60 simulation trades of burst_id (from 04.12). Back to real money only if the mean
+    ≥ +0.3R a trade and PF ≥ 1.3 there, and the owner says so. Else it stays out.
+- **Pullback at close − 0.25 ATR, a shadow card:** every evening's pullback signals (whatever the simulation had room
+  for) are kept in atlas_kv `shadow_pb`, with the live limit and the card's. Read through the research route,
+  `view=atlas_orders`.
+  - Verdict rule, set now: at 40 signals and 4 weeks (~07.01.2027), on the real bars. Fill rate (needs 0.1% through
+    the price) and the return a signal (5 sessions, the signal's stop) at 0.5 and at 0.25.
+  - Real money moves to 0.25 only if the fill rate at 0.25 is ≥ 50%, its return a signal is no worse than 0.5's by
+    more than 0.1%, and the owner confirms.
+  - Pullback's real-money lane is paused since 24.11: the fixes above matter once it is back.
+- **Waiting for the owner:** IBKR's history for order ids 382, 398, 410, 449, 456 (shares Atlas may not know of?).
+  On Polymarket, the open orders from 28-29.11.
+
+## 03.12.2026: the panel on two problems (the panel's findings)
 - **Maker, rewards ≈ $0 on 3.12:**
   - At SELLDOWN_START the selldown's sale (joined at the best price) set off the canary in all 6 NVIDIA markets:
     598 pulls, the sale rested ~10 s in every 11 minutes.
