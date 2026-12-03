@@ -19052,7 +19052,15 @@ class LivingBrainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             P, T = self._brain(tmp)
             T._live_trade(self.T0, "mm:step", "c1", {"side": "buy", "price": 0.5, "shares": 10.0}, 5.0, "filled")
-            engine = type("E", (), {"papertests": T})()
+            import sqlite3
+            eq = os.path.join(tmp, "equity.sqlite")
+            db = sqlite3.connect(eq)
+            db.execute("CREATE TABLE atlas_kv (key TEXT PRIMARY KEY, value TEXT)")
+            db.execute("INSERT INTO atlas_kv VALUES ('ibkr', ?)", (json.dumps({"orders": {"limit:ABC:2026-12-02": {"status": "skipped"}}}),))
+            db.commit()
+            db.close()
+            store = type("S", (), {"path": eq})()
+            engine = type("E", (), {"papertests": T, "equities": type("Q", (), {"store": store})()})()
             server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine, password="pw"))
             threading.Thread(target=server.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{server.server_address[1]}/api/research/live"
@@ -19077,6 +19085,8 @@ class LivingBrainTest(unittest.TestCase):
                     self.assertEqual((code, len(d["rows"]), d["rows"][0]["status"]), (200, 1, "filled"))
                     self.assertEqual(get("?table=meta", key="k" * 40)[0], 404)  # (only the light file's tables)
                     self.assertTrue(get("?view=brain", key="k" * 40)[1]["on"])
+                    code, d = get("?view=atlas_orders", key="k" * 40)  # (1.499: Atlas's orders, read only)
+                    self.assertEqual((code, d["orders"]["limit:ABC:2026-12-02"]["status"]), (200, "skipped"))
             finally:
                 server.shutdown()
 
