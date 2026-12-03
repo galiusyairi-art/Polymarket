@@ -8910,6 +8910,21 @@ class MentorSignalsTest(unittest.TestCase):
             self.assertEqual(gw.placed[-1][:2], ("VRT", 2))  # $500 / $241
             self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "done")
 
+    def test_his_name_at_the_head_of_the_text_is_his(self):
+        # (1.498: Android's Discord notification of a server message: the title the server / channel, the text "Name: ...")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            A.set_settings({"mentor_auto": False})
+            s = A.mentor.receive("Raz Gamliel: SOFI כמות מלאה", "Trading Room • #signals", now=t0)
+            self.assertEqual((s["status"], s["symbol"], s["author"], s["text"]), ("waiting", "SOFI", "Raz Gamliel", "SOFI כמות מלאה"))
+            s = A.mentor.receive("Someone: HOOD כמות מלאה", "Trading Room • #signals", now=t0 + 5)
+            self.assertEqual((s["status"], s["author"]), ("ignored", "Trading Room • #signals"))
+            s = A.mentor.receive("test 1234", "Spidey Bot", now=t0 + 9)
+            self.assertEqual(s["status"], "ignored")
+            s = A.mentor.receive("כניסה ב-10: 30 מניות NVDA", "Raz Gamliel", now=t0 + 12)
+            self.assertEqual(s["author"], "Raz Gamliel")
+            self.assertEqual(gw.placed, [])
+
     def test_what_is_not_clear_waits_for_the_owner_and_futures_wait_too(self):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)

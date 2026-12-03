@@ -293,6 +293,14 @@ class Mentor:
             raise ValueError("הודעה ריקה")
         S = self.a.settings()
         who = (S.get("mentor_author") or "").strip()
+        # (1.498; the owner's relay phone, 03.12.2026: on Android, Discord's notification of a server's message may carry the
+        #  server or the channel as its title and the writer at the head of its text, "Raz Gamliel: ...". His name there is
+        #  his: taken as the author, and cut from the text before it is read)
+        head = re.match(r"\s*([^:\n]{1,60}?)\s*:\s+", text)
+        if head and who and who.lower() in head.group(1).lower() and not (author and who.lower() in author.lower()):
+            author, text = head.group(1).strip(), text[head.end():].strip()
+            if not text:
+                raise ValueError("הודעה ריקה")
         msg_id = msg_id or hashlib.sha1(f"{author}|{text}".encode()).hexdigest()[:16]
         with self.lock:
             st = self._state()
@@ -304,7 +312,8 @@ class Mentor:
             msg = {"id": msg_id, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
                    "symbol": p.get("underlying") or p.get("symbol")}
             st["msgs"].append(msg)
-            sig = {**p, "id": msg_id, "ts": now, "text": text[:600], "what": describe(p), "status": "info", "why": None}
+            sig = {**p, "id": msg_id, "ts": now, "text": text[:600], "what": describe(p), "status": "info", "why": None,
+                   "author": author}
             if author and who and who.lower() not in author.lower() and source == "inbox":
                 sig.update(status="ignored", why=f"לא של {who}")
             elif p["kind"] == "info":

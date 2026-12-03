@@ -5918,7 +5918,12 @@ function renderMentor(A) {
     return `<div class="mn-sig st-${esc(x.status)}"><div class="mn-head"><span class="chip ${tone}">${label}</span><span class="mn-what">${esc(x.what || "")}</span><small class="muted">${clock(x.ts)}</small></div>
       ${x.why ? `<small class="${x.status === "error" ? "neg" : "muted"}">${esc(x.why)}</small>` : ""}${did ? `<small class="pos">${did}</small>` : ""}
       <div class="mn-text" dir="auto">${esc(x.text || "")}</div>${acts ? `<div class="mn-acts">${acts}</div>` : ""}</div>`;
-  }).join("")}</div>` : '<p class="muted" style="padding:6px 0">עוד לא הגיעו הודעות מהמנטור.</p>'));
+  }).join("")}</div>` : '<p class="muted" style="padding:6px 0">עוד לא הגיעו הודעות מהמנטור.</p>')
+    // (1.498; the owner, 03.12.2026, setting up the relay phone: what came in and was not his, to see what arrives)
+    + (() => { const ig = (M.signals || []).filter((x) => x.status === "ignored").slice(0, 10);
+      return ig.length ? `<details class="mn-ignored" style="margin-top:8px"><summary class="muted">הודעות שסוננו: לא של ${esc((A.settings || {}).mentor_author || "המנטור")} (${ig.length})</summary>`
+        + ig.map((x) => `<div class="mn-sig"><div class="mn-head"><small class="muted">${clock(x.ts)} · ${esc(x.author || "בלי שם")}</small></div><div class="mn-text" dir="auto">${esc(x.text || "")}</div></div>`).join("")
+        + "</details>" : ""; })());
 }
 document.addEventListener("click", async (e) => {
   const y = e.target.closest("[data-mn-yes]"), n = e.target.closest("[data-mn-no]");

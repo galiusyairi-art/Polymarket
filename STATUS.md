@@ -1,8 +1,18 @@
 # Polybot: where things stand
 
-Last updated 01.12.2026, at version 1.496. The owner is in Vienna. Polymarket pays the
+Last updated 03.12.2026, at version 1.498. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## The mentor's relay phone (03.12.2026, 1.498)
+- A Galaxy A52s with Discord + MacroDroid: "Notification Received" (Discord) → HTTP POST to
+  `/api/atlas/mentor/inbox`, header `X-Mentor-Token` (Fly secret `MENTOR_INBOX_TOKEN`), query `author` = the
+  notification's title, body = the notification's text (text/plain). The test on 03.12 reached Atlas (19:16).
+- 1.498: a notification whose title is the server / channel and whose text starts "Raz Gamliel: ..." is his (the name
+  is cut from the text). Messages not his are kept and shown greyed, folded, under the mentor's table ("הודעות שסוננו").
+- **Open:** Raz's messages without @everyone don't push to mobile in a large server. Options to check: a ping role from
+  Raz, following an announcement channel, a desktop relay. The PC's open Discord tab suppresses the phone's push
+  (a separate Discord account for the phone, or close the tab). Keep the mentor on "באישור שלי" for the first days.
 
 ## The mentor's new rules (1.493, with the review's fixes in 1.496; the owner's rules of 01.12.2026, real money)
 - **Built and tested, committed, not pushed yet.** It changes how real money trades the mentor's signals, by the
