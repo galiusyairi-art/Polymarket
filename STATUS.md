@@ -1,8 +1,35 @@
 # Polybot: where things stand
 
-Last updated 03.12.2026, at version 1.498. The owner is in Vienna. Polymarket pays the
+Last updated 03.12.2026, at version 1.500. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 03.12.2026: the panel on two problems (waiting for the owner's decisions)
+- **Maker, rewards ≈ $0 on 3.12:**
+  - At SELLDOWN_START the selldown's sale (joined at the best price) set off the canary in all 6 NVIDIA markets:
+    598 pulls, the sale rested ~10 s in every 11 minutes.
+  - Proposed fix, reviewer "approve with changes": a `join` flag on the order; the canary skips it. Diff in the
+    session's scratchpad team4/canary_join.diff.
+  - Also 5 ghost orders ("out", cancel never confirmed since 28-29.11) in 0x117f9132, 0xbed0e64f, 0x4b2ebbf7,
+    0x0a9dca54, 0xb3486593. They make phantom "predicted" rewards, caused the demotions, and block the unload sale's key.
+  - Proposed fix: `_live_score` skips `out`; a ghost absent from the account's open orders after N hours is dropped.
+  - The book is full ($406 ≥ $400).
+- **Atlas, "99% of entries don't fill":**
+  - It is burst_id: 203 sent, 6 filled. Its trigger is close+4%, the price never got there (196/203); not an
+    execution problem.
+  - All three researchers: a lower trigger or entering at the open has no edge (backtest: per-trade = random
+    baseline; last 6 months negative). Fill rate is the wrong target.
+  - burst_id was left out of live on 23.11 (LIVE_TWO) and turned on from the page the same day.
+  - Orders are now ~$4,000 each, $79–97k notional a night.
+  - **Real bugs:**
+    - (D) live caps the stop from the ceiling, not the limit: 17-18 of 33 pullback orders had stop ≥ limit, fills
+      sold at once, target below entry;
+    - (A) 5 pullback limits the bars say filled (IBKR ids 382, 398, 410, 449, 456) are recorded "not filled":
+      check IBKR's history;
+    - a triggered stop-limit that gapped past its limit is labelled "didn't reach the entry price";
+    - holiday cancel and BRK-B, both fixed 27.11.
+  - Pullback was c−1.0 ATR to 16.11, c−0.5 from 17.11. The backtest fills ~50% at c−0.5. c−0.25 ATR (~65%) is a
+    shadow-card candidate after bug D.
 
 ## The mentor's relay phone (03.12.2026, 1.498)
 - A Galaxy A52s with Discord + MacroDroid: "Notification Received" (Discord) → HTTP POST to
