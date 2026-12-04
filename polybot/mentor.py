@@ -20,10 +20,17 @@ The owner's rules of 01.12.2026 (1.493):
   (etf_now x exp(beta x ln(level / underlying_now)), the slope of 60 days' daily log returns, once a day);
 - every trade's stop is IBKR's own trailing stop of mentor_trail_pct (5%), whatever stop he gives (his is recorded,
   for information). A risk of the account he names sizes the trade by that stop: net_liq x risk / (price x 5%);
-- by New York's sessions: the regular one at the market; the pre-market (4:00) and after the close (to 20:00) a
-  marketable limit that may fill outside the regular hours (IBKR takes no market order there); the stop and the
-  target active there too. Outside them (the night, the weekend, a holiday) a signal is "queued" and sent when the
-  pre-market opens; a trigger may fire in the pre-market and after the close as in the session.
+- by New York's sessions: always a marketable limit (in the regular session too since 1.510: IBKR attaches a TRAIL
+  LIMIT only to a limit parent), one that may fill outside the regular hours; the stop and the target active there
+  too. Outside them (the night, the weekend, a holiday) a signal is "queued" and sent when the pre-market opens; a
+  trigger may fire in the pre-market and after the close as in the session.
+
+1.510 (his messages of 03-04.12.2026, and the chaos review): his cancel ("זהב ביטול שורט") cancels what of his entries
+in it isn't sent yet (and ours resting unfilled at IBKR), never closing a position (that waits for the owner's yes);
+each entry is a lot of its own (its own record and bracket), an add ("הוספה", "מוסיף", "מחזיר") a new one within the
+caps (MAX_LOTS open, MAX_LOTS_DAY a day, mentor_max_risk_pct together), "עסקה אחרונה יש לסגור" closes the last lot only;
+risk added by itself only on his full template (an entry, a STOP, a risk in RISK_RANGE), the rest waits for the owner;
+the queue honours the settings and lets go an entry older than 6 hours, past his target, or 1R in his favour.
 """
 
 import datetime as dt
@@ -65,7 +72,9 @@ NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 SIZES = (("שני שליש", 2 / 3), ("כמות כפולה", 2.0), ("כפולה", 2.0), ("כמות מלאה", 1.0), ("מלאה", 1.0),
          ("חצי", 0.5), ("שליש", 1 / 3), ("שלי ש", 1 / 3), ("רבע", 0.25), ("קטנה", 0.25), ("קטן", 0.25))
 INFO = re.compile(r"למעקב|ראיתם|מחזיק רק|כרגע מחזיק|שימו לב|על הפרק|התרחיש היחיד|חשוב לציין|לא המלצה|ללמידה")
-EXIT = re.compile(r"אסגור|סוגר|סגרתי|יצאתי|יוצא מ|אצא|יציאה מלאה|מוכר הכל|מכרתי הכל|מימשתי הכל|מממש הכל|אממש הכל|סגירה מלאה")
+EXIT = re.compile(r"אסגור|סוגר|סגרתי|יצאתי|יוצא מ|אצא|יציאה מלאה|מוכר הכל|מכרתי הכל|מימשתי הכל|מממש הכל|אממש הכל|סגירה מלאה"
+                  # (1.510: "יש לסגור"; never "לסגור מעל 240", a candle's close)
+                  r"|לסגור(?!\s*(?:מעל|מתחת|יום|שבוע|נר))|סגירת (?:ה)?(?:עסקה|עסקאות|פוזיציה)")
 REDUCE = re.compile(r"מפחית|הפחתתי|אפחית|מוריד כמות|הורדתי|מקטין|הקטנתי|צמצמתי|מצמצם|מימשתי|מממש|אממש|מימוש חלקי|לקחתי רווח")
 ENTER = re.compile(r"נכנסתי|אכנס|נכנס|בפנים|כניסה|קניתי|קונה|אקנה|הוספתי|מוסיף|אוסיף|לונג|שורט|כמות")
 ABOVE = re.compile(r"(?:מעל|פריצה של|פריצת|אם יפרוץ את|אם יפרוץ|אם תפרוץ|מעבר ל)\s*ל?-?\s*\$?" + NUM)
@@ -74,12 +83,40 @@ STOP = re.compile(r"(?:\bSTOP\b|\bSL\b|סטופ)\s*:?\s*-?\s*" + NUM + r"\s*(נ�
 TP = re.compile(r"(?:\bTP\d?\b|טייק(?: פרופיט)?|יעד)\s*:?\s*-?\s*" + NUM + r"\s*(נקודות|נק'?)?", re.I)
 # (the label and its number may be on lines of their own: "סטופ\n144"; and his risk with no % sign: "סיכון 0.25 מהתיק",
 #  1.496. \s takes the line breaks)
-RISK = re.compile(r"סיכון\s*(?:של\s*)?" + NUM + r"\s*(?:%|מהתיק|מהחשבון)|" + NUM + r"\s*%\s*מהתיק")
+# (1.510, his signals of 03-04.12.2026: "סיכון 0.15 אחוז מהתיק", "סיכון 0. 1 אחוז מהתיק": the word for percent, a space
+#  in the number, a decimal comma. Until then his risk was never read and every one of his trades was sized as a full one)
+RNUM = r"(\d+(?:[ \t]?[.,][ \t]?\d+)?)"
+RISK = re.compile(r"סיכון\s*(?:של\s*)?%?\s*" + RNUM + r"\s*(?:%|אחוז|מהתיק|מהחשבון)|" + RNUM
+                  + r"\s*(?:%|אחוז(?:ים)?)\s*(?:מהתיק|מהחשבון)")
+# (1.510) His cancel of an entry ("זהב ביטול שורט"): what of it isn't sent yet is cancelled; "ביטול הסטופ" is not one.
+CANCEL = re.compile(r"(?<![א-ת])ו?(?:ביטול|מבטל|מבטלים|לבטל|ביטלתי|נבטל|אבטל)(?![א-ת])")
+CANCEL_LEG = re.compile(r"(?:ביטול|מבטל|מבטלים|לבטל|ביטלתי|נבטל|אבטל)\s+(?:את\s+)?(?:ה)?(?:סטופ|STOP|SL|יעד|TP|טייק)", re.I)
+# (an exit or a cancel said in the negative is none: "לא סוגר עדיין", "אין צורך לבטל": it waits for the owner)
+NEG = re.compile(r"(?<![א-ת])(?:לא|אל|אין)\s+(?:צורך\s+)?(?:לבטל|ביטול|מבטל|לסגור|לצאת|אסגור|סוגר|נסגור|אצא|יוצא|מוכר)")
+# (1.510) An add ("שורט, הוספה", "מוסיף עוד", "מחזיר"): a lot of its own beside the ones held, never "already in"
+ADD = re.compile(r"הוספה|מוסיף|אוסיף|הוספתי|נוסיף|מחזיר|אחזיר|החזרתי")
+# (1.510) "עסקה אחרונה יש לסגור": his last trade (lot) only
+LAST = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיציה)\s+(?:ה)?אחרונה")
+# (a cancel is his only next to a side or a trade word, or in a short line: "ביטול המכסים" in his news is none)
+TRADE = re.compile(r"עסק|כניסה|הוספה|פוזיציה|הזמנה|איתות|טרייד|שורט|לונג")
+# (1.510, the chaos review: what adds risk and goes by itself is his full template only; these wait for the owner)
+NEG_SIDE = re.compile(r"(?<![א-ת])(?:לא|אל)\s+(?:ל|ב)?(?:שורט|לונג|להיכנס|נכנס|אכנס|לקנות|קונה)")
+STOP_MOVE = re.compile(r"סטופ לכניסה|מזיז|מצמצם|ברייק ?איבן|נקודת הכניסה"
+                       # (1.510: "זהב יש לעדכן סטופ ל 10 נקודות מהכניסה", 04.12.2026, was read as a full-size long)
+                       r"|(?:לעדכן|עדכון|מעדכן|נעדכן|עדכנו|עדכנתי|להזיז|הזזת|הזיזו)\s+(?:את\s+)?(?:ה)?(?:סטופ|STOP|SL)", re.I)
+TRUNCATED = 495  # (characters: the relay phone's notification may have cut a longer one)
+RISK_RANGE = (0.05, 0.5)  # (% of the account: a risk he names outside it is taken for a misreading, and waits)
 NO_SYMBOL = "אין סימבול בהודעה: מחכה לתיקון שלו"
+UNSENT = ("queued", "armed", "waiting", "go")  # (a signal not at IBKR yet)
 
 
 def _num(s):
     return float(s.replace(",", ""))
+
+
+def _rnum(s):
+    """His risk's number: "0. 1" and "0,1" are 0.1."""
+    return float(re.sub(r"[ \t]", "", s).replace(",", "."))
 
 
 def _clean(text):
@@ -118,13 +155,14 @@ def size_of(text):
 
 
 def parse(text, context=None):
-    """One message into what it asks: {"kind": enter / reduce / exit / unclear / info, "symbol", "asset":
-    stock / future, "side": long / short, "size" (of the owner's size for a trade; None: not said),
+    """One message into what it asks: {"kind": enter / reduce / exit / cancel / unclear / info, "symbol", "asset":
+    stock / future, "side": long / short, "side_said", "size" (of the owner's size for a trade; None: not said),
     "trigger": {"dir": above / below, "price"} or None, "stop", "stop_pts", "tp", "tp_pts", "risk_pct",
-    "detailed"}. context: the symbol of his last message: a way out without a symbol ("אסגור", "הפחתתי") is about it
+    "detailed"}; an entry that adds to what is held ("הוספה", "מוסיף", "מחזיר") has "add", an exit of his last trade
+    only ("עסקה אחרונה יש לסגור") "last" (1.510). context: the symbol of his last message: a way out without a symbol ("אסגור", "הפחתתי") is about it
     ("assumed"). An entry without one never is (1.496; the owner, 01.12.2026: "obviously not to enter, he didn't write
     the symbol; it's usually a mistake and then he corrects it"): it is "unclear", no_symbol, and waits."""
-    t = _clean(text)
+    t = re.sub(r"(?<![א-ת])י ש(?![א-ת])", "יש", _clean(text))  # ("י ש לסגור", 04.12.2026)
     syms = tickers(t)
     out = {"kind": "info", "symbol": None, "asset": "stock", "side": "long", "size": size_of(t), "trigger": None,
            "stop": None, "stop_pts": None, "tp": None, "tp_pts": None, "risk_pct": None, "detailed": False}
@@ -136,9 +174,10 @@ def parse(text, context=None):
         out["tp_pts" if m.group(2) else "tp"] = _num(m.group(1))
     m = RISK.search(t)
     if m:
-        out["risk_pct"] = _num(m.group(1) or m.group(2))
+        out["risk_pct"] = _rnum(m.group(1) or m.group(2))
     if "שורט" in t:
         out["side"] = "short"
+    out["side_said"] = "שורט" in t or "לונג" in t
     m = ABOVE.search(t)
     if m:
         out["trigger"] = {"dir": "above", "price": _num(m.group(1))}
@@ -147,9 +186,32 @@ def parse(text, context=None):
         out["trigger"] = {"dir": "below", "price": _num(m.group(1))}
     out["detailed"] = bool((out["stop"] or out["stop_pts"]) and (out["risk_pct"] or "כניסה" in t))
     action = "exit" if EXIT.search(t) else "reduce" if REDUCE.search(t) else "enter" if ENTER.search(t) else None
+    # (1.510) his cancel comes first ("זהב ביטול שורט" names a side, never an entry); a way out said in the negative, or a
+    # cancel of his stop / target, is no action: it waits for the owner
+    if CANCEL.search(t) and not CANCEL_LEG.search(t):
+        action = "cancel" if TRADE.search(t) or len(t.strip()) <= 60 else None
+    if action == "exit" and out["size"] is not None and out["size"] < 1 and not re.search(r"הכל|מלאה|כולה|את כל", t):
+        action = "reduce"  # ("סוגר חצי": half of it closed, never all: 1.510)
+        out.update(part=out["size"], size=None)
+    if NEG.search(t) and action in ("exit", "reduce", "cancel"):
+        action = None
+    if action == "exit" and LAST.search(t):
+        out["last"] = True
+    elif action == "reduce" and LAST.search(t):  # (a part of his last trade: not followed by itself)
+        action = None
+    if action == "enter" and ADD.search(t) and (out["detailed"] or out["side_said"] or out["size"] is not None):
+        out["add"] = True  # ("מחזיר סטופ לכניסה" is no add: an add names its side, its size, or is a detailed signal)
+    out["template"] = bool(("כניסה" in t or out["trigger"]) and (out["stop"] or out["stop_pts"]) and out["risk_pct"])
+    if action == "enter" and not out["template"] and STOP_MOVE.search(t):
+        action = None  # (1.510: a stop moved is never an entry; it waits for the owner as "unclear", with its reason)
+    rp = out["risk_pct"]
+    out["review"] = ("סימן שאלה בהודעה" if "?" in t else "שלילה לפני הכיוון" if NEG_SIDE.search(t)
+                     else "מילים של הזזת סטופ" if STOP_MOVE.search(t) else "הודעה ארוכה: אולי נקטעה בדרך" if len(text or "") >= TRUNCATED
+                     else f"סיכון {rp:g}% מחוץ לטווח {RISK_RANGE[0]:g}-{RISK_RANGE[1]:g}%" if rp is not None and not RISK_RANGE[0] <= rp <= RISK_RANGE[1]
+                     else None)
     if INFO.search(t) and not out["detailed"]:
         return out
-    if not syms and context and action in ("exit", "reduce"):
+    if not syms and context and action in ("exit", "reduce", "cancel"):
         syms = [context]
         out["assumed"] = context
     if not syms:
@@ -185,14 +247,23 @@ def describe(p):
                 f"יעד {p['tp'] or p['tp_pts']:g}" if p.get("tp") or p.get("tp_pts") else ""]
         return f"כניסה בלי סימבול ({' · '.join(x for x in nums if x) or 'בלי מספרים'}): {NO_SYMBOL}"
     if p["kind"] == "unclear":
-        return f"{', '.join(p.get('symbols') or [sym])}: לא ברור מה לעשות (ממתין להחלטה שלך)"
+        return f"{', '.join(p.get('symbols') or [sym])}: {p.get('review') or 'לא ברור מה לעשות'} (ממתין להחלטה שלך)"
     said = f" (הסימבול מההודעה הקודמת שלו: {PROXY_NAMES.get(p['assumed'], p['assumed'])})" if p.get("assumed") else ""
+    if p["kind"] == "cancel":
+        side = (" השורט" if p["side"] == "short" else " הלונג") if p.get("side_said") else ""
+        return f"ביטול{side} ב-{sym}: מה שעוד לא נשלח מבוטל (פוזיציה שכבר נכנסה לא נסגרת לבד){said}"
+    if p["kind"] == "exit" and p.get("last"):
+        return f"סגירת העסקה האחרונה שלו ב-{sym} בלבד{when}{said}"
     if p["kind"] == "exit":
         return f"יציאה מלאה מ-{sym}{when}{said}"
+    if p["kind"] == "reduce" and p.get("part"):
+        part = {0.5: "חצי", 0.25: "רבע"}.get(p["part"]) or ("שליש" if abs(p["part"] - 1 / 3) < 1e-6 else "שני שליש" if abs(p["part"] - 2 / 3) < 1e-6 else f"{p['part']:.0%}")
+        return f"סגירה של {part} מ-{sym}{when}{said}"
     if p["kind"] == "reduce":
         return f"הקטנה של {sym}{' ל' + size if size else ' (לחצי)'}{when}{said}"
     side = "שורט" if p["side"] == "short" else "לונג"
-    bits = [f"{side} {sym}", size or ("לפי הסיכון שלו" if p.get("risk_pct") else "כמות מלאה")]
+    bits = [f"{side} {sym}" + (" · הוספה (עסקה נפרדת)" if p.get("add") else ""),
+            size or ("לפי הסיכון שלו" if p.get("risk_pct") else "כמות מלאה")]
     if p.get("risk_pct"):
         bits.append(f"סיכון {p['risk_pct']:g}% מהתיק")
     if p.get("stop") or p.get("stop_pts"):  # (his, for information: the stop is always a trailing one, 1.493)
@@ -224,6 +295,9 @@ WORKING = ("PreSubmitted", "Submitted", "PendingSubmit", "ApiPending")
 class Mentor:
     """The mentor's signals in the owner's account, through Atlas' IBKR connection and records."""
     KEEP = 300  # messages kept
+    DEDUPE = 86400  # seconds the same text again is the same message (1.510)
+    MAX_LOTS = 3  # (1.510) his lots open in one instrument at most; more waits for the owner
+    MAX_LOTS_DAY = 4  # new lots in one instrument in a New York day at most; more waits for the owner
     WAIT = 3600  # seconds a signal waits for the owner's yes (then it's stale: the price has moved)
     TRIGGER_DAYS = 3  # a "מעל 240 אכנס" stays armed this many days
     CONTEXT = 1800  # seconds his last symbol is what a message without one is about
@@ -236,7 +310,8 @@ class Mentor:
     BETA_DAYS = 60  # trading days of daily returns the beta is measured on
     QUEUED = "השוק סגור עכשיו: יישלח לבד כשהפרה-מרקט נפתח (04:00 ניו יורק)"
     RETRY_FOR = 3600  # seconds a queued / armed signal is tried again (no gateway, no fresh price; then an error, said)
-    QUEUE_MAX = 72 * 3600  # seconds a queued signal may wait (1.496)
+    QUEUE_MAX = 72 * 3600  # seconds a queued signal may wait (1.496): an exit
+    QUEUE_ENTRY_MAX = 6 * 3600  # and an entry (1.510, the chaos review: a Friday night's entry is not Monday's)
     MOVED = 0.03  # a queued / armed entry is let go when the price moved this much since (his message; an armed one's level)
     WATCH_FOR = 120  # seconds the price may stay past a position's stop (and its limit) before the watchdog takes it out
     RUNNING_MAX = 600  # seconds a signal may be "running" (more: a restart cut it; said)
@@ -301,15 +376,17 @@ class Mentor:
             author, text = head.group(1).strip(), text[head.end():].strip()
             if not text:
                 raise ValueError("הודעה ריקה")
-        msg_id = msg_id or hashlib.sha1(f"{author}|{text}".encode()).hexdigest()[:16]
+        # (1.510: the same text again within a day, its spaces aside, is the same message: the relay's second notification)
+        h = hashlib.sha1(f"{author}|{' '.join(text.split())}".encode()).hexdigest()[:16]
+        msg_id = msg_id or h
         with self.lock:
             st = self._state()
-            if any(m["id"] == msg_id and now - m["ts"] < 3600 for m in st["msgs"]):
+            if any((m["id"] == msg_id or m.get("h", m["id"]) == h) and now - m["ts"] < self.DEDUPE for m in st["msgs"]):
                 return {"duplicate": True, "id": msg_id}
             last = next((m for m in reversed(st["msgs"]) if m.get("symbol") and now - m["ts"] <= self.CONTEXT), None)
             p = parse(text, last and last["symbol"])
             # (a proxy's message is remembered by its underlying: his next line's price is bitcoin's, not BITX's)
-            msg = {"id": msg_id, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
+            msg = {"id": msg_id, "h": h, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
                    "symbol": p.get("underlying") or p.get("symbol")}
             st["msgs"].append(msg)
             sig = {**p, "id": msg_id, "ts": now, "text": text[:600], "what": describe(p), "status": "info", "why": None,
@@ -322,10 +399,17 @@ class Mentor:
                 sig.update(status="waiting", why=NO_SYMBOL)
             elif p["asset"] == "future" or (p["side"] == "short" and p["asset"] != "proxy"):
                 sig.update(status="unsupported", why="חוזים / שורט במניות: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין ואתריום כן, דרך ה-ETF)")
+            elif p["kind"] == "cancel":  # (1.510: whatever the settings; it only ever takes off)
+                sig.update(self._cancel(st, sig, now, S))
+            elif p.get("last") and self._last_lot(st, sig, now):
+                pass  # (his last trade not sent yet: cancelled here; or never ours: nothing to close. Said in sig)
             elif not S.get("mentor_on", True):
                 sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות")
             elif p["kind"] == "unclear" or not S.get("mentor_auto", True):
-                sig.update(status="waiting", why=None if p["kind"] != "unclear" else "לא ברור מה לעשות")
+                sig.update(status="waiting", why=None if p["kind"] != "unclear" else p.get("review") or "לא ברור מה לעשות")
+            elif p["kind"] == "enter" and (p.get("review") or not (p.get("template") or S.get("mentor_quick_auto"))):
+                # (1.510: risk added by itself only on his full template; the rest waits for the owner's yes)
+                sig.update(status="waiting", why=p.get("review") or "לא התבנית המלאה שלו (כניסה, STOP, סיכון): ממתין לאישור שלך")
             elif p["trigger"]:
                 sig.update(status="armed")
             elif self.session(now) == "closed":
@@ -354,6 +438,59 @@ class Mentor:
         return sig
 
     NUMBERS = ("stop", "stop_pts", "tp", "tp_pts", "risk_pct")
+
+    def _hm(self, ts):
+        return dt.datetime.fromtimestamp(ts, a_ny()).strftime("%H:%M")
+
+    def _cancel(self, st, sig, now, S):
+        """His cancel (1.510; 04.12.2026, "זהב ביטול שורט" five minutes after the short, while it waited for the
+        pre-market, and the short went at 04:00 all the same): his entries in the symbol (of the side he names) not sent
+        yet, cancelled now, so the queue never sends them. An entry of ours at IBKR not filled yet: cancelled there
+        (execute, "go"). A position already in is never closed by itself on a cancel: it waits for the owner's yes
+        (then an exit). The signal's status and why."""
+        n = 0
+        for s in st["signals"].values():
+            if (s.get("kind") == "enter" and s.get("symbol") == sig["symbol"] and s["status"] in UNSENT and s["id"] != sig["id"]
+                    and s["ts"] <= now and (not sig.get("side_said") or s.get("side") == sig["side"])):
+                s.update(status="cancelled", why=f"בוטל בהודעה שלו ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
+                n += 1
+        sig["unsent"] = n
+        mine = self._side(self._orders(self.a._get("ibkr", {"orders": {}}), sig["symbol"], S.get("ibkr_mode", "paper")), sig)
+        said = f"בוטלו {n} איתותים שלו שעוד לא נשלחו" if n else ""
+        if any(o["status"] == "sent" for o in mine):  # (at IBKR, not filled yet: cancelled there now)
+            return {"status": "go", "why": said or None}
+        if mine:
+            return {"status": "waiting", "why": (said + ". " if said else "") + self._held_why(mine)}
+        return {"status": "done", "why": said} if n else {"status": "skipped", "why": "אין מה לבטל: אין איתות שלו שממתין ואין פוזיציה"}
+
+    @staticmethod
+    def _side(recs, sig):
+        return [o for o in recs if not sig.get("side_said") or (o.get("side") or "long") == sig["side"]]
+
+    @staticmethod
+    def _held_why(held):
+        n = sum(o.get("filled") or 0 for o in held if o["status"] == "open")
+        return (f"ביטול אחרי שכבר נכנסנו ({n:g} מניות): הפוזיציה לא נסגרת לבד. 'בצע' = לסגור אותה")
+
+    def _last_lot(self, st, sig, now):
+        """His "close the last trade" (1.510): the last entry of his in the symbol is the lot (each entry is a record of its
+        own at IBKR, its own bracket). Not sent yet: cancelled here, nothing to send (True). Never ours (skipped, refused,
+        declined...): nothing to close (True). Sent: sig["lot"] names it, and the exit closes that record only (False)."""
+        his = [s for s in st["signals"].values() if s.get("kind") == "enter" and s.get("symbol") == sig["symbol"]
+               and s["id"] != sig["id"] and s["ts"] <= now and s["status"] not in ("cancelled", "superseded", "ignored", "info")]
+        if not his:
+            sig.update(status="skipped", why="לא נמצאה עסקה קודמת שלו בסימבול הזה: לא נסגר כלום")
+            return True
+        lot = max(his, key=lambda s: s["ts"])
+        sig["lot"] = lot["id"]
+        if lot["status"] in UNSENT:
+            lot.update(status="cancelled", why=f"נסגרה בהודעה שלו לפני שנשלחה ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
+            sig.update(status="done", why=f"העסקה האחרונה שלו ({self._hm(lot['ts'])}) עוד לא נשלחה: בוטלה")
+            return True
+        if lot["status"] not in ("done", "running"):
+            sig.update(status="skipped", why=f"העסקה האחרונה שלו ({self._hm(lot['ts'])}) לא בוצעה אצלנו: אין מה לסגור")
+            return True
+        return False
 
     def _supersede(self, st, sig, now):
         """His correction (1.496): an entry of his without a symbol, still waiting, from the last CONTEXT seconds, with
@@ -399,8 +536,11 @@ class Mentor:
             if sig["kind"] == "unclear":
                 sig.update(kind="enter", size=float(size or 1.0))
                 sig["what"] = describe(sig)
+            elif sig["kind"] == "cancel":  # (1.510: his cancel after we were in: the owner's yes closes it)
+                sig.update(kind="exit", from_cancel=True)
+                sig["what"] = describe(sig)
             state = "armed" if sig.get("trigger") else "queued" if self.session(now) == "closed" else "go"
-            sig.update(status=state, why=self.QUEUED if state == "queued" else None, decided=now)
+            sig.update(status=state, why=self.QUEUED if state == "queued" else None, decided=now, owner_ok=True)
             self._save(st)
         if sig["status"] == "go":
             return self.execute(sig_id, now)
@@ -411,7 +551,8 @@ class Mentor:
         """The mentor's records in a stock, in or on their way in; one whose exit is out isn't (it comes back when the
         exit is cancelled unfilled: follow_exit)."""
         return [o for o in st_ib["orders"].values() if o.get("strategy") == "mentor" and o["symbol"] == sym
-                and o.get("mode", "paper") == mode and o["status"] in ("sent", "open") and not o.get("exit_sent")]
+                and o.get("mode", "paper") == mode and o["status"] in ("sent", "open") and not o.get("exit_sent")
+                and not (o["status"] == "sent" and o.get("cancel_sent"))]
 
     def units(self, sym, st_ib=None, mode=None):
         st_ib = st_ib or self.a._get("ibkr", {"orders": {}})
@@ -556,11 +697,25 @@ class Mentor:
             if not sig or sig["status"] not in ("go", "armed", "queued"):
                 return sig
             was = sig["status"]
+            S = self.a.settings()
+            # (1.510, the chaos review: the queue and the armed honour the settings as they are now: off sends nothing,
+            #  "באישור שלי" makes one the owner didn't approve wait for him. A cancel only ever takes off: it goes)
+            if was in ("queued", "armed") and sig["kind"] != "cancel":
+                if not S.get("mentor_on", True):
+                    sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות", done=now)
+                    self._save(st)
+                    return sig
+                if not S.get("mentor_auto", True) and not sig.get("decided"):
+                    sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך", wait_from=now)
+                    self._save(st)
+                    return sig
             sig.update(status="running", started=now)
             self._save(st)
         try:
             done = self._do(sig, now, was)
             sig.update(status=done.pop("status", "done"), why=done.pop("why", None), result=done, done=now)
+            if sig["status"] == "waiting":
+                sig["wait_from"] = now
         except Retry as e:
             first = sig.get("retry_from") or now
             if was in ("queued", "armed") and now - first < self.RETRY_FOR:
@@ -577,7 +732,7 @@ class Mentor:
             self._save(st)
         if was in ("queued", "armed") and sig["status"] == was:
             return sig  # (tried again in a minute: not said every minute)
-        icon = {"done": "✅", "skipped": "⏭️", "error": "⚠️", "queued": "🕓"}.get(sig["status"], "•")
+        icon = {"done": "✅", "skipped": "⏭️", "error": "⚠️", "queued": "🕓", "waiting": "✋"}.get(sig["status"], "•")
         self.a.note("mentor", f"{icon} המנטור · {sig.get('symbol')}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""),
                     "bad" if sig["status"] == "error" else "info", now=now)
         return sig
@@ -588,6 +743,8 @@ class Mentor:
         mode = S.get("ibkr_mode", "paper")
         sym = sig["symbol"]
         sess = self.session(now)
+        if sig["kind"] == "cancel":  # (1.510: a cancel at IBKR goes at any hour)
+            return self._cancel_sent(sig, mode, now)
         if sess == "closed":  # (the night, the weekend, a holiday: it goes when the pre-market opens)
             return {"status": "queued", "why": self.QUEUED}
         self.prefetch(sig, now, sess)  # (Yahoo, before the IBKR lock)
@@ -603,9 +760,15 @@ class Mentor:
                 if sig["kind"] == "enter":
                     out = self._enter(gw, st_ib, sig, mine, have, mode, now, sess, was)
                 else:
+                    if sig.get("lot"):  # (1.510: his last trade only: its own record)
+                        mine = [o for o in mine if o.get("signal") == sig["lot"]]
+                        if not mine:
+                            return {"status": "skipped", "why": "העסקה האחרונה שלו כבר לא פתוחה אצלנו"}
+                        have = sum(o.get("units") or 0 for o in mine)
                     if not mine:
                         return {"status": "skipped", "why": f"אין לנו פוזיציה של המנטור ב-{sym}"}
-                    keep = 0.0 if sig["kind"] == "exit" else (sig["size"] if sig.get("size") is not None else have / 2)
+                    keep = (0.0 if sig["kind"] == "exit" else have * (1 - sig["part"]) if sig.get("part")
+                            else sig["size"] if sig.get("size") is not None else have / 2)
                     if keep >= have - 1e-9:
                         return {"status": "skipped", "why": "כבר בכמות הזאת או פחות"}
                     out = self._sell(gw, st_ib, mine, 1 - keep / have, now, sig, sess)
@@ -613,6 +776,33 @@ class Mentor:
                 a._set("ibkr", st_ib)
             a._read_account(gw, mode, now)
         return out
+
+    def _cancel_sent(self, sig, mode, now):
+        """His cancel at IBKR (1.510): our entries in the symbol (his side) not filled yet, cancelled there; the minute's
+        look settles each (not filled: skipped; part of it filled: a position with its stop). One already in: waits for
+        the owner's yes, never closed by itself."""
+        a = self.a
+        with a.ib_lock:
+            try:
+                gw = a._gateway()
+            except ValueError as e:
+                raise NoGateway(str(e))
+            st_ib = a._get("ibkr", {"orders": {}})
+            mine = self._side(self._orders(st_ib, sig["symbol"], mode), sig)
+            n = 0
+            try:
+                for o in [x for x in mine if x["status"] == "sent"]:
+                    gw.cancel(o["ids"]["parent"])
+                    o.update(cancel_sent=now, cancel_why=f"בוטלה לפני שהתמלאה: ביטול של המנטור ({self._hm(now)} ניו יורק)")
+                    n += 1
+            finally:
+                a._set("ibkr", st_ib)
+        held = [o for o in mine if o["status"] == "open"]
+        why = "; ".join(x for x in (f"בוטלו {sig['unsent']} איתותים שלו שעוד לא נשלחו" if sig.get("unsent") else "",
+                                    f"בוטלו באינטראקטיב {n} כניסות שעוד לא התמלאו" if n else "") if x)
+        if held:
+            return {"status": "waiting", "why": (why + ". " if why else "") + self._held_why(held), "cancelled": n}
+        return {"status": "done" if n or sig.get("unsent") else "skipped", "why": why or "אין מה לבטל", "cancelled": n}
 
     def _enter(self, gw, st_ib, sig, mine, have, mode, now, sess, was="go"):
         from .ibkr import trail_offset
@@ -628,10 +818,20 @@ class Mentor:
         pos = (held.get(sym) or (0.0,))[0]
         if pos * k < 0:  # (a sale against a long held closes it, never opens a short; and a buy, a short's)
             return {"status": "skipped", "why": f"בחשבון יש {sym} בכיוון ההפוך ({pos:g} מניות): הוראה בכיוון הזה הייתה סוגרת אותה"}
-        want = min(self.MAX_UNITS, sig["size"] if sig.get("size") is not None else 1.0)
-        add = want - have
-        if add <= 1e-9:
-            return {"status": "skipped", "why": "כבר בפנים בכמות הזאת"}
+        if sig.get("add"):  # (1.510: "הוספה", "מוסיף", "מחזיר": a lot of its own beside the ones held, within the caps)
+            add = min(self.MAX_UNITS, sig["size"] if sig.get("size") is not None else 1.0)
+            day = dt.datetime.fromtimestamp(now, a_ny()).date().isoformat()
+            today = [o for o in st_ib["orders"].values() if o.get("strategy") == "mentor" and o["symbol"] == sym and o.get("mode", "paper") == mode
+                     and o.get("signal_day") == day and not o.get("of") and ":out" not in o["key"] and o["status"] != "skipped"]
+            if not sig.get("owner_ok") and len(mine) >= self.MAX_LOTS:
+                return {"status": "waiting", "why": f"הוספה: כבר {len(mine)} עסקאות פתוחות שלו ב-{sym} (עד {self.MAX_LOTS} לבד): ממתין לאישור שלך"}
+            if not sig.get("owner_ok") and len(today) >= self.MAX_LOTS_DAY:
+                return {"status": "waiting", "why": f"הוספה: כבר {len(today)} כניסות ב-{sym} היום (עד {self.MAX_LOTS_DAY} לבד): ממתין לאישור שלך"}
+        else:
+            want = min(self.MAX_UNITS, sig["size"] if sig.get("size") is not None else 1.0)
+            add = want - have
+            if add <= 1e-9:
+                return {"status": "skipped", "why": "כבר בפנים בכמות הזאת"}
         q = self._quote(gw, sym, now, sess)
         price = q["price"]
         lv = self.levels(sig, price, now)
@@ -647,7 +847,15 @@ class Mentor:
                 if now - (sig.get("retry_from") or now) < self.RETRY_FOR:
                     raise NoPrice("אין עדיין מחיר מההודעה (או מעכשיו) לבדיקת התזוזה")
                 return {"status": "skipped", "why": "אין מחיר מההודעה: אי אפשר לבדוק כמה המחיר זז מאז, לא נכנסים"}
-            if abs(now_u / base - 1) > self.MOVED:
+            # (1.510, the chaos review: his target reached since, or a run in his favour of more than his own stop's
+            #  distance (1R), and it's late; with no stop of his, MOVED either way as before)
+            if lv["tp_under"] and (lv["tp_under"] - now_u) * k <= 0:
+                return {"status": "skipped", "why": f"המחיר כבר הגיע ליעד שלו ({lv['tp_under']:,.2f}) מאז ההודעה: לא נכנסים באיחור"}
+            R = abs(base - lv["his_under"]) if lv["his_under"] else None
+            if R and (now_u - base) * k > R:
+                return {"status": "skipped", "why": f"המחיר רץ לטובתו יותר מהמרחק לסטופ שלו (1R = {R:,.2f}) מאז "
+                        f"{'הרמה שלו' if was == 'armed' else 'ההודעה'} ({base:,.2f} → {now_u:,.2f}): לא נכנסים באיחור"}
+            if not R and abs(now_u / base - 1) > self.MOVED:
                 return {"status": "skipped", "why": f"המחיר זז {abs(now_u / base - 1):.1%} מאז {'הרמה שלו' if was == 'armed' else 'ההודעה'}"
                         f" ({base:,.2f} → {now_u:,.2f}): לא נכנסים באיחור"}
         pct = self.trail_pct()
@@ -663,14 +871,23 @@ class Mentor:
             qty = int(size * add // price)
             if risk_cap:  # (the owner's most a trade may lose, for the size he gave)
                 qty = min(qty, int(risk_cap * add // per))
+        cap = float(S.get("mentor_max_risk_pct") or 0.5)
+        if sig.get("add") and not sig.get("owner_ok") and qty >= 1:  # (his lots in it together, at the trailing stop's distance)
+            worth = (a.status.get("ibkr_acct") or {}).get("net_liq") or 0
+            held = sum((o.get("filled") or o.get("qty") or 0) * (o.get("entry") or o.get("ref") or price) * (o.get("trail_pct") or pct) / 100 for o in mine)
+            if not worth or held + qty * per > worth * cap / 100 + 1e-6:
+                return {"status": "waiting", "why": f"הוספה: הסיכון שלו ב-{sym} יחד (${held + qty * per:,.0f}) מעל {cap:g}% מהתיק: ממתין לאישור שלך"}
         if qty < 1:
             return {"status": "skipped", "why": f"פחות ממניה אחת: מניה עולה ${price:,.2f}, הסכום לטרייד ${size:,.0f}"
                     + (f", הסיכון המקסימלי ${risk_cap:,.0f}" if risk_cap else "")}
         stop = _tick(price * (1 - k * pct / 100))  # (where IBKR's trailing stop starts)
         offset = trail_offset(price)  # (its limit: this far past the stop)
         act = "SELL" if short else "BUY"
-        limit = None if sess == "open" else self.marketable(q, act)
-        ids = gw.place_mentor(sym, act, qty, ("market", None) if limit is None else ("limit", limit), pct, lv["tp"], stop, offset)
+        # (1.510: a marketable limit in the regular session too. IBKR attaches a TRAIL LIMIT only to a limit or a stop-limit
+        #  parent: 03.12.2026, the gold long's market entry was refused, "Error 328". It fills as one at the market would;
+        #  one that doesn't is cancelled in 30 seconds, one partly filled in 5 minutes, its stop on what filled: ibkr_tick)
+        limit = self.marketable(q, act)
+        ids = gw.place_mentor(sym, act, qty, ("limit", limit), pct, lv["tp"], stop, offset)
         answer = {x: ids.pop(x) for x in ("status", "confirmed", "note", "warn") if x in ids}
         oca = ids.pop("oca", None)
         if answer.get("warn"):
@@ -681,7 +898,7 @@ class Mentor:
                                 "trail": None, "trail_pct": pct, "offset": offset, "oca": oca, "ids": ids, "status": "sent",
                                 "sent": now, "units": round(add, 4),
                                 "signal_day": dt.datetime.fromtimestamp(now, a_ny()).date().isoformat(), "mode": mode,
-                                "manual": "mentor", "signal": sig["id"], "session": sess, "limit": limit, "ref": round(price, 4),
+                                "manual": "mentor", "signal": sig["id"], "add": bool(sig.get("add")), "session": sess, "limit": limit, "ref": round(price, 4),
                                 "his_stop": lv["his_stop"], "ib_status": answer.get("status"),
                                 "proxy": {"of": sig["underlying"], "symbol": sig["under_symbol"], "under": lv["under"],
                                           "beta": lv["beta"], "beta_source": lv["beta_source"], "tp": lv["tp_under"],
@@ -690,7 +907,7 @@ class Mentor:
                     f", target {lv['tp']:.2f}" if lv["tp"] else "")
         return {"order": key, "qty": qty, "side": "short" if short else "long", "price": round(price, 2), "stop": stop,
                 "trail_pct": pct, "target": lv["tp"], "his_stop": lv["his_stop"], "limit": limit, "under": lv["under"],
-                "beta": lv["beta"], "at": "now" if limit is None else sess}
+                "beta": lv["beta"], "at": "now" if sess == "open" else sess, "add": bool(sig.get("add"))}
 
     def _sell(self, gw, st_ib, mine, part, now, sig, sess="open"):
         """part of the mentor's shares in a symbol sold (a short's bought back; the latest first). In the session at the
@@ -1061,7 +1278,7 @@ class Mentor:
         with self.lock:
             st = self._state()
             for s in st["signals"].values():
-                if s["status"] == "waiting" and now - s["ts"] > self.WAIT:
+                if s["status"] == "waiting" and now - s.get("wait_from", s["ts"]) > self.WAIT:
                     s.update(status="expired", why="לא אושר תוך שעה")
                     changed = True
                 elif s["status"] == "running" and now - s.get("started", s["ts"]) > self.RUNNING_MAX:
@@ -1069,8 +1286,9 @@ class Mentor:
                     changed = True
                     cut.append(s)
                 elif s["status"] == "queued":
-                    if now - s["ts"] > self.QUEUE_MAX:
-                        s.update(status="expired", why=f"חיכה בתור יותר מ-{self.QUEUE_MAX // 3600} שעות")
+                    most = self.QUEUE_ENTRY_MAX if s["kind"] == "enter" else self.QUEUE_MAX
+                    if now - s["ts"] > most:
+                        s.update(status="expired", why=f"חיכה בתור יותר מ-{most // 3600} שעות")
                         changed = True
                     elif live and now >= s.get("retry_at", 0):
                         due.append(s["id"])

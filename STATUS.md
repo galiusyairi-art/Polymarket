@@ -1,8 +1,21 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.509. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.510. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.510 (04.12.2026): the mentor fix (the owner's yes, 04.12), real money
+- Entries in the session go as a marketable limit, never a market order: IBKR refused a TRAIL LIMIT under a market
+  parent (Error 328), and 3 gold entries were missed (03.12 14:25, 04.12 11:04 and 11:16 New York).
+- "יש לסגור" (and "י ש לסגור") is an exit; "עסקה אחרונה יש לסגור" closes his last lot only; "ביטול שורט" cancels what
+  of his entries isn't filled yet (a filled position waits for the owner's yes); "סוגר חצי" is half, never all.
+- A stop moved ("יש לעדכן סטופ", "מחזיר סטופ לכניסה", ...) is never an entry: it waits for the owner as "מילים של הזזת
+  סטופ" (13:21 on 04.12 had been sent as a full-size long).
+- Each entry is a lot of its own; an add is a new lot within the caps (3 open, 4 new a day per instrument,
+  mentor_max_risk_pct 0.5% together). Risk goes in by itself only on his full template (entry, STOP, risk 0.05-0.5%);
+  the rest waits for the owner.
+- Also on the record: the outside Atlas plan's shadow parts the owner chose (04.12): only the `entry_mode` label and the
+  15:50 logger for pullback and fib (to build next). The breakout card: no.
 
 ## 04.12.2026: the outside "Atlas v1.506" plan (pre-close + intraday entries): the team's verdict, NOT built
 Four researchers on real data (code, pre-close, intraday on 59 days of Yahoo 5-minute bars, chaos); their files are in

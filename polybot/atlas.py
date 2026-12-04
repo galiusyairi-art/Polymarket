@@ -61,6 +61,10 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             # (1.493; the owner, 01.12.2026: "always an IBKR trailing stop of 5%, whatever stop he gives": every mentor
             #  trade's stop, long or short; mentor_stop_pct / mentor_trail above are no longer read)
             "mentor_trail_pct": 5.0,
+            # (1.510, the chaos review of 04.12.2026: only his full template (an entry now or at a price, a STOP, a risk)
+            #  goes by itself; his quick line ("IONQ כמות מלאה") waits for the owner unless this is on. His risk in one
+            #  instrument, its lots together, at the trailing stop's distance, at most this percent of the account)
+            "mentor_quick_auto": False, "mentor_max_risk_pct": 0.5,
             # The live lab (livelab.py, the owner 28.10.2026): experiment 1 every day in real time on the whole
             # market (each variant's simulation); the ones the owner moves to real money trade there (lanes).
             "livelab_on": True,
@@ -304,8 +308,8 @@ class Atlas:
                 if v not in ("off", "primary", "both"):
                     raise ValueError("bad request")
                 s[k] = v
-            elif k in ("paper_on", "learn_on", "ibkr_on", "ibkr_auto", "mentor_on", "mentor_auto", "mentor_trail"):
-                if k in ("ibkr_on", "ibkr_auto", "mentor_on", "mentor_auto") and v and s.get("ibkr_mode") == "live" and not s.get(k) \
+            elif k in ("paper_on", "learn_on", "ibkr_on", "ibkr_auto", "mentor_on", "mentor_auto", "mentor_trail", "mentor_quick_auto"):
+                if k in ("ibkr_on", "ibkr_auto", "mentor_on", "mentor_auto", "mentor_quick_auto") and v and s.get("ibkr_mode") == "live" and not s.get(k) \
                         and not (changes or {}).get("confirm_live"):
                     raise ValueError("מסחר בכסף אמיתי צריך את האישור שלך")
                 s[k] = bool(v)
@@ -346,6 +350,11 @@ class Atlas:
                 v = float(v)
                 if not 1 <= v <= 30:
                     raise ValueError("הסטופ הנגרר של המנטור: בין 1% ל-30%")
+                s[k] = v
+            elif k == "mentor_max_risk_pct":
+                v = float(v)
+                if not 0.05 <= v <= 2.0:
+                    raise ValueError("הסיכון המקסימלי של המנטור בנכס אחד: בין 0.05% ל-2% מהתיק")
                 s[k] = v
             elif k in ("lanes", "lanes_since"):
                 continue  # (set_lane only)
@@ -1651,7 +1660,7 @@ class Atlas:
                         f = fill_of(o["ids"]["parent"])
                         fill = f or None
                     opened = dt.datetime.combine(t.date(), dt.time(9, 30), NY).timestamp()
-                    if (not fill and o.get("manual") and not o.get("order") and session and now >= opened
+                    if (not fill and o.get("manual") and not o.get("order") and session and now >= opened and o.get("strategy") != "mentor"
                             and now - max(o["sent"], opened) > self.STUCK and not (par and par["filled"])):
                         # (the owner, 11.11.2026: an add at the market sat "waiting" for hours. "After half a minute that it
                         # doesn't go through: cancel it all here and back to normal": cancelled at IBKR, said, off the page)
@@ -1665,8 +1674,9 @@ class Atlas:
                                  + f" (באינטראקטיב: {o['ib_status']}{' · ' + o['ib_why'] if o.get('ib_why') else ''})")
                         self.ibkr_alert("הוראת שוק לא התמלאה ובוטלה", o["why"], o["symbol"], now)
                         continue
-                    if (not fill and o.get("strategy") == "mentor" and o.get("limit") and o.get("session") in ("pre", "post") and not o.get("ext_cancel")
-                            and now - o["sent"] > self.EXT_STUCK and par and par["status"] not in ("Filled", "Cancelled", "ApiCancelled", "Inactive")):
+                    stuck = self.EXT_STUCK if o.get("session") in ("pre", "post") else self.OPEN_STUCK
+                    if (not fill and o.get("strategy") == "mentor" and o.get("limit") and not o.get("ext_cancel")
+                            and now - o["sent"] > stuck and par and par["status"] not in ("Filled", "Cancelled", "ApiCancelled", "Inactive")):
                         # (1.493: the mentor's marketable limit outside the session, not filled in EXT_STUCK seconds: the
                         #  price ran from it. Cancelled at IBKR (its legs with it); what filled of it, if any, stays a
                         #  position at the next look, as every cancelled entry with a fill)
@@ -1675,8 +1685,8 @@ class Atlas:
                         except Exception as e:
                             log.warning("IBKR cancel of the mentor's limit %s: %s", o["key"], e)
                         o["ext_cancel"] = now
-                        self.ibkr_alert("כניסה של המנטור מחוץ לשעות המסחר לא התמלאה ובוטלה",
-                                        f"לימיט ${o['limit']:,.2f} לא התמלא תוך {self.EXT_STUCK // 60} דקות", o["symbol"], now)
+                        self.ibkr_alert("כניסה של המנטור לא התמלאה ובוטלה" if o.get("session") == "open" else "כניסה של המנטור מחוץ לשעות המסחר לא התמלאה ובוטלה",
+                                        f"לימיט ${o['limit']:,.2f} לא התמלא תוך {stuck // 60} דקות", o["symbol"], now)
                         continue
                     if not par:
                         # (IBKR no longer lists it: a reconnect forgets the session's finished orders. Whether it filled
@@ -1728,7 +1738,7 @@ class Atlas:
                         o.update(status="skipped", why="אינטראקטיב דחתה את ההזמנה")
                         self.ibkr_alert("אינטראקטיב דחתה הזמנת כניסה", par.get("why") or "Inactive", o["symbol"], now)
                     elif par and par["status"] in ("Cancelled", "ApiCancelled") and not par["filled"]:
-                        o.update(status="skipped", why=(self._unfilled_why(o) if o.get("order")
+                        o.update(status="skipped", why=o.get("cancel_why") or (self._unfilled_why(o) if o.get("order")
                                                         else "המניה פתחה מעל התקרה (לא רודפים)" if o["ceiling"] else par["status"]))
                     continue
                 if (o.get("strategy") == "mentor" and (o.get("ids") or {}).get("exit")
@@ -2532,6 +2542,7 @@ class Atlas:
         return True
 
     EXT_STUCK = 300  # seconds the mentor's marketable limit outside the session may wait to fill (1.493)
+    OPEN_STUCK = 120  # (1.510) and in the regular session (a limit there too: IBKR's TRAIL LIMIT child needs one)
     STUCK = 30  # seconds a market order of the owner's may wait in the session: then cancelled, and the page back as it was
     SOON = (3, 10, 25, 35)  # seconds after an order of the owner's: IBKR looked at again (its fill on the page in seconds)
 

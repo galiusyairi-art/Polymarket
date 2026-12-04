@@ -170,15 +170,15 @@ def trail_limit(action, qty, trail_pct, stop, offset, oca=None, parent_id=None):
 
 
 def mentor_bracket(action, qty, entry, trail_pct, take_profit, stop, offset, next_id):
-    """The mentor's bracket, not sent (1.496): the entry (a market order for the day, or ("limit", price) for the day
-    with outsideRth), its trailing stop (trail_limit) and its take-profit limit (outsideRth, good till cancelled), the
-    two in one OCA group of type 2 (a fill takes as many shares off the others: an exit that joins it later never sells
-    twice). (parent, stop, target or None, the group's name)."""
-    from ib_async import LimitOrder, MarketOrder
-    if entry[0] == "limit":
-        parent = LimitOrder(action, qty, px(entry[1]), tif="DAY", outsideRth=True)
-    else:
-        parent = MarketOrder(action, qty, tif="DAY")
+    """The mentor's bracket, not sent (1.496): the entry (("limit", price) for the day with outsideRth), its trailing
+    stop (trail_limit) and its take-profit limit (outsideRth, good till cancelled), the two in one OCA group of type 2
+    (a fill takes as many shares off the others: an exit that joins it later never sells twice). (parent, stop, target
+    or None, the group's name). Never a market entry (1.510): IBKR attaches a TRAIL LIMIT only to a limit or a
+    stop-limit parent ("Error 328", the gold long of 03.12.2026), so one is refused here, before it is sent."""
+    from ib_async import LimitOrder
+    if entry[0] != "limit" or not entry[1]:
+        raise ValueError("הכניסה של המנטור חייבת להיות לימיט: לסטופ נגרר מסוג TRAIL LIMIT אינטראקטיב לא מקבלת הורה מסוג שוק (Error 328)")
+    parent = LimitOrder(action, qty, px(entry[1]), tif="DAY", outsideRth=True)
     parent.orderId, parent.transmit = next_id(), False
     out = "SELL" if action == "BUY" else "BUY"
     oca = f"mentor-{parent.orderId}"
@@ -765,11 +765,12 @@ class IbGateway:
         return self.call(go)
 
     def place_mentor(self, symbol, action, qty, entry, trail_pct, take_profit=None, stop=None, offset=None):
-        """The mentor's trade (1.493; the owner, 01.12.2026): the entry, BUY for a long or SELL to open a short, at the
-        market during the session (entry ("market", None)) or a marketable limit outside it (("limit", price), filled
-        in the pre-market or after the close: IBKR takes no market order there); once it fills, a trailing stop of
-        trail_pct percent and a take-profit limit if given (mentor_bracket). IBKR's warning that it ignores outsideRth
-        (2109) on the entry outside the session is a refusal; on a leg, it comes back as "warn" for the owner to hear.
+        """The mentor's trade (1.493; the owner, 01.12.2026): the entry, BUY for a long or SELL to open a short, a
+        marketable limit (("limit", price); in the session too since 1.510, IBKR's TRAIL LIMIT needs a limit parent);
+        once it fills, a trailing stop of trail_pct percent and a take-profit limit if given (mentor_bracket). IBKR's
+        warning that it ignores outsideRth (2109) on the entry outside the session is a refusal; on a leg, it comes back
+        as "warn" for the owner to hear. An entry that filled while a leg of it was refused is never lost (1.510): it
+        comes back as placed, its stop placed again alone (in the group) when that was the leg refused, and "warn".
         {"parent", "stop", "target", "oca"}: order ids and the bracket's OCA group, and IBKR's answer."""
         def go(ib):
             from ib_async import Stock
@@ -784,7 +785,16 @@ class IbGateway:
             legs = [st] + ([target] if target else [])
             trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
             names = ["הכניסה", "הסטופ הנגרר", "היעד"]
-            got = self.await_answer(ib, trades, names)
+            try:
+                got = self.await_answer(ib, trades, names)
+            except OrderRefused as e:
+                filled = float(getattr(trades[0].orderStatus, "filled", 0) or 0)
+                if not filled:
+                    raise
+                got = self.leg_refused(ib, c, trades, st, target, oca, filled, trail_pct, stop, offset, symbol, str(e))
+                st = got.pop("_stop")
+                target = got.pop("_target")
+                return {"parent": parent.orderId, "stop": st and st.orderId, "target": target and target.orderId, "oca": oca, **got}
             warned = [n for t, n in zip(trades, names) if ignored_rth(t)]
             if warned and names[0] in warned and entry[0] == "limit" and not float(getattr(trades[0].orderStatus, "filled", 0) or 0):
                 for t in trades:
@@ -797,6 +807,28 @@ class IbGateway:
                 got["warn"] = f"אינטראקטיב התעלמה מ'מחוץ לשעות המסחר' ב{', '.join(warned)} (2109): הם יפעלו רק בשעות המסחר"
             return {"parent": parent.orderId, "stop": st.orderId, "target": target.orderId if target else None, "oca": oca, **got}
         return self.call(go)
+
+    def leg_refused(self, ib, c, trades, st, target, oca, filled, trail_pct, stop, offset, symbol, said):
+        """The mentor's entry filled (`filled` shares) and a leg of it refused (1.510): the stop placed again alone on the
+        shares when it was the leg refused (TRAIL LIMIT, in the group); a refused target is only said. Never raises: the
+        entry's record must be written. {"status", "confirmed", "note", "warn", "_stop", "_target"}."""
+        dead = lambda t: (getattr(t.orderStatus, "status", "") or "") in self.DEAD
+        warn = f"{said}."
+        if dead(trades[1]):
+            st = None
+            try:
+                o = trail_limit("SELL" if trades[0].order.action == "BUY" else "BUY", filled, trail_pct, stop, offset, oca)
+                o.orderId, o.orderRef = ib.client.getReqId(), f"mentor:{symbol}"
+                t = ib.placeOrder(c, o)
+                self.await_answer(ib, [t], ["הסטופ הנגרר"])
+                st = o
+                warn += " סטופ נגרר חדש הוצב לבד על המניות שנכנסו"
+            except Exception as e:
+                warn += f" גם הסטופ הנגרר לבד נכשל ({e}): הפוזיציה בלי סטופ באינטראקטיב, לסגור או להציב ידנית"
+        if target is not None and dead(trades[-1]):
+            target = None
+        return {"status": getattr(trades[0].orderStatus, "status", "") or "", "confirmed": True, "note": said, "warn": warn,
+                "_stop": st, "_target": target}
 
     def place_trail(self, symbol, action, qty, trail_pct, stop, offset, oca=None):
         """A mentor position's trailing stop alone (its bracket's lost: an entry cancelled after part of it filled),

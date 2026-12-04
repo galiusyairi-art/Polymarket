@@ -5906,7 +5906,7 @@ function rangeBar(p) {
 // The mentor's signals (mentor.py): each message as it came, what the system understood, and what it did.
 const MN_ST = { done: ["✅ בוצע", "proven"], armed: ["⏳ ממתין למחיר", "promising"], waiting: ["🟡 ממתין לך", "promising"],
   go: ["📤 נשלח", "promising"], running: ["📤 נשלח", "promising"], skipped: ["⏭️ דולג", "collecting"], error: ["⚠️ תקלה", "losing"],
-  queued: ["🕓 בתור לפרה-מרקט", "promising"], superseded: ["↪️ תוקן בהודעה הבאה", "collecting"],
+  queued: ["🕓 בתור לפרה-מרקט", "promising"], superseded: ["↪️ תוקן בהודעה הבאה", "collecting"], cancelled: ["🚫 בוטל על ידו", "collecting"],
   unsupported: ["🚧 עוד לא נתמך", "collecting"], info: ["ℹ️ מידע", "collecting"], ignored: ["לא שלו", "collecting"],
   off: ["כבוי", "collecting"], declined: ["ויתרת", "collecting"], expired: ["פג תוקף", "collecting"] };
 function mnUnits(u) {
@@ -5932,7 +5932,7 @@ function renderMentor(A) {
     // (1.496: an entry of his with no symbol is never approved here: it waits for his correction, or is skipped)
     const acts = x.status === "waiting" ? (x.no_symbol ? "" : x.kind === "unclear"
         ? [1, 0.5, 1 / 3].map((f) => `<button class="btn small primary" data-mn-yes="${esc(x.id)}" data-size="${f}">היכנס ${mnUnits(f)}</button>`).join("")
-        : `<button class="btn small primary" data-mn-yes="${esc(x.id)}">✅ בצע</button>`) + `<button class="btn small" data-mn-no="${esc(x.id)}">דלג</button>`
+        : `<button class="btn small primary" data-mn-yes="${esc(x.id)}">${x.kind === "cancel" ? "✅ סגור את הפוזיציה" : "✅ בצע"}</button>`) + `<button class="btn small" data-mn-no="${esc(x.id)}">דלג</button>`
       : ["armed", "queued"].includes(x.status) ? `<button class="btn small" data-mn-no="${esc(x.id)}">בטל</button>` : "";
     return `<div class="mn-sig st-${esc(x.status)}"><div class="mn-head"><span class="chip ${tone}">${label}</span><span class="mn-what">${esc(x.what || "")}</span><small class="muted">${clock(x.ts)}</small></div>
       ${x.why ? `<small class="${x.status === "error" ? "neg" : "muted"}">${esc(x.why)}</small>` : ""}${did ? `<small class="pos">${did}</small>` : ""}
