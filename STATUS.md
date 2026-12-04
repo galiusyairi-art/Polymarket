@@ -1,8 +1,40 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.506. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.507. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 04.12.2026: the maker's second research round ("maker v3"; report in the session's scratchpad deep2/reports/FINAL.md)
+- Where we quote is what loses: live "near" real quote fills since 1.12 about -$7 to -$12 a day against ~$5 paid.
+- The one robust lever: near → step (half the band, stepping aside after trades): +7.2-7.8 per $1k-day paired by
+  market, 4 of 4 days, holds with the best 5 markets/events out; reproduced by 3 teams. It cuts a loss, it doesn't make a
+  profit: absolute about -$1 to +$1 a day at $196 free, +$1-3 at ~$450. "Positive every day" is not reachable at $550.
+- **Waiting for the owner:** the switch near → step (an owner-only toggle, step capped one tick behind the best, the order
+  inside the $40 cap, a two-level stop: -$40 or 2 fills worse than -$15 in 48 h halves the markets, the second trip
+  stops buys; verdict by real fills against the lab's). S0 (skip mids 0.30-0.70) and honest card numbers: shadow / $0.
+
+## 1.507 (04.12.2026): AI launches from the labs' own pages, in the shadow (`polybot/aiscan.py`, never trades)
+- **The owner, 04.12:** an outside advisor's "free primary-source AI/tech scanner": alert, and measure the price's reaction.
+- **The chaos review first** (real launches, minute prices): the GitHub/PyPI SDK releases came 37 min to 6.5 h AFTER the
+  price's jump (Opus 09-22, Haiku 5.5, Fable 5.2, Astra 6.1, Carbon); entity + keyword matched 2,115 markets, so ~12 SDK
+  patches a week would each have mailed dozens; the first leg of a launch's jump takes 1-2 min (from X), so a sighting is
+  likely late. Changed before building:
+  - signals only from the labs' own pages: OpenAI news RSS, DeepMind blog RSS, Google AI blog RSS, Anthropic /news, x.ai
+    /news and Meta AI /blog (link diff), every 30 s with ETag/Last-Modified where offered. GitHub releases (5 repos) and
+    PyPI (openai, anthropic, google-genai) every 10 min, a lagging record only: never a signal or a mail;
+  - a signal = a model named for the first time, of a release market's family and version, parsed from the event's title
+    ("Next Claude Opus (5.6+)", "GPT-7", "Gemini Helix"); 46 release events parsed on 04.12. "high" only with availability
+    words (available, rolling out, API, now live); else "announcement", recorded, not mailed;
+  - a mail ("[AI-SCAN] …", through the notifier) once per model, only if some matched market's Yes was under 0.90;
+  - each signal: bid/ask/mid/spread at t0 on every market of the event, the price 30/10/5 min before (prices-history),
+    the mid at +1/+5/+15/+60 min, the ask at +1 min, the minute the price first rose 5c (t_jump), the largest move, and the
+    market's outcome once resolved. The first look of each source is the baseline: no signal.
+  - `?view=aiscan`: the last 50 signals with their snapshots, the sources' health, the release markets, the card.
+  - Not built: the Arena leaderboard (its markets resolve on arena.ai at a fixed time; a source to be checked first).
+- **The card** (set 04.12, before its data; from 05.12, one launch = one sample): judged at 8 launches and 12 weeks,
+  whichever is later. To the owner only if on ≥ 50% of launches the sighting came no later than the jump (or the ask a
+  minute later was ≤ 0.85 on a Yes outcome) and the mean edge (outcome − ask at +1 min) ≥ 5c; dropped if the median
+  sighting is > 2 min after the jump and the ask at +1 min ≥ 0.93 on ≥ 70%. Real money never follows by itself.
 
 ## 1.506 (04.12.2026): structural arbitrage in the shadow (`polybot/arb.py`, no orders of any kind)
 - **The owner, 04.12:** an outside advisor's "structural & logical arbitrage engine", shadow first; "after 48 hours, if

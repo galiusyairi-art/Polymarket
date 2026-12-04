@@ -246,6 +246,11 @@ def make_handler(engine, password=None):
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
                     return
+                if view == "aiscan":
+                    # (1.507: the AI-launch shadow, aiscan.py: the last 50 signals with their price snapshots, the sources' health)
+                    A = getattr(engine, "aiscan", None)
+                    self._send(200, A.view()) if A else self._send(404, {"error": "aiscan not running"})
+                    return
                 if view == "arb":
                     # (1.506: the structural arbitrage shadow, arb.py: opportunities a day, net edge, 1 s / 3 s survival, its card)
                     self._send(200, T.arbx.view())

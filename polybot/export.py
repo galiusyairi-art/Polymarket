@@ -141,7 +141,11 @@ def maker_tables(db, now=None):
            "drb_recheck": ("SELECT * FROM drb_recheck ORDER BY sig_id", ()),
            # (1.506: the structural arbitrage shadow's opportunities and polls, arb.py)
            "arb_opportunities": ("SELECT * FROM arb_opportunities ORDER BY id", ()),
-           "arb_polls": ("SELECT * FROM arb_polls ORDER BY day", ())}
+           "arb_polls": ("SELECT * FROM arb_polls ORDER BY day", ()),
+           # (1.507: the AI-launch shadow's items, models seen, and signals with their price snapshots, aiscan.py)
+           "aiscan_events": ("SELECT * FROM aiscan_events ORDER BY id", ()),
+           "aiscan_models": ("SELECT * FROM aiscan_models ORDER BY ts", ()),
+           "aiscan_signals": ("SELECT * FROM aiscan_signals ORDER BY id", ())}
     return {k: v for k, v in out.items() if k in have}
 
 

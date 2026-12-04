@@ -2634,6 +2634,11 @@ class Engine:
         self.atlas = Atlas(self.equities)  # Atlas, the stocks bot (atlas.py): its simulation, brain, news and reviews
         # The two paper tests (papertests.py: the maker and the ladder, never trading; 17.11.2026): their own file
         self.papertests = papertests.open_at(os.path.dirname(cfg.db_path) or ".")
+        # (1.507) AI launches from the labs' own pages, in the shadow: a mail on a new qualifying model, and the price's
+        #  reaction measured (aiscan.py; never trades)
+        from .aiscan import AIScan
+        from .notify import _shell
+        self.aiscan = AIScan(self.papertests, mail=lambda subject, body: self.notifier.send(subject, _shell(subject, body, None, subject)))
         self.notifier.atlas_mail = AtlasMail(self.notifier, self.atlas)  # its mails, on the notifier's loop
         self._trade_buf = []  # the markets' trades waiting to be written (_flush_trades)
         self.trade_side_check = {k: 0 for k in ("BUY", "BUY_above", "BUY_below", "SELL", "SELL_above", "SELL_below")}
@@ -2680,6 +2685,7 @@ class Engine:
             self.papertests.trader = self.live
             self.papertests.on_job = self.health.job
             self.papertests.start(self._stop)
+            threading.Thread(target=self.aiscan.loop, args=(self._stop,), daemon=True, name="aiscan").start()
         # Learning runs the moment trades are settled (_settle); these timers are only the fallback.
         self._apply_final()  # (the final strategy's ways with real money, if the owner applied it)
         existing = bool(self.store.get_setting("smart_added"))  # (a system that ran before this start, not a new one)

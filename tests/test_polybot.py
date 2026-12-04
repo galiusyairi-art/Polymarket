@@ -19375,6 +19375,7 @@ class LivingBrainTest(unittest.TestCase):
                     self.assertIsInstance(d, dict)
                     code, d = get("?view=arb", key="k" * 40)  # (1.506: the structural arbitrage shadow)
                     self.assertEqual((code, d["shadow"]), (200, True))
+                    self.assertIn(get("?view=aiscan", key="k" * 40)[0], (200, 404))  # (1.507: the AI-launch shadow)
                     code, d = get("?table=live_trades&since=9999999999", key="k" * 40)  # (since before the cap)
                     self.assertEqual((code, d["rows"]), (200, []))
             finally:
@@ -19530,3 +19531,126 @@ class ArbShadowTest(unittest.TestCase):
             self.assertEqual(v["card"]["checks"][0]["v"], 0)  # (gone at 3 s: not one the card counts)
             # past the card's days with nothing real: NO-GO
             self.assertEqual(X.view(A.CARD_START + (A.CARD_DAYS + 1) * 86400)["card"]["verdict"], "nogo")
+
+
+class AIScanTest(unittest.TestCase):
+    """(1.507) AI launches from the labs' own pages, in the shadow (aiscan.py): a baseline without a signal, a model named
+    for the first time of a release market's family and version, the prices around it, one mail, never an order."""
+
+    RSS = """<?xml version="1.0"?><rss><channel>{}</channel></rss>"""
+    ITEM = "<item><title>{}</title><link>https://openai.com/index/{}</link><guid>{}</guid><pubDate>Fri, 04 Dec 2026 10:00:00 GMT</pubDate><description>{}</description></item>"
+
+    def _scan(self, tmp, pages, mails):
+        from polybot import aiscan as S
+        from polybot import papertests as P
+        T = P.PaperTests(os.path.join(tmp, "s.sqlite"), get=lambda *a, **k: None)
+
+        def fetcher(url, etag=None, modified=None):
+            body = pages.get(url)
+            return (200, body, None, None) if body is not None else (304, None, etag, modified)
+
+        prices = {"tok-dec10": (0.30, 0.32), "tok-dec31": (0.60, 0.62)}
+        X = S.AIScan(T, mail=lambda subj, body: mails.append((subj, body)), fetcher=fetcher,
+                     books=lambda tok: prices.get(tok, (None, None)), history=lambda tok, a, b: [(a + 60, 0.29), (b - 60, 0.30)])
+        events = [{"title": "Next GPT Luna (6.1+) released by...?", "slug": "next-gpt-luna", "markets": [
+                       {"question": "Next GPT Luna (6.1+) released by December 10, 2026?", "conditionId": "c10", "clobTokenIds": '["tok-dec10","n"]'},
+                       {"question": "Next GPT Luna (6.1+) released by December 31, 2026?", "conditionId": "c31", "clobTokenIds": '["tok-dec31","n"]'}]},
+                  {"title": "Which company has the best AI model end of December?", "markets": [
+                       {"question": "OpenAI?", "conditionId": "x", "clobTokenIds": '["t","n"]'}]}]
+        self.assertEqual(X.refresh_markets(0, events=events), 1)
+        return S, T, X, prices
+
+    def test_parsing_release_markets(self):
+        from polybot import aiscan as S
+        self.assertEqual(S.target_of("Next Claude Opus (5.6+) released by...?"), {"name": "claude opus", "words": ["claude", "opus"], "min": 5.6})
+        self.assertEqual(S.target_of("GPT-7 released by...?")["min"], 7.0)
+        self.assertEqual(S.target_of("Gemini Helix released by...?"), {"name": "gemini helix", "words": ["gemini", "helix"], "min": None})
+        self.assertIsNone(S.target_of("Anthropic model ranked #1 on Arena by...?"))
+        tg = S.target_of("Next Claude Opus (5.6+) released by...?")
+        self.assertEqual(S.model_in("Introducing Claude Opus 5.6, available today in the API", tg), "claude opus 5.6")
+        self.assertIsNone(S.model_in("Claude Opus 5.5 gets a new tool", tg))  # (under the market's version)
+        self.assertIsNone(S.model_in("anthropic 0.71.2 released", tg))  # (an SDK patch is not a model)
+        self.assertEqual(S.model_in("GPT-7 is here", S.target_of("GPT-7 released by...?")), "gpt 7")
+
+    def test_a_baseline_then_a_new_model_is_a_signal_with_its_prices_and_one_mail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mails = []
+            pages = {}
+            S, T, X, prices = self._scan(tmp, pages, mails)
+            url = "https://openai.com/news/rss.xml"
+            old = self.ITEM.format("GPT Luna 6.0 is available", "a", "a", "Luna 6.0 rolling out")
+            pages[url] = self.RSS.format(old)
+            self.assertEqual(X.poll(1000.0, lag=False), [])  # (the first look: the baseline, no signal, no mail)
+            self.assertEqual(mails, [])
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM aiscan_events").fetchone()[0], 1)
+            # an announcement only: recorded, not mailed
+            ann = self.ITEM.format("A preview of GPT Luna 6.1 for research partners", "b", "b", "coming later")
+            pages[url] = self.RSS.format(ann + old)
+            sig = X.poll(2000.0, lag=False)
+            self.assertEqual([(x["model"], x["conf"]) for x in sig], [("gpt luna 6.1", "announcement")])
+            self.assertEqual(mails, [])
+            # a model named for the first time with its availability: "high", every market of the event, one mail
+            new = self.ITEM.format("GPT Luna 6.2 is now available in the API", "c", "c", "rolling out today")
+            pages[url] = self.RSS.format(new + ann + old)
+            sig = X.poll(3000.0, lag=False)
+            self.assertEqual([(x["model"], x["conf"]) for x in sig], [("gpt luna 6.2", "high")])
+            self.assertEqual(len(mails), 1)
+            self.assertTrue(mails[0][0].startswith("[AI-SCAN] Gpt Luna: gpt luna 6.2"))
+            rows = T.db.execute("SELECT question, best_bid, best_ask, mid, spread, p_30m, mailed FROM aiscan_signals WHERE model='gpt luna 6.2' "
+                                "ORDER BY id").fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(tuple(rows[0][1:5]), (0.30, 0.32, 0.31, 0.32 - 0.30))
+            self.assertEqual(rows[0][6], 1)
+            # the same item again: nothing new; the same model in another item: not a second signal
+            again = self.ITEM.format("More on GPT Luna 6.2, available now", "d", "d", "")
+            pages[url] = self.RSS.format(again + new + ann + old)
+            self.assertEqual(X.poll(3100.0, lag=False), [])
+            self.assertEqual(len(mails), 1)
+            # the price follow-ups and the jump
+            sid = T.db.execute("SELECT id FROM aiscan_signals WHERE model='gpt luna 6.2' ORDER BY id").fetchone()[0]
+            prices["tok-dec10"] = (0.70, 0.72)
+            X.snap(sid, "tok-dec10", 60, 3000.0)
+            X._history = lambda tok, a, b: [(2000.0, 0.29), (3010.0, 0.31), (3050.0, 0.40), (3200.0, 0.71)]
+            X.snap(sid, "tok-dec10", 3600, 3000.0)
+            r = T.db.execute("SELECT ask_1m, mid_1m, mid_60m, t_jump, max_move FROM aiscan_signals WHERE id=?", (sid,)).fetchone()
+            self.assertEqual(r[0], 0.72)
+            self.assertAlmostEqual(r[1], 0.71)
+            self.assertEqual(r[3], 3050.0)
+            self.assertAlmostEqual(r[4], 0.40)
+            v = X.view(3600.0)
+            self.assertTrue(v["shadow"])
+            self.assertEqual(len(v["signals"]), 4)  # (6.1's announcement and 6.2's launch, each on the event's two markets)
+            self.assertIn("openai", v["sources"])
+
+    def test_priced_in_launches_and_lagging_sources_never_mail_and_nothing_trades(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mails = []
+            pages = {}
+            S, T, X, prices = self._scan(tmp, pages, mails)
+
+            class NoOrders:
+                def __getattr__(self, name):
+                    raise AssertionError("the AI scan touched the trader: " + name)
+
+            T.trader = NoOrders()
+            url = "https://openai.com/news/rss.xml"
+            pages[url] = self.RSS.format("")
+            X.poll(1000.0, lag=False)
+            prices.update({"tok-dec10": (0.93, 0.95), "tok-dec31": (0.95, 0.97)})  # (priced in already)
+            pages[url] = self.RSS.format(self.ITEM.format("GPT Luna 6.1 available today", "z", "z", ""))
+            self.assertEqual(len(X.poll(2000.0, lag=False)), 1)
+            self.assertEqual(mails, [])
+            # an SDK release is a lagging record only
+            gh = "https://github.com/openai/openai-python/releases.atom"
+            atom = ('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{}</feed>')
+            pages[gh] = atom.format("")
+            X.poll(2100.0, lag=True)
+            pages[gh] = atom.format('<entry><id>v9</id><title>v9.0.0: support GPT Luna 6.3</title><link href="https://x/v9"/>'
+                                    '<updated>2026-12-04T10:00:00Z</updated></entry>')
+            self.assertEqual(X.poll(2700.0, lag=True), [])
+            self.assertEqual(mails, [])
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM aiscan_signals WHERE model='gpt luna 6.3'").fetchone()[0], 0)
+            # a page that fails: counted on its own source, the rest go on
+            X.fetcher = lambda url, e=None, m=None: (_ for _ in ()).throw(OSError("down"))
+            X.poll(2800.0, lag=False)
+            self.assertGreaterEqual(X.health["openai"]["errors"], 1)
