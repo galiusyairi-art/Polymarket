@@ -1,8 +1,33 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.504. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.505. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.505 (04.12.2026): an outside advisor's maker plan, as the team's check left it
+- **The owner, 04.12:** sent an outside advisor's six-task plan for the maker ("I want you to implement them"). Each task
+  was checked against the code and the live data by a forensic reviewer and a chaos reviewer before building.
+- **Built:**
+  - **Crypto real money locked in the code** (`LiveTrader.LOCKED`, advisor's T6): whatever the settings say, the crypto
+    rounds trade no real money and the page can't switch them on (a stale settings tab, an old export or a missing setting
+    could have). The proof tests ride the crypto rounds and stop with it. Owner's own sales of held shares still work.
+  - **Reconciliation with the account's list of open orders** every 5 min (advisor's T3, narrowed): an order the maker
+    placed (`live_placed`) and no longer follows is cancelled (`orphan_cancelled`); orders we didn't place (crypto,
+    the owner's by hand) are never touched; an order we follow that two lists 10 min apart lack leaves our books after its
+    fills are read (`ghost_dropped`, via reconcile). A list that didn't come concludes nothing.
+  - **The canary's event** now carries the side, price and the book's best bid/ask (to judge the canary later).
+- **Not built, by the data:**
+  - T1 own-order stripping: exists (`strip_own`); the canary's self-trigger (708 of 3.12's 715 pulls, ~$2.75) was the
+    selldown sale and was fixed in 1.501. 90 s cooldown: not supported (0 ± $1.5/day).
+  - T2 diff-based quoting: no reward loss from churn (paid/predicted 0.86 in high-churn market-days vs 0.78); a 2c rule
+    would leave orders at the best or off the band.
+  - T4 25-30% of the band: the worst lab bucket (-1.40c/share a day on, 1,442 fills); hard filters contradicted (under-14-
+    days markets did better) or cut most paid reward; $60 cap loosens the $40. Pool ≥ $20 + band ≥ 3.5c: shadow candidate.
+  - T5 skew (+$0.15/day, CI incl. 0), time exits (cost the spread, buy nothing), adverse-fill blacklist (flags 119 of 140
+    markets, loses out of sample on every half-band way).
+- **Waiting for the owner:** the live way from "near" to half the band (step, later own + no 0.30-0.70 mids), with the
+  guards the chaos reviewer set (never at the others' best; $40 cap; kill at real NET1D ≤ -$20 since the switch, fallback
+  OFF; 7-day review). The order cut loose on 29.11 (0x1a82d6b5…) is now cancelled by the reconciliation if it still rests.
 
 ## 1.504 (04.12.2026): the 🐸 Deribit tab, the ladder's real-money pilot (built OFF; the owner switches it on)
 - **The owner, 04.12:** "let's check the Deribit edge in depth, with real money too; a new tab, Deribit with a frog", with

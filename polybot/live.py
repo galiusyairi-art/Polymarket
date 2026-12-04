@@ -204,6 +204,12 @@ class LiveTrader:
                     f" (owner override for: {', '.join(waiting)})" if on and waiting else "")
 
     STRATEGIES = ("crypto", "stocks")
+    # (1.505; the owner, 04.12.2026, with an outside advisor's plan: "freeze FOK/taker crypto-round execution so it cannot
+    #  touch the maker's cash". The two-week review: about 80% of the fall was the crypto short-round bot, -$79 from
+    #  25.11; its switch was still on, and a stale settings tab, an old export or a missing setting could turn it back
+    #  without anyone saying so.) A strategy here trades no real money whatever its setting says, and can't be switched
+    #  on from the page: only a change of the code unlocks it. The proof tests ride the crypto rounds and stop with it.
+    LOCKED = {"crypto": "הכסף האמיתי של סבבי הקריפטו נעול בקוד מאז 1.505 (החלטת הבעלים, 04.12.2026)"}
 
     def _fill_cents(self, seen):
         """The cents real money may pay over the price seen to get in (fill_room), at this price."""
@@ -223,12 +229,16 @@ class LiveTrader:
             value = self.store.get_setting(f"live_{name}")
             if value is not None:
                 on[name] = value == "1"
+        for name in self.LOCKED:
+            on[name] = False
         return on
 
     def set_strategy(self, name, on, confirmed=False):
         """Mark a strategy for real money. Before its checks pass, only when the owner confirmed."""
         if name not in self.STRATEGIES:
             raise ValueError("אסטרטגיה לא מוכרת")
+        if on and name in self.LOCKED:
+            raise ValueError(self.LOCKED[name])
         if on and not self.ready.get(name) and not confirmed:
             raise ValueError("האסטרטגיה עוד לא עברה את הבדיקות; צריך אישור מפורש")
         self.store.set_setting(f"live_{name}", "1" if on else "0")
@@ -740,6 +750,24 @@ class LiveTrader:
                     return True
             return False
         except Exception:
+            return None
+
+    def open_orders(self):
+        """(1.505) Every order the account has resting in the books, by its own list, all pages: [{id, cid, token, side,
+        price, size, matched, created}], or None when Polymarket can't say (None is never "none rest": nothing may be
+        concluded from a list that didn't come)."""
+        try:
+            out = []
+            for o in self._client().list_open_orders().iter_items():
+                created = getattr(o, "created_at", None)
+                out.append({"id": str(getattr(o, "id", "")), "cid": str(getattr(o, "condition_id", "") or ""),
+                            "token": str(getattr(o, "asset_id", "") or ""), "side": str(getattr(o, "side", "") or "").upper(),
+                            "price": float(getattr(o, "price", 0) or 0), "size": float(getattr(o, "original_size", 0) or 0),
+                            "matched": float(getattr(o, "size_matched", 0) or 0),
+                            "created": created.timestamp() if hasattr(created, "timestamp") else None})
+            return out
+        except Exception as e:
+            self.last_error = f"open orders: {e}"
             return None
 
     def maker_matched(self, order_id):

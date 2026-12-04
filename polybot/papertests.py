@@ -218,6 +218,15 @@ BRAIN_CANARY_COOL = 600
 # open orders no longer has, is out of the book: forgotten, and its market's side free again (a "ghost" until then).
 GHOST_AFTER = 6 * 3600
 GHOST_ASK = 600
+# (1.505; an outside advisor's "authoritative reconciliation", checked against the data by two reviewers: the five ghosts of
+#  28-29.11 rested 4.5-5.2 days in our books, and one order cut loose on 29.11 was followed no more.) Every RECONCILE_EVERY
+#  the account's whole list of open orders is read (a list that didn't come says nothing):
+#   - an order we placed (live_placed) that we no longer follow, older than RECONCILE_YOUNG: cancelled, recorded. Orders
+#     we didn't place (the crypto rounds, the owner's own by hand) are never touched;
+#   - an order we follow that the list hasn't had twice, RECONCILE_TWICE apart, its fills read first: out of our books.
+RECONCILE_EVERY = 300
+RECONCILE_YOUNG = 120
+RECONCILE_TWICE = 600
 BRAIN_CANARY_HOLD = 3  # seconds the others must stay gone (makers requote in milliseconds: a flicker is not a canary)
 BRAIN_WAIT = 2700  # the wait45 way's time out after a trade that moved the price
 BRAIN_WS_STALE = 30
@@ -606,6 +615,7 @@ CREATE TABLE IF NOT EXISTS live_trades (id INTEGER PRIMARY KEY, ts REAL, test TE
 CREATE TABLE IF NOT EXISTS live_rew (test TEXT, cid TEXT, day TEXT, minutes REAL, predicted REAL, mine REAL, theirs REAL, n INTEGER,
     paid REAL, PRIMARY KEY (test, cid, day));
 CREATE TABLE IF NOT EXISTS brain_events (ts REAL, cid TEXT, kind TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS live_placed (id TEXT PRIMARY KEY, cid TEXT, side TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS day_marks (day TEXT, cid TEXT, mid REAL, PRIMARY KEY (day, cid));
 CREATE TABLE IF NOT EXISTS rs_events (ts REAL, guard TEXT, cid TEXT, kind TEXT, value REAL, detail TEXT);
 CREATE TABLE IF NOT EXISTS ornn_index (gpu TEXT, day TEXT, value REAL, seen REAL, PRIMARY KEY (gpu, day));
@@ -1737,6 +1747,7 @@ class PaperTests:
             #  own-order stripping, the share scoring, the pair cap and the moves all read it as before)
             oid, err = t.place_maker(token, round(1 - price, 6), n, side="SELL") if sell else t.place_maker(token, price, n)
             if oid:
+                self._live_placed(oid, k, now)
                 self.live_orders[k] = {"id": oid, "price": price, "shares": n, "matched": 0.0, "token": token, "since": now, "test": key,
                                        **({"sell": True} if sell else {}),
                                        **({"join": True} if sell and k in self._joins else {}),
@@ -1749,6 +1760,7 @@ class PaperTests:
                 self.live_rej[k] = now - (LIVE_REJ_REST - LIVE_REJ_BRIEF if passing else 0)
                 self._live_trade(now, key, k[0], {"side": k[1], "price": price, "shares": n}, 0.0, "rejected", err)
         self._live_save()
+        self._live_reconcile(now)
         self._live_reads(key, now)
         if brain:
             self._brain_scoring(key, now)
@@ -2715,6 +2727,73 @@ class PaperTests:
         if save:
             self._live_save()
 
+    def _live_placed(self, oid, key, now):
+        """(1.505) An order the maker placed, kept by its id: the reconciliation cancels only orders of ours."""
+        try:
+            with self.lock:
+                self.db.execute("INSERT OR IGNORE INTO live_placed VALUES (?,?,?,?)", (str(oid).lower(), key[0], key[1], now))
+                self.db.commit()
+        except Exception:
+            log.exception("live_placed")
+
+    def _live_reconcile(self, now, force=False):
+        """(1.505, RECONCILE_EVERY) Our books against the account's own list of open orders. Returns what it did, or None
+        when it didn't look (too soon, no list)."""
+        t = self.trader
+        if not t or not hasattr(t, "open_orders"):
+            return None
+        if not force and now - (self.__dict__.get("_reconciled") or 0) < RECONCILE_EVERY:
+            return None
+        self._reconciled = now
+        listed = t.open_orders()
+        if listed is None:
+            return None
+        done = {"orphans": 0, "dropped": 0}
+        with self.lock:
+            for k, o in list(self.live_orders.items()):  # (orders followed before 1.505 were placed by us too)
+                self.db.execute("INSERT OR IGNORE INTO live_placed VALUES (?,?,?,?)", (str(o["id"]).lower(), k[0], k[1], o.get("since") or now))
+            self.db.commit()
+            ours = {r[0] for r in self.db.execute("SELECT id FROM live_placed")}
+            # (the orders whose cancel was stuck or that were cut loose before 1.505 are known by their id's beginning)
+            heads = set()
+            for (d,) in self.db.execute("SELECT detail FROM brain_events WHERE kind IN ('cancel_stuck','cancel_orphan')"):
+                try:
+                    h = str(json.loads(d).get("order") or "").lower()
+                except ValueError:
+                    continue
+                if len(h) >= 12:
+                    heads.add(h)
+        followed = {str(o["id"]).lower() for o in list(self.live_orders.values())}
+        on_list = {str(x["id"]).lower() for x in listed}
+        for x in listed:
+            oid = str(x["id"]).lower()
+            if oid in followed or not (oid in ours or any(oid.startswith(h) for h in heads)):
+                continue
+            if x.get("created") and now - x["created"] < RECONCILE_YOUNG:
+                continue
+            gone = t.cancel_maker(x["id"]) is not False
+            done["orphans"] += 1
+            self._brain_event(now, x.get("cid") or None, "orphan_cancelled",
+                              {"order": oid[:18], "side": x.get("side"), "price": x.get("price"), "size": x.get("size"),
+                               "matched": x.get("matched"), "cancelled": gone})
+        for k, o in list(self.live_orders.items()):
+            oid = str(o["id"]).lower()
+            if oid in on_list or now - (o.get("since") or now) < RECONCILE_YOUNG:
+                o.pop("absent", None)
+                continue
+            first = o.setdefault("absent", now)
+            if now - first < RECONCILE_TWICE:
+                continue
+            self._live_check(k, o, now)  # (what sellers took of it, recorded before it leaves our books)
+            if self.live_orders.get(k) is o:
+                self.live_orders.pop(k, None)
+            done["dropped"] += 1
+            self._brain_event(now, k[0], "ghost_dropped", {"side": k[1], "price": o["price"], "order": oid[:18], "via": "reconcile",
+                                                           "after": round(now - (o.get("out") or first)), "matched": o["matched"]})
+        if done["dropped"]:
+            self._live_save()
+        return done
+
     def _live_save(self):
         """The resting orders and the markets picked, kept for the machine's next start (only when they changed)."""
         state = {"orders": [[k[0], k[1], o] for k, o in list(self.live_orders.items())], "pick": list(self.live_pick)}
@@ -3284,7 +3363,7 @@ class PaperTests:
             self.__dict__.setdefault("_joins", set()).add(k)
         return k
 
-    def _live_pull(self, cid, why, cool, now):
+    def _live_pull(self, cid, why, cool, now, detail=None):
         """One of the brain's senses: a market's real orders out of the book at once (cancelled behind; what sellers took
         of them recorded) and the market out for `cool` seconds, with why."""
         pause = self.__dict__.setdefault("_live_pause", {})
@@ -3297,7 +3376,7 @@ class PaperTests:
             if o and self.trader:
                 threading.Thread(target=self._live_drop, args=(key, o, time.time(), 3, True), daemon=True).start()
         if keys or was <= now:
-            self._brain_event(now, cid, why, {"orders": len(keys), "until": round(pause[cid])})
+            self._brain_event(now, cid, why, {"orders": len(keys), "until": round(pause[cid]), **(detail or {})})
 
     def _live_canary(self, asset, best_bid, now=None, best_ask=None):
         """The canary (the professor of chaos's: the other makers are better informed, and a market they leave is about to
@@ -3328,7 +3407,9 @@ class PaperTests:
             elif now - (o.get("since") or 0) > 2:
                 first = o.setdefault("canary_t", now)
                 if now - first >= BRAIN_CANARY_HOLD:
-                    self._live_pull(k[0], "canary", BRAIN_CANARY_COOL, now)
+                    # (1.505: which order, and the book's best prices then: the canary's own card can be judged later)
+                    self._live_pull(k[0], "canary", BRAIN_CANARY_COOL, now,
+                                    {"side": k[1], "price": o["price"], "sell": bool(o.get("sell")), "bb": bb, "ba": ba})
                     return
 
     def _brain_jump(self, s, sib, ts):

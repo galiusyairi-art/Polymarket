@@ -26,6 +26,11 @@ from polybot.model import VolatilityEstimator, fair_up_probability, fair_up_prob
 from polybot.paper import Fill, find_bet, settle_pnl, simulate_buy
 from polybot.engine import Engine, Tracker, settle
 from polybot.live import LiveTrader
+
+# (1.505) Crypto real money is locked in the code (LiveTrader.LOCKED). The tests of the trading machinery run unlocked;
+# CryptoLockTest restores the lock and checks it.
+_CRYPTO_LOCK = dict(LiveTrader.LOCKED)
+LiveTrader.LOCKED = {}
 from polybot.stats import readiness
 from polybot.store import Store, connect
 
@@ -17273,6 +17278,49 @@ class RealTrialTest(unittest.TestCase):
             kinds = [r[0] for r in T.db.execute("SELECT kind FROM brain_events")]
             self.assertEqual(kinds.count("ghost_dropped"), 2)
 
+    def test_the_accounts_list_cancels_our_lost_orders_and_forgets_ours_no_longer_resting(self):
+        # (1.505, an outside advisor's reconciliation as two reviewers narrowed it: only orders we placed are cancelled,
+        #  a list that didn't come says nothing, and an order leaves our books only after two lists without it)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            self._on(T)
+            tr = T.trader
+            T.mm_read(self._books(T), self.T0)
+            ours = [o["id"] for o in T.live_orders.values()]
+            self.assertEqual(len(ours), 2)
+            listed = {"v": None}
+            tr.open_orders = lambda: listed["v"]
+            cancels = []
+            tr.cancel_maker = lambda oid: (cancels.append(oid), True)[1]
+            self.assertIsNone(T._live_reconcile(self.T0 + 400, force=True))  # (no list: nothing concluded)
+            self.assertEqual(len(T.live_orders), 2)
+            row = lambda i, cid="c1": {"id": i, "cid": cid, "token": "t", "side": "BUY", "price": 0.4, "size": 5.0, "matched": 0.0,
+                                       "created": self.T0}
+            T._live_placed("0xLOST", ("c9", "yes"), self.T0)  # (placed by the maker once, followed no more)
+            listed["v"] = [row(i) for i in ours] + [row("0xLOST", "c9"), row("0xowners", "c9")]
+            done = T._live_reconcile(self.T0 + 500, force=True)
+            self.assertEqual(cancels, ["0xLOST"])  # (the owner's own order, and the crypto rounds', are never touched)
+            self.assertEqual(done, {"orphans": 1, "dropped": 0})
+            self.assertEqual(len(T.live_orders), 2)
+            kinds = [r[0] for r in T.db.execute("SELECT kind FROM brain_events")]
+            self.assertEqual(kinds.count("orphan_cancelled"), 1)
+            # one of ours gone from the list: kept at the first look, out of our books at a look RECONCILE_TWICE later
+            listed["v"] = [row(ours[0])]
+            T._live_reconcile(self.T0 + 600, force=True)
+            self.assertEqual(len(T.live_orders), 2)
+            T._live_reconcile(self.T0 + 600 + P.RECONCILE_TWICE, force=True)
+            self.assertEqual([o["id"] for o in T.live_orders.values()], [ours[0]])
+            ev = [json.loads(d) for k, d in T.db.execute("SELECT kind, detail FROM brain_events") if k == "ghost_dropped"]
+            self.assertEqual(ev[-1]["via"], "reconcile")
+            # back on the list in time: kept
+            T._live_placed("0xback", ("c1", "no"), self.T0)
+            T.live_orders[("c1", "no")] = {"id": "0xback", "price": 0.5, "shares": 5.0, "matched": 0.0, "token": "t", "since": self.T0}
+            listed["v"] = [row(ours[0])]
+            T._live_reconcile(self.T0 + 2000, force=True)
+            listed["v"] = [row(ours[0]), row("0xback")]
+            T._live_reconcile(self.T0 + 2000 + P.RECONCILE_TWICE, force=True)
+            self.assertIn(("c1", "no"), T.live_orders)
+
     def test_a_stop_from_before_its_switch_does_not_hold_it_and_one_after_does(self):
         # (the owner, 25.11.2026: real money had stopped that morning on the day's loss limit; that afternoon he switched
         # the trial on and asked for "a final check that everything is in order": it would have sent nothing, and said nothing)
@@ -19338,3 +19386,34 @@ class LivingBrainTest(unittest.TestCase):
             self.assertIn(x, page)
         web = open(os.path.join(root, "web.py"), encoding="utf-8").read()
         self.assertEqual(web.count('"/api/paper_tests/brain"'), 2)
+
+
+class CryptoLockTest(unittest.TestCase):
+    """(1.505) The owner's freeze of the crypto rounds' real money: whatever the settings say, no real order, and the
+    page can't switch it on."""
+
+    def setUp(self):
+        LiveTrader.LOCKED = dict(_CRYPTO_LOCK)
+
+    def tearDown(self):
+        LiveTrader.LOCKED = {}
+
+    def test_crypto_real_money_is_locked_whatever_the_settings_say(self):
+        self.assertIn("crypto", _CRYPTO_LOCK)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = Store(os.path.join(tmp.name, "t.sqlite"))
+        self.addCleanup(store.close)
+        t = LiveTrader(Config(db_path=os.path.join(tmp.name, "t.sqlite")), store, env={"POLYMARKET_PRIVATE_KEY": "0xkey"})
+        store.set_setting("live_crypto", "1")
+        store.set_setting("live_crypto_override", "1")
+        store.set_setting("live_armed", "1")
+        t.configured = lambda: True
+        t.ready["crypto"] = True
+        self.assertFalse(t.strategies()["crypto"])
+        self.assertFalse(t.trades("crypto"))
+        self.assertEqual(t.blocked("crypto", "up", 0), "המסחר בכסף אמיתי כבוי")
+        with self.assertRaises(ValueError):
+            t.set_strategy("crypto", True, confirmed=True)
+        t.set_strategy("crypto", False)  # (switching it off stays allowed)
+        self.assertEqual(store.get_setting("live_crypto"), "0")
