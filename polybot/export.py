@@ -133,7 +133,12 @@ def maker_tables(db, now=None):
            # (1.491: Polybot 2's shadow cards' minutes by market and arm, the lab fills' tags, and real fills' marks a day on)
            "p2_min": ("SELECT * FROM p2_min WHERE day >= ? ORDER BY day, cid, arm", (day,)),
            "p2_tags": ("SELECT * FROM p2_tags ORDER BY fill_id", ()),
-           "live_marks": ("SELECT * FROM live_marks ORDER BY id", ())}
+           "live_marks": ("SELECT * FROM live_marks ORDER BY id", ()),
+           # (1.504: the Deribit ladder's signals and days, and the 🐸 tab's real orders and its ten-second rechecks)
+           "ld_signals": ("SELECT * FROM ld_signals ORDER BY id", ()),
+           "ld_days": ("SELECT * FROM ld_days ORDER BY day", ()),
+           "drb_live": ("SELECT * FROM drb_live ORDER BY id", ()),
+           "drb_recheck": ("SELECT * FROM drb_recheck ORDER BY sig_id", ())}
     return {k: v for k, v in out.items() if k in have}
 
 

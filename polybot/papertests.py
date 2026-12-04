@@ -1094,6 +1094,8 @@ class PaperTests:
         self.ws_assets = []
         self.ws_changed = threading.Event()
         self.trader = None  # real money (the engine's LiveTrader), for a winner switched to it
+        from .deribit import Deribit
+        self.deribit = Deribit(self)  # (1.504: the 🐸 Deribit tab's pilot, the ladder's only real money)
         self.live_orders = {}  # (cid, "yes"/"no") -> {"id", "price", "shares", "matched"}: a live maker winner's resting orders
         self.live_pick = []  # the markets real money quotes in (kept from minute to minute: no hopping between markets)
         self.live_rej = {}  # (cid, side) -> when Polymarket last refused that order
@@ -1275,6 +1277,10 @@ class PaperTests:
         if markets is not None and key.startswith("mm:"):
             W[key]["markets"] = max(1, min(20, int(markets)))
         if live is not None:
+            if live and key == "ladder":
+                # (1.504; the panel of 04.12.2026: this path bought $100 a signal with no cap on what is open, no loss stop and
+                #  no cash check. The ladder's real money is the 🐸 Deribit tab's pilot)
+                return {"error": "הכסף האמיתי של Deribit עובר רק דרך הטאב 🐸 דרביט, עם תקציב ותקרות"}
             if live and not (self.trader and self.trader.configured()):
                 return {"error": "הארנק של פולימרקט לא מחובר: אין לאן לשלוח הוראות"}
             if live and (key[3:] in MM_AFTER or key[3:] == "safe"):
@@ -2812,9 +2818,16 @@ class PaperTests:
                                          (p - ask) if side == "yes" else (bid - p), (T - now) / 3600, rate * price * (1 - price), token))
                     self.db.commit()
                     found += c.rowcount
-                if c.rowcount and self.winner_live("ladder"):
-                    self._live_buy("ladder", m.get("conditionId"), token, price, min(self.winners()["ladder"]["stake"], size * price), now,
-                                   {"side": side, "strike": K, "cur": cur, "expiry": T})
+                    sid = c.lastrowid
+                if c.rowcount and self.deribit is not None:
+                    # (1.504: real money for the ladder goes only through the 🐸 Deribit tab's capped pilot; the winner's
+                    #  uncapped path is closed, see winner_set)
+                    try:
+                        self.deribit.on_signal({"id": sid, "cid": m.get("conditionId"), "cur": cur, "strike": K, "expiry": T, "side": side,
+                                                "price": price, "size": size, "model": p, "gap": (p - ask) if side == "yes" else (bid - p),
+                                                "fee": rate * price * (1 - price), "token": token}, now)
+                    except Exception:
+                        log.exception("deribit: a signal")
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         with self.lock:
             self.db.execute("INSERT INTO ld_days (day, scans, strikes, max_gap, max_exec) VALUES (?,1,?,?,?) ON CONFLICT(day) DO UPDATE SET "
@@ -2999,6 +3012,8 @@ class PaperTests:
                 if t0 - last_settle >= 900:
                     last_settle = t0
                     self.ladder_settle(t0)
+                if self.deribit is not None:
+                    self.deribit.tick(time.time())
                 self._note("ladder", True)
             except Exception as e:
                 self._note("ladder", False, e)

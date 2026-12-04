@@ -16393,6 +16393,116 @@ class PaperTestsTest(unittest.TestCase):
             self.assertAlmostEqual(v["mean_cents"], (1 - r[1] - r[3]) * 100, places=1)  # (No won)
             self.assertIsNone(v["verdict"])  # (four weeks first)
 
+    def test_the_deribit_pilot_buys_within_its_budget_settles_redeems_and_stops_itself(self):
+        # (1.504; the owner, 04.12.2026: "let's check it with real money too": a capped pilot of its own, the 🐸 tab)
+        from polybot import deribit as D
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            T.deribit._recheck_later = lambda sig: None
+            bought, redeemed = [], []
+
+            class Trader:
+                _balance = None
+
+                def configured(self):
+                    return True
+
+                def stopped(self):
+                    return None
+
+                def balance(self):
+                    return 100.0
+
+                def buy_token(self, token, dollars, price, kind="FAK"):
+                    bought.append((token, dollars, price, kind))
+                    return dollars / price, dollars, "o%d" % len(bought), None
+
+                def redeem(self, cid):
+                    redeemed.append(cid)
+            now = 1796500000.0
+            n = [0]
+
+            def sig(cur="BTC", exp=now + 86400, side="yes", price=0.40, size=100.0):
+                n[0] += 1
+                cid = "c%d" % n[0]
+                T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (now, cur, cid, exp, 50000 + n[0], side, price, size, price + 0.06, 0.06, 24, 0.0, "t" + cid))
+                T.db.commit()
+                sid = T.db.execute("SELECT id FROM ld_signals WHERE cid=?", (cid,)).fetchone()[0]
+                return {"id": sid, "cid": cid, "cur": cur, "strike": 50000 + n[0], "expiry": exp, "side": side, "price": price,
+                        "size": size, "model": price + 0.06, "gap": 0.06, "fee": 0.0, "token": "t" + cid}
+            # off: nothing bought; and the ladder's old uncapped path is closed
+            self.assertIsNone(T.deribit.on_signal(sig(), now))
+            T.set_meta("winners", {"ladder": {"created": now, "live": False, "stake": 100.0, "name": "x"}})
+            T.trader = Trader()
+            self.assertIn("error", T.winner_set("ladder", live=True, now=now))
+            self.assertTrue(T.deribit.set(live=True, stake=5, budget=30, per_expiry=15, now=now)["ok"])
+            # the book's depth caps the buy; never above the signal's price, fill-and-kill
+            T.deribit.on_signal(sig(size=5.0), now)  # ($2 at 40c)
+            self.assertEqual(bought[-1], ("tc2", 2.0, 0.40, "FAK"))
+            T.deribit.on_signal(sig(size=1.0), now)  # ($0.40: under Polymarket's least)
+            self.assertEqual(len(bought), 1)
+            # one coin and expiry: at most per_expiry ($2 + $5 + $5 = $12; a third $5 would be $17)
+            T.deribit.on_signal(sig(), now)
+            T.deribit.on_signal(sig(), now)
+            T.deribit.on_signal(sig(), now)
+            self.assertEqual(len(bought), 3)
+            why = T.db.execute("SELECT why FROM drb_live WHERE status='skipped' ORDER BY id DESC").fetchone()[0]
+            self.assertIn("אותו מטבע", why)
+            # the budget: open cost + realised loss <= $30
+            for i in range(6):
+                T.deribit.on_signal(sig(cur="ETH", exp=now + 86400 * (2 + i)), now)
+            self.assertAlmostEqual(T.deribit.open_cost(), 27.0, places=6)  # ($12 + 3 x $5; a fourth would make $32)
+            self.assertIn("התקציב מלא", T.db.execute("SELECT why FROM drb_live ORDER BY id DESC").fetchone()[0])
+            # settled from the research's outcome: Yes won on every BTC one, lost on every ETH one
+            T.db.execute("UPDATE ld_signals SET outcome = CASE WHEN cur='BTC' THEN 1.0 ELSE 0.0 END")
+            T.db.commit()
+            T.deribit.tick(now + 7 * 86400)
+            self.assertAlmostEqual(T.deribit.realised(), 12.0 / 0.40 - 12.0 - 15.0, places=6)  # (+$18 on BTC, -$15 on ETH)
+            self.assertEqual(sorted(redeemed), ["c2", "c4", "c5"])  # (only the wins: back to cash)
+            v = T.deribit.view(now + 7 * 86400)
+            self.assertEqual((v["summary"]["filled"], v["summary"]["open_n"], v["summary"]["settled"]), (6, 0, 6))
+            self.assertTrue(v["settings"]["live"])
+            self.assertEqual({c["key"] for c in v["cards"]["cards"]}, {"cluster", "sides", "fillable", "depth", "live"})
+            self.assertTrue(v["daily"] and v["monthly"])
+            # realised losses reaching the budget switch it off by itself
+            T.db.execute("UPDATE drb_live SET pnl = -10 WHERE status='filled'")
+            T.db.commit()
+            T.deribit.tick(now + 8 * 86400)
+            s = T.deribit.settings()
+            self.assertFalse(s["live"])
+            self.assertIn("נעצר לבד", s["off_why"])
+            self.assertIn("error", T.deribit.set(live=True, now=now + 8 * 86400))
+
+    def test_the_page_has_the_deribit_tab(self):
+        root = os.path.join(os.path.dirname(__file__), "..", "polybot")
+        page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()
+        for x in ('data-tab="deribit"', 'id="tab-deribit"', "function drbRender(", "function drbBars(", '"/api/deribit/set"', "data-drb-live",
+                  "📅 גרף יומי", "🗓️ גרף חודשי", "🔬 מחקר: מה לבדוק כדי לשפר"):
+            self.assertIn(x, page)
+        web = open(os.path.join(root, "web.py"), encoding="utf-8").read()
+        self.assertIn('"/api/deribit"', web)
+        self.assertIn('"כסף אמיתי רק באישור"', web)
+
+    def test_the_deribit_cards_count_bets_that_settle_together_as_one(self):
+        from polybot import deribit as D
+        m, t = D.cluster_t([0.1, 0.1, -0.05, -0.05], ["a", "a", "b", "b"])
+        self.assertAlmostEqual(m, 0.025)
+        _, t_naive = D.cluster_t([0.1, 0.1, -0.05, -0.05], ["a", "b", "c", "d"])
+        self.assertLess(abs(t), abs(t_naive))  # (two clusters: less evidence than four separate bets)
+        self.assertEqual(D.cluster_t([0.1], ["a"]), (0.1, None))
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            T.deribit._recheck_later = lambda sig: None
+            c = T.deribit.cards(D.CARDS_START - 10)
+            self.assertTrue(all(x["verdict"] in ("waiting",) for x in c["cards"]))
+            # the ten-second recheck: a book that still sells at the price, and one that doesn't
+            T.get = lambda url, *a, **k: {"asks": [{"price": "0.41", "size": "10"}]}
+            T.deribit._recheck({"id": 1, "token": "t", "price": 0.40})
+            T.get = lambda url, *a, **k: {"asks": [{"price": "0.45", "size": "10"}]}
+            T.deribit._recheck({"id": 2, "token": "t", "price": 0.40})
+            self.assertEqual([r[0] for r in T.db.execute("SELECT ok FROM drb_recheck ORDER BY sig_id")], [1, 0])
+
     def test_ladder_verdicts_after_four_weeks(self):
         from polybot import papertests as P
         self.assertEqual(P.ladder_signal(0.40, 0.33, 0.34), ("yes", 0.34))
@@ -17383,7 +17493,7 @@ class RealTrialTest(unittest.TestCase):
             self.assertIn(text, page)
         from polybot import papertests as PT
         self.assertLessEqual(PT.PAID_EVERY, 600)  # (read often enough for a rise to be told while it is fresh)
-        for text in ('data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)', 'id="tab-maker"', '"live", "maker", "lab"', "function makerRender",
+        for text in ('data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)', 'id="tab-maker"', '"live", "maker", "deribit", "lab"', "function makerRender",
                      "function mkChart", "data-mk-live", "data-mk-save", 'id="mk-markets"', 'id="mk-stake"', "בדרך עכשיו", "כבר בכיס",
                      'currentTab === "maker"', 'showTab("maker")', "data-mk-open"):
             self.assertIn(text, page)

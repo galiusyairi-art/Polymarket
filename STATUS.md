@@ -1,8 +1,35 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.503 (the research route: ?view=tests, the research zone's three tabs; since applied before the row cap). The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.504. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.504 (04.12.2026): the 🐸 Deribit tab, the ladder's real-money pilot (built OFF; the owner switches it on)
+- **The owner, 04.12:** "let's check the Deribit edge in depth, with real money too; a new tab, Deribit with a frog", with
+  summary tiles, a control bar, a daily and a monthly chart, info cards and research cards. And: "I don't want to give up
+  the market maker; we must make it earn daily; keep researching". So the panel's "stop the maker" (kill line crossed:
+  wallet $554, -$51 since 1.12) is **declined by the owner**; a second research round on the maker's levers is running.
+- **The pilot** (`polybot/deribit.py`; the panel's verified design D5):
+  - each new ladder signal, while on: a FAK buy at the signal's price only, min(stake, the book's depth at that price);
+  - budget = realised losses + open cost ≤ BUDGET: the most it can lose, and the free cash it needs. Realised losses
+    reaching it switch it off by itself. At most PER_EXPIRY in one coin and expiry. Cash checked before each buy;
+  - defaults $5 a signal, $30 budget, $15 a coin×expiry (the owner sets them on the bar; on needs his confirmation);
+  - won positions redeemed to cash every 15 min (`live.redeem`, SDK `redeem_positions`); its record (`drb_live`) is apart
+    from the maker's, and the maker's kill line is not its.
+  - The ladder winner's old uncapped live path is closed: `winner_set("ladder", live=True)` refuses.
+- **Research cards** (rules set 04.12, judged only on signals from 05.12 00:00 UTC; verdict at 28 days and 40 settled,
+  extended once to 56, then DROP): clustered edge (mean ≥ +3¢, CR1 t ≥ 2.0 by coin×expiry and by expiry date, the lower);
+  both sides (Yes and No each ≥ 0, each ≥ 25%); fillable (a 10 s re-read of the book: ≥ 50% still buyable, those ≥ +3¢);
+  depth (≥ +3¢ a dollar at min($20, depth)); real vs paper (after 40 orders: fill rate ≥ 50%, filled not worse than
+  missed by more than 3¢).
+- **Data:** `ld_signals`, `ld_days`, `drb_live`, `drb_recheck` are in the research route.
+
+## 04.12.2026: the two-week review (50 agents; report in the session's scratchpad deep/reports/FINAL.md)
+- About 77-80% of the "almost $100" was the crypto short-round bot (-$79 from 25.11; real trading stopped 28.11, switch
+  still on). The maker: rewards ~$61 vs fills marked a day on ~-$84..-97: about zero EV, decided by a few sweep fills.
+- Tabs: the maker lab's best way ≈ break-even after haircuts; arbitrage dead (1.4% APR); the Deribit ladder the only
+  plausible edge, unproven (clustered t ~1.4-2.0).
+- Waiting for the owner: lock crypto real money off; stop the arbitrage scan. (Stopping the maker: declined.)
 
 ## 1.501 (03.12.2026): the owner's "yes to all, burst_id to a shadow card"
 - **Maker:**

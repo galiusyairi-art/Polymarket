@@ -816,6 +816,11 @@ ol.steps li:first-child { border-top: 0; }
 .chip.promising { background: var(--warn-bg); color: var(--warn); }
 .chip.collecting { background: var(--chip); color: var(--muted); }
 .chip.life { margin-inline-start: 4px; font-weight: 500; }
+.chip.good, .chip.pos { background: var(--good-bg); color: var(--good); } .chip.bad, .chip.neg { background: var(--bad-bg); color: var(--bad); }
+#deribit-tab > * + * { margin-top: 14px; }
+#deribit-tab .card { border-radius: 18px; padding: 18px 20px; }
+#deribit-tab .card .card { border-radius: 14px; }
+#deribit-tab input[type=number] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 /* the research zone (17.11.2026) */
 .rz { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .rz-row { display: grid; grid-template-columns: minmax(150px, 1.3fr) 2fr auto auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
@@ -1896,6 +1901,7 @@ html.atlas-on .tk-fab { display: block; }
     <button class="tab" data-tab="sim">סימולציה<span class="tab-count hidden" id="count-sim"></span></button>
     <button class="tab" data-tab="live">חי (כסף אמיתי)<span class="tab-count hidden" id="count-live"></span></button>
     <button class="tab" data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)</button>
+    <button class="tab" data-tab="deribit" id="tabbtn-deribit">🐸 דרביט</button>
     <button class="tab" data-tab="lab">מעבדת ניסויים<span class="tab-count hidden" id="count-lab"></span></button>
     <button class="tab" data-tab="control">מרכז בקרה</button>
     <button class="tab" data-tab="settings">⚙️ הגדרות</button>
@@ -2405,6 +2411,7 @@ html.atlas-on .tk-fab { display: block; }
 
   <!-- CONTROL CENTER -->
   <section id="tab-maker" class="hidden"><div id="maker-tab"></div></section>
+  <section id="tab-deribit" class="hidden"><div id="deribit-tab"></div></section>
 
   <section id="tab-control" class="hidden">
    <nav class="subtabs" id="ctl-subtabs">
@@ -2943,7 +2950,8 @@ const cls = (x) => x == null ? "" : x > 0 ? "pos" : x < 0 ? "neg" : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // Tabs (remembered per browser when storage is available).
-const TABS = ["dash", "sim", "live", "maker", "lab", "control", "settings"];
+const TABS = ["dash", "sim", "live", "maker", "deribit", "lab", "control", "settings"];
+var DRB = null;  // (1.504: the 🐸 Deribit tab's data, /api/deribit)
 let currentTab = "dash";
 var MK_VIEW = null, MK_KEY = null;  // (the market maker's tab: the trial it shows; filled by makerRender)
 async function loadPriceGroups() {
@@ -2984,6 +2992,7 @@ function showTab(name) {
   if (state) { renderStrip(state); renderMoney(state); }
   if (name === "lab" && labFull) loadLabBoard(true);
   if (name === "sim") loadPriceGroups();
+  if (name === "deribit") drbLoad();
   if (name === "control") loadMarketCheck();  // charts sized to the panel once it shows
   if (name === "control" && choice.ctlpart === "research") loadImprove();
   if (name === "settings" && labFull && setPart() === "strategies") { loadLabBoard(true); if (state) renderManage(state); }
@@ -3126,6 +3135,16 @@ function renderStrip(s) {
         const tot = cash + held, f = tot > 0 ? cash / tot : 0;
         return stripTile("כסף פנוי / בפוזיציות", `${Math.round(f * 100)}% פנוי`,
           `${usd(cash)} פנוי, עובד בהוראות שמרוויחות תגמול · ${usd(held)} נעול במניות (היעד: עד ${usd(250)})`, held <= 250 ? "pos" : held <= 400 ? "" : "neg"); })(),
+    ];
+  } else if (currentTab === "deribit") {
+    // (1.504, the 🐸 tab: what real money made, the budget it may still use, what is open, and the research's edge on paper)
+    const D = DRB, S = (D && D.summary) || {}, St = (D && D.settings) || {};
+    tiles = [
+      stripTile("רווח בכסף אמיתי", D ? signedUsd(S.realised) : "–", D ? (S.settled ? `${S.settled} חוזים הוכרעו · ${S.wins} ברווח` : "עוד לא הוכרע אף חוזה") : "", cls(S.realised)),
+      stripTile("תקציב בשימוש", D ? `${usd(S.budget_used)}` : "–", D ? `מתוך ${usd(St.budget)} · נשארו ${usd(S.budget_left)} · זה ההפסד המקסימלי` : "", D && S.budget_left < (St.stake || 5) ? "neg" : ""),
+      stripTile("פוזיציות פתוחות", D ? S.open_n : "–", D ? `${usd(S.open_cost)} בפנים${S.to_redeem ? ` · ${usd(S.to_redeem)} ממתינים לפדיון` : ""}` : ""),
+      stripTile("היתרון על הנייר", D && S.mean_cents != null ? `${S.mean_cents > 0 ? "+" : ""}${S.mean_cents.toFixed(1)}¢` : "–",
+        D ? `לחוזה, על ${S.signals - S.signals_open} אותות שהוכרעו · ביטחון (t לפי קבוצות) ${S.t_cluster == null ? "–" : S.t_cluster.toFixed(2)}` : "", cls(S.mean_cents)),
     ];
   } else if (currentTab === "control") {
     const C = s.control, bad = C.checks.filter((c) => !c.ok).length;
@@ -7670,6 +7689,144 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-mk-mkt]")) { e.preventDefault(); mkMktShow(e.target.dataset.mkMkt); }
+});
+// ---- 🐸 Deribit (1.504; the owner, 04.12.2026: "a new tab for it, Deribit with a frog: as in the market maker, the summary
+//  tiles, a bar that controls the money and whether we run, a daily chart, cards of what is happening in the strategy, a
+//  monthly chart, and research cards of things to test to improve it"). The ladder's real money runs only through here. ----
+async function drbLoad() {
+  try {
+    const r = await fetch("/api/deribit", { credentials: "same-origin" });
+    if (!r.ok) return;
+    DRB = await r.json();
+  } catch (e) { return; }
+  if (currentTab === "deribit") { drbRender(); if (state) renderStrip(state); }
+}
+setInterval(() => { if (currentTab === "deribit" && !document.hidden) drbLoad(); }, 15000);
+// a chart of days or months: the real money's result (solid) beside the paper's at the same stake (pale), and the running total
+function drbBars(rows, { months = false, keep = 30 } = {}) {
+  rows = (rows || []).slice(-keep);
+  if (!rows.length) return '<p class="muted" style="margin:6px 0 0">עוד אין ימים שהוכרעו.</p>';
+  const lbl = (k) => months ? new Date(k + "-01T00:00:00Z").toLocaleDateString("he-IL", { month: "short", year: "2-digit" }) : `${k.slice(8, 10)}.${k.slice(5, 7)}`;
+  const anyReal = rows.some((d) => d.n_real);
+  let cum = 0;
+  rows = rows.map((d) => { cum += anyReal ? d.real : d.paper; return Object.assign({}, d, { cum }); });
+  const W = 900, H = 260, L = 66, Rr = 18, T = 22, Bt = 34, slot = (W - L - Rr) / rows.length, bw = Math.max(4, Math.min(26, slot * 0.36));
+  const vals = [0];
+  rows.forEach((d) => vals.push(d.paper, d.real, d.cum));
+  const ticks = mkNice(Math.min(...vals), Math.max(...vals), 4), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const Y = (x) => T + (H - T - Bt) * (1 - (x - y0) / ((y1 - y0) || 1)), cx = (i) => L + slot * (i + 0.5);
+  const grid = ticks.map((v) => `<line x1="${L}" x2="${W - Rr}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" ${v ? 'stroke-dasharray="2 4"' : ""}/>
+    <text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11.5" fill="var(--muted)" direction="ltr">${signedUsd(v)}</text>`).join("");
+  const step = Math.max(1, Math.ceil(rows.length / 10));
+  const bar = (x, v, real) => { const top = Math.min(Y(0), Y(v)), h = Math.max(1.5, Math.abs(Y(v) - Y(0))), col = v >= 0 ? "var(--good)" : "var(--bad)";
+    return `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${real ? col : "var(--accent)"}" fill-opacity="${real ? ".9" : ".28"}"/>`; };
+  const bars = rows.map((d, i) => {
+    const x = cx(i), tip = `${months ? "חודש" : "יום"} ${lbl(d.k)}: בכסף אמיתי ${signedUsd(d.real)} (${d.n_real} חוזים) · על הנייר ${signedUsd(d.paper)} (${d.n_paper} אותות)`;
+    return `<g><title>${esc(tip)}</title><rect x="${(x - slot / 2).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - Bt}" fill="transparent"/>
+      ${bar(x - bw - 1, d.paper, false)}${bar(x + 1, d.real, true)}
+      ${i % step === step - 1 || i === rows.length - 1 ? `<text x="${x.toFixed(1)}" y="${H - Bt + 18}" text-anchor="middle" font-size="11" fill="var(--muted)">${lbl(d.k)}</text>` : ""}</g>`;
+  }).join("");
+  const path = rows.map((d, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)} ${Y(d.cum).toFixed(1)}`).join(" ");
+  const sumR = rows.reduce((a, d) => a + d.real, 0), sumP = rows.reduce((a, d) => a + d.paper, 0);
+  return `<div class="mkx-sum"><span class="mkx-stat">בכסף אמיתי <b class="${cls(sumR)}">${signedUsd(sumR)}</b></span>
+      <span class="mkx-stat">על הנייר, באותו סכום לאות <b class="${cls(sumP)}">${signedUsd(sumP)}</b></span>
+      <span class="mkx-stat">${months ? "חודשים" : "ימים"} ברווח <b>${rows.filter((d) => (anyReal ? d.real : d.paper) > 0).length}</b> מתוך ${rows.length}</span></div>
+    <svg class="mk-chart2" viewBox="0 0 ${W} ${H}" role="img" aria-label="${months ? "התוצאה של כל חודש" : "התוצאה של כל יום"}, בכסף אמיתי ועל הנייר">
+      ${grid}<line x1="${L}" x2="${W - Rr}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="var(--muted)" stroke-width="1.2"/>
+      ${bars}<path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/></svg>
+    <div class="mk-legend"><span><i class="dot sq" style="background:var(--good)"></i>כסף אמיתי (אדום: הפסד)</span>
+      <span><i class="dot sq" style="background:var(--accent);opacity:.35"></i>הנייר: כל אות כאילו נקנה בסכום לאות שלך</span>
+      <span><i class="dot" style="background:var(--accent)"></i>הקו: הסך המצטבר (${anyReal ? "של הכסף האמיתי" : "של הנייר, עד שיהיה כסף אמיתי"})</span>
+      <span class="muted">כל חוזה נספר ביום שבו הוא נסגר · העבר את העכבר לפרטים</span></div>`;
+}
+function drbRender() {
+  const el = $("deribit-tab"); if (!el) return;
+  if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;  // (never under his fingers)
+  const D = DRB;
+  if (!D) { setHtml(el, '<div class="card"><h2>🐸 דרביט</h2><p class="muted">טוען…</p></div>'); return; }
+  const S = D.summary, St = D.settings, c = (x) => x == null ? "–" : `${(x * 100).toFixed(1)}¢`;
+  const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+  const side = (s) => s === "yes" ? "כן" : "לא";
+  const state = St.live ? '<span class="chip good">🟢 פועל בכסף אמיתי</span>' : St.off_why && St.first_live ? `<span class="chip bad">⏹ כבוי: ${esc(St.off_why)}</span>` : '<span class="chip">⚪ כבוי: רק על הנייר</span>';
+  const ctl = `<div class="card drb-ctl"><div class="row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      <h2 style="margin:0;margin-inline-end:auto">🐸 דרביט · כסף אמיתי</h2>${state}
+      <button class="btn ${St.live ? "danger" : "primary"}" data-drb-live="${St.live ? 0 : 1}">${St.live ? "⏹ לכבות" : "▶ להדליק בכסף אמיתי"}</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px">
+      <label>סכום לכל אות ($)<br><input id="drb-stake" type="number" min="1" max="50" step="1" value="${St.stake}" style="width:90px"></label>
+      <label>תקציב = ההפסד המקסימלי ($)<br><input id="drb-budget" type="number" min="5" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
+      <label>לכל מטבע ומועד ($)<br><input id="drb-exp" type="number" min="1" max="500" step="1" value="${St.per_expiry}" style="width:90px"></label>
+      <button class="btn" data-drb-save>💾 שמור</button>
+      <span class="muted">בארנק: <b>${D.cash == null ? "–" : usd(D.cash)}</b> פנויים${D.wallet ? "" : " (הארנק לא מחובר)"}</span></div>
+    <p class="help" style="margin:10px 0 0">בכל אות חדש: קנייה מיידית במחיר האות בלבד (לעולם לא יקר יותר), בסכום שבחרת או במה שיש בספר אם יש פחות.
+      <b>התקציב</b> הוא כל הכסף שהאסטרטגיה יכולה לשים: ההפסד שכבר מומש, ועוד כל מה שקנינו ועוד לא הוכרע. לכן זה גם ההפסד המקסימלי וגם הכסף הפנוי שצריך בארנק.
+      כשההפסד שמומש מגיע לתקציב, היא נעצרת לבד. חוזה שזכה נפדה לכסף אוטומטית. הרווח וההפסד כאן נפרדים מהמרקט מייקר.</p></div>`;
+  const tile = (l, v, sub, tone) => `<div class="card" style="padding:12px 14px"><div class="label">${l}</div><div class="value ${tone || ""}" style="font-size:20px;font-weight:800">${v}</div><div class="muted" style="font-size:12.5px">${sub || ""}</div></div>`;
+  const now = `<div class="card"><h2 style="margin:0 0 10px">מה קורה באסטרטגיה</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+      ${tile("אותות היום", S.signals_today, `בערך ${S.per_day} ביום · ${S.signals} מאז שהתחיל`)}
+      ${tile("אותות שעוד פתוחים", S.signals_open, "מחכים להכרעה (על הנייר)")}
+      ${tile("הוראות אמיתיות", S.orders, S.fill_rate == null ? "עוד לא נשלחה אף הוראה" : `${Math.round(S.fill_rate * 100)}% התמלאו (${S.filled})`)}
+      ${tile("הנייר בסכום שלך", signedUsd(S.paper_dollars), `${S.paper_n} אותות שהוכרעו, ${usd(St.stake)} לאות`, cls(S.paper_dollars))}
+      ${tile("סריקה אחרונה", D.scan.last ? when(D.scan.last) : "–", D.scan.error ? `<span class="neg">${esc(D.scan.error)}</span>` : "כל 2 דקות: פולימרקט מול Deribit")}
+    </div>
+    <p class="help" style="margin:10px 0 0">כל 2 דקות נבדקים כל המחירים של "ביטקוין/את'ריום מעל X" בפולימרקט מול הסיכוי שמחושב מהאופציות ב-Deribit. כשאפשר לקנות ב-5¢ או יותר מתחת לסיכוי של Deribit, יש אות: קונים את הצד הזה, פעם אחת לכל מחיר יעד, ומחזיקים עד ההכרעה.</p></div>`;
+  const tbl = (head, rows) => `<div style="overflow-x:auto"><table class="pt-table"><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>${rows.join("")}</table></div>`;
+  const open = `<div class="card"><h2 style="margin:0 0 8px">פוזיציות פתוחות בכסף אמיתי</h2>${D.open.length ? tbl(["נקנה", "מטבע", "מעל", "צד", "מחיר", "Deribit", "שולם", "מניות", "נסגר"],
+      D.open.map((r) => `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur}</td><td>${usd(r.strike)}</td><td>${side(r.side)}</td><td>${c(r.price)}</td><td>${c(r.side === "yes" ? r.model : 1 - r.model)}</td><td>${usd(r.paid)}</td><td>${(r.shares || 0).toFixed(1)}</td><td class="nowrap">${when(r.expiry)}</td></tr>`))
+    : '<p class="muted" style="margin:0">אין כרגע.</p>'}</div>`;
+  const stLbl = (r) => r.status === "filled" ? (r.pnl == null ? '<span class="chip">⏳ פתוח</span>' : `<b class="${cls(r.pnl)}">${signedUsd(r.pnl)}</b>${r.redeemed ? " · נפדה" : r.redeem_error ? ` · <span class="neg" title="${esc(r.redeem_error)}">פדיון נכשל</span>` : ""}`)
+    : r.status === "rejected" ? `<span class="neg">לא התמלא</span> <small class="muted">${esc(/nothing filled/i.test(r.why || "") ? "לא נשאר מה לקנות במחיר הזה" : r.why || "")}</small>` : `<span class="muted">דולג: ${esc(r.why || "")}</span>`;
+  const orders = `<div class="card"><h2 style="margin:0 0 8px">ההוראות האחרונות</h2>${D.orders.length ? tbl(["מתי", "מטבע", "מעל", "צד", "מחיר", "בספר", "רצינו", "שולם", "תוצאה"],
+      D.orders.map((r) => `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur}</td><td>${usd(r.strike)}</td><td>${side(r.side)}</td><td>${c(r.price)}</td><td>${r.depth == null ? "–" : usd(r.depth)}</td><td>${usd(r.want)}</td><td>${r.paid ? usd(r.paid) : "–"}</td><td>${stLbl(r)}</td></tr>`))
+    : '<p class="muted" style="margin:0">עוד לא נשלחה אף הוראה. כשהאסטרטגיה דולקת, כל אות חדש נקנה כאן.</p>'}
+    ${D.skips && D.skips.n ? `<details style="margin-top:10px"><summary class="muted">${D.skips.n} אותות דולגו בלי לשלוח הוראה (תקציב, תקרה למועד, ספר דק, מזומן)</summary>
+      <ul style="margin:6px 0 0">${D.skips.recent.map((r) => `<li class="muted">${when(r.ts)} · ${r.cur} מעל ${usd(r.strike)}: ${esc(r.why || "")}</li>`).join("")}</ul></details>` : ""}</div>`;
+  const sigs = `<div class="card"><h2 style="margin:0 0 8px">האותות האחרונים (על הנייר)</h2>${D.signals.length ? tbl(["מתי", "מטבע", "מעל", "צד", "מחיר", "Deribit", "פער", "בספר", "אחרי 10 שנ'", "תוצאה"],
+      D.signals.map((r) => `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur}</td><td>${usd(r.strike)}</td><td>${side(r.side)}</td><td>${c(r.price)}</td><td>${c(r.side === "yes" ? r.model : 1 - r.model)}</td><td>${r.gap}¢</td><td>${usd(r.depth)}</td>
+        <td>${r.fillable == null ? "–" : r.fillable ? '<span class="pos">✓ עוד אפשר</span>' : '<span class="neg">✕ נעלם</span>'}</td><td>${r.pnl == null ? `⏳ ${r.hours} שע'` : `<b class="${cls(r.pnl)}">${r.pnl > 0 ? "+" : ""}${r.pnl}¢</b>`}</td></tr>`))
+    : '<p class="muted" style="margin:0">עוד אין.</p>'}</div>`;
+  const C = D.cards, V = { waiting: ["⏳ מתחיל", ""], collecting: ["🧪 אוסף נתונים", ""], go: ["✅ עבר", "pos"], extend: ["⏩ מוארך", ""], drop: ["✕ לא עבר", "neg"] };
+  const val = (k) => k.key === "cluster" ? `ממוצע ${k.value == null ? "–" : (k.value > 0 ? "+" : "") + k.value + "¢"} · t ${k.t == null ? "–" : k.t}`
+    : k.key === "sides" ? `"כן": ${k.yes.cents == null ? "–" : k.yes.cents + "¢"} (${k.yes.n}) · "לא": ${k.no.cents == null ? "–" : k.no.cents + "¢"} (${k.no.n})`
+    : k.key === "fillable" ? `${k.share == null ? "–" : Math.round(k.share * 100) + "%"} עוד אפשר · ${k.value == null ? "–" : k.value + "¢"} בממוצע`
+    : k.key === "depth" ? `${k.value == null ? "–" : (k.value > 0 ? "+" : "") + k.value + "¢"} לדולר, על ${usd(k.dollars)}`
+    : `${k.fill_rate == null ? "–" : Math.round(k.fill_rate * 100) + "%"} התמלאו · מה שהתמלא ${k.filled.cents == null ? "–" : k.filled.cents + "¢"} · מה שלא ${k.missed.cents == null ? "–" : k.missed.cents + "¢"}`;
+  const prog = Math.min(1, Math.max(0, C.days / C.need_days));
+  const cards = `<div class="card"><h2 style="margin:0 0 4px">🔬 מחקר: מה לבדוק כדי לשפר</h2>
+    <p class="help" style="margin:0 0 10px">הכללים נקבעו לפני שיש נתונים (4.12, לפי פאנל המומחים). נספרים רק אותות מ-${new Date(C.start * 1000).toLocaleDateString("he-IL")} והלאה.
+      הכרעה אחרי ${C.need_days} ימים ולפחות ${C.need_n} אותות שהוכרעו; מה שלא עבר מוארך פעם אחת עד ${C.max_days} ימים, ואז יוצא.
+      ${C.days > 0 ? `עברו ${C.days.toFixed(1)} ימים.` : ""}</p>
+    <div class="mk-bar"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:12px">
+    ${C.cards.map((k) => `<div class="card" style="padding:12px 14px;margin:0"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start">
+        <b>${esc(k.name)}</b><span class="chip ${V[k.verdict] ? V[k.verdict][1] : ""}">${V[k.verdict] ? V[k.verdict][0] : k.verdict}</span></div>
+        <p class="muted" style="margin:6px 0">${esc(k.what)}</p>
+        <div style="font-size:13px"><b>הכלל:</b> ${esc(k.rule)}</div>
+        <div style="font-size:13px;margin-top:4px"><b>עכשיו:</b> <span dir="auto">${val(k)}</span> · ${k.n} ${k.key === "live" ? "הוראות" : "אותות"}${k.pass ? ' · <span class="pos">עומד בכלל</span>' : ""}</div></div>`).join("")}
+    </div></div>`;
+  setHtml(el, `${ctl}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${open}${orders}${sigs}
+    <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי</h2>${drbBars(D.monthly, { months: true, keep: 12 })}</div>${cards}`);
+}
+document.addEventListener("click", async (e) => {
+  const sv = e.target.closest("[data-drb-save]"), lv = e.target.closest("[data-drb-live]");
+  if (!sv && !lv) return;
+  e.preventDefault();
+  const num = (id) => { const x = $(id); return x && x.value !== "" ? Number(x.value) : null; };
+  const body = { stake: num("drb-stake"), budget: num("drb-budget"), per_expiry: num("drb-exp") };
+  if (lv) {
+    const on = lv.dataset.drbLive === "1";
+    if (on) {
+      const ok = await confirmDialog("להדליק את דרביט בכסף אמיתי?", `<p>מעכשיו כל אות חדש נקנה בכסף אמיתי: עד <b>${usd(body.stake)}</b> לאות, במחיר האות בלבד.</p>
+        <p>התקציב: <b>${usd(body.budget)}</b>. זה ההפסד המקסימלי, וזה הכסף הפנוי שצריך להיות בארנק בשבילה. עד ${usd(body.per_expiry)} על אותו מטבע ואותו מועד.</p>
+        <p class="muted">כשההפסד שמומש מגיע לתקציב, היא נעצרת לבד. אפשר לכבות בכל רגע; מה שכבר נקנה מחכה להכרעה.</p>`, { okText: "כן, להדליק", okClass: "danger" });
+      if (!ok) return;
+      Object.assign(body, { live: true, confirm: true });
+    } else body.live = false;
+  }
+  lv && (lv.disabled = true);
+  const res = await post("/api/deribit/set", body);
+  if (res) { toast(lv ? (body.live ? "🐸 דרביט פועל בכסף אמיתי" : "⏹ דרביט כבוי") : "✓ נשמר"); const a = document.activeElement; if (a && a.blur) a.blur(); await drbLoad(); }
+  else if (lv) lv.disabled = false;
 });
 function makerRender() {
   const btn = $("tabbtn-maker"), el = $("maker-tab"); if (!btn || !el) return;

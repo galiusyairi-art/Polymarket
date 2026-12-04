@@ -842,6 +842,14 @@ class LiveTrader:
         log.warning("LIVE MERGE %s: %s", condition_id[:12], done)
         return done
 
+    def redeem(self, condition_id):
+        """A resolved market's winning shares back into cash, gasless through Polymarket's relayer (1.504, the Deribit
+        pilot: its wins must come back to the cash it buys with). Waits for the chain; raises when it fails."""
+        handle = self._client().redeem_positions(condition_id=condition_id)
+        done = handle.wait() if hasattr(handle, "wait") else handle
+        log.warning("LIVE REDEEM %s: %s", condition_id[:12], done)
+        return done
+
     def reward_paid(self, day):
         """What Polymarket's liquidity rewards paid this account for a UTC day ("2026-11-23"): {condition id: dollars}."""
         out = {}

@@ -456,6 +456,9 @@ def make_handler(engine, password=None):
             elif self.route == "/api/paper_tests/improve":
                 # (the card "improving the one that runs" in the control centre's research; 27.11.2026)
                 self._send(200, engine.papertests.improve_view())
+            elif self.route == "/api/deribit":
+                # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
+                self._send(200, engine.papertests.deribit.view())
             elif self.route == "/api/paper_tests/brain":
                 # (the card "the living brain": what of it runs in real money, its senses, its research; 28.11.2026)
                 self._send(200, engine.papertests.brain_view())
@@ -733,6 +736,15 @@ def make_handler(engine, password=None):
                         res = {"error": "שינוי בכסף אמיתי: רק באישור"}
                     else:
                         res = engine.papertests.improve_set(bool(body.get("on")))
+                    self._send(400 if "error" in res else 200, res)
+                elif self.route == "/api/deribit/set":
+                    # (the owner's control bar in the 🐸 tab: on/off, the stake, the budget; real money by his confirmation only)
+                    if body.get("live") is True and not body.get("confirm"):
+                        res = {"error": "כסף אמיתי רק באישור"}
+                    else:
+                        num = lambda k: float(body[k]) if body.get(k) not in (None, "") else None
+                        res = engine.papertests.deribit.set(live=body.get("live"), stake=num("stake"), budget=num("budget"),
+                                                            per_expiry=num("per_expiry"))
                     self._send(400 if "error" in res else 200, res)
                 elif self.route in ("/api/paper_tests/winner", "/api/paper_tests/winner_set"):
                     # (the research zone: a research found made a strategy; its money, real money or not, removed; 17.11.2026)
