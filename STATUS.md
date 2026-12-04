@@ -1,8 +1,37 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.508. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.509. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 04.12.2026: the outside "Atlas v1.506" plan (pre-close + intraday entries): the team's verdict, NOT built
+Four researchers on real data (code, pre-close, intraday on 59 days of Yahoo 5-minute bars, chaos); their files are in
+the session's scratchpad atlas1506/.
+- **The premise is wrong.** Atlas has sent almost no OPG orders since 12.11 (14 of 322, all breakout, out of live now).
+  Only 3 of 322 were skipped for opening above the ceiling. Signal days gap no more than other days (+0.06-0.12%, about
+  0.01-0.02R).
+- **Pre-close (Task 1):** no edge. Paired (close entry minus next-day entry): pullback +0.004R, breakout +0.007, fib +0.019,
+  gap +0.010, all inside the noise. The live gap: +0.18R a trade today against +0.08R at the close, because the next-day
+  buy-stop is its edge. At 15:50, breakout's signal flips 64-67% and gap's 27-45% (68% of the day's volume is in). The last
+  10 minutes move 0.19% (median), more than the whole overnight edge.
+- **Intraday (Task 2):** no edge. Plan-spec breakout (cumulative RVOL ≥ 1.5): -0.20R, PF 0.61, no better than random timing;
+  ORB above VWAP ~0 excess, PF 0.69, 16 a day; VWAP reclaim ~0 excess, 31 a day. The RVOL filter makes it worse
+  (≥2: -0.50R). The gapped-past-ceiling group: 0.7 a day, ORB 1 win of 12. The same finding as burst_id: waiting for
+  confirmation pays for the move already made. ORB is already in the live lab's shadow (V1-V8, all out).
+- **Real-money risks found:** a 2-minute cancel after a part fill leaves Atlas's stop and target at the full size (the
+  resize exists only for the mentor); `follow()` is shared with the live lab (each would cancel the other's lines);
+  `quote()` has 40 lines; a restart at 15:50-15:56 loses the day; the plan's `atlas_preclose_on=True` default would
+  change real money on deploy.
+- **What could go in, shadow only, if the owner wants:** (1) a pre-close logger for pullback and fib (no orders). Verdict
+  at 60 signals per strategy: build only if paired mean ≥ +0.10R with the 90% lower bound > 0, flips ≤ 10%, PF ≥ 1.3.
+  (2) A PDH breakout confirmed by the bar's own volume (≥ 1.5× its time-of-day average), first 4 a day, Atlas's exits.
+  Verdict at 100 shadow trades: keep only if mean ≥ +0.2R, PF ≥ 1.3, and ≥ +0.10R over random timing on the same days
+  with the lower bound > 0. (3) An `entry_mode` label on Atlas's orders.
+- **Found on the way (the mentor):** every in-session entry is refused by IBKR (Error 328: no TRAIL under a market
+  parent): 3 gold entries missed (03.12 14:25, 04.12 11:04 and 11:16 New York); no position was left without a stop.
+  "יש לסגור" is not read as an exit; "יש לעדכן סטופ" (13:21) was read as a full-size long and sent (refused only by the 328).
+  The mentor fix waiting for the owner (scratchpad mentorfix/mentor.diff) covers all three; checked on today's messages.
+  Add to it: "לעדכן/עדכון סטופ" marked as a stop move.
 
 ## 04.12.2026: the maker's second research round ("maker v3"; report in the session's scratchpad deep2/reports/FINAL.md)
 - Where we quote is what loses: live "near" real quote fills since 1.12 about -$7 to -$12 a day against ~$5 paid.
