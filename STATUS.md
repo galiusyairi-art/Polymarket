@@ -1,8 +1,21 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.510. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.511. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.511 (04.12.2026): Atlas's entry label and the pre-close shadow card (the owner's choice, 04.12; nothing is sent)
+- Every Atlas strategy order's record has `entry_mode`: "opg", "next_stop", "next_limit", "intraday_stop",
+  "intraday_limit" or "market".
+- The pre-close shadow card (`Atlas.preclose_tick`, in its own thread): on a trading day at close - 12 minutes (15:48, or
+  12:48 on an early close) today's forming bar from Yahoo (`equity.fetch_forming`) is taken as the day's, and the pullback
+  / fib signals it gives are kept (atlas_kv `shadow_preclose`, with the price, its time and the volume so far); at close
+  - 5 their price again (`p_late`, where a 15:55 entry would be); in the evening, beside the day's real signals (`final`
+  true / false, the ones it missed added with `prov` false). The days it looked: `shadow_preclose_days`. Read through
+  the research route, `view=atlas_orders`.
+- Verdict rule, set beforehand (the team's): at 60 signals per strategy, build pre-close entries only if the paired mean
+  (the 15:55 entry minus today's entry, the same signal) is ≥ +0.10R with the 90% bootstrap lower bound > 0, the flips are
+  ≤ 10%, and PF ≥ 1.3. Else the card is closed. Any real-money entry from it would still need the owner's yes.
 
 ## 1.510 (04.12.2026): the mentor fix (the owner's yes, 04.12), real money
 - Entries in the session go as a marketable limit, never a market order: IBKR refused a TRAIL LIMIT under a market
@@ -15,7 +28,7 @@ portfolio value until then.
   mentor_max_risk_pct 0.5% together). Risk goes in by itself only on his full template (entry, STOP, risk 0.05-0.5%);
   the rest waits for the owner.
 - Also on the record: the outside Atlas plan's shadow parts the owner chose (04.12): only the `entry_mode` label and the
-  15:50 logger for pullback and fib (to build next). The breakout card: no.
+  15:50 logger for pullback and fib (built in 1.511). The breakout card: no.
 
 ## 04.12.2026: the outside "Atlas v1.506" plan (pre-close + intraday entries): the team's verdict, NOT built
 Four researchers on real data (code, pre-close, intraday on 59 days of Yahoo 5-minute bars, chaos); their files are in

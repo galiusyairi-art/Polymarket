@@ -88,6 +88,34 @@ def fetch_yahoo(symbol, rng=DEPTH):
     return out
 
 
+
+def fetch_forming(symbol):
+    """Today's bar still forming (1.511, the pre-close shadow card): (day, open, high, low, last, volume so far, the last
+    price's time), from the same chart as fetch_yahoo; None when the symbol hasn't traded today."""
+    url = YAHOO.format(urllib.parse.quote(symbol), "5d")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (polybot research)", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read())
+    res = ((data.get("chart") or {}).get("result") or [None])[0]
+    if not res:
+        return None
+    meta = res.get("meta") or {}
+    off = meta.get("gmtoffset") or 0
+    q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+    ts = res.get("timestamp") or []
+    if not ts:
+        return None
+    i = len(ts) - 1
+    day = dt.datetime.fromtimestamp(ts[i] + off, dt.timezone.utc).date().isoformat()
+    vals = [(q.get(k) or [None] * len(ts))[i] for k in ("open", "high", "low", "close", "volume")]
+    if None in vals[:4]:
+        return None
+    last = float(meta.get("regularMarketPrice") or vals[3])
+    at = float(meta.get("regularMarketTime") or ts[i])
+    o, h, lo, _, v = (float(x or 0) for x in vals)
+    return (day, o, max(h, last), min(lo, last), last, v, at)
+
+
 # ---------- indicators ----------
 def sma(xs, n):
     out, s = [None] * len(xs), 0.0

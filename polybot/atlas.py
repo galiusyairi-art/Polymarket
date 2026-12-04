@@ -130,6 +130,18 @@ def live_qty(qty, price, size):
     the stop stays capped by live_risk where the owner set one."""
     return max(1, min(int(qty), int(size // price))) if price > 0 and qty >= 1 else 0
 
+
+def entry_mode(order, intraday=False):
+    """How an Atlas order enters (1.511; the owner, 04.12.2026: a label on every order, to compare by entry timing):
+    "opg" at the open, "next_stop" / "next_limit" the next session's buy-stop / limit, "intraday_*" the same sent during
+    the session, "market" the owner's own at the market now."""
+    kind = order[0] if order else None
+    if kind is None:
+        return "opg"
+    if kind == "market":
+        return "market"
+    return ("intraday_" if intraday else "next_") + str(kind)
+
 class Atlas:
     def __init__(self, equities):
         self.eq = equities
@@ -478,6 +490,7 @@ class Atlas:
                 equity.step(book, prepared, d, plans, port, signals=True, active=active)
             if days:
                 self._shadow_pullback(prepared, days, plans, port)
+                self._preclose_final(prepared, days, port)
                 book["skipped"] = book.get("skipped", [])[-100:]
                 self._set("paper", book)
                 # The trades that opened and closed, for the mails (a trade opened and closed in the days
@@ -519,6 +532,135 @@ class Atlas:
         if len(rows) > self.SHADOW_PB_KEEP:
             rows = dict(sorted(rows.items(), key=lambda kv: kv[1]["day"])[-self.SHADOW_PB_KEEP:])
         self._set("shadow_pb", rows)
+
+    # The pre-close shadow card (1.511; the owner, 04.12.2026, "only the label and the 15:50 log", after the team's verdict
+    # on an outside plan): at close - PRECLOSE_AT minutes, today's bar still forming (Yahoo) as if it were the day's, and
+    # the pullback / fib signals it gives; at close - PRECLOSE_LATE, their price again (where a 15:55 entry would be); in
+    # the evening, the day's real signals beside them (a signal that flipped either way). Nothing is ever sent. Read
+    # through the research route (view=atlas_orders, "shadow_preclose"); the verdict by the rules in STATUS.md.
+    PRECLOSE_KINDS = ("pullback", "fib")
+    PRECLOSE_AT = 12
+    PRECLOSE_LATE = 5
+    PRECLOSE_KEEP = 1500
+    PRECLOSE_PAUSE = 0.25  # (seconds between two symbols' fetches, as the evening refresh)
+
+    def preclose_tick(self, now=None, wait=False):
+        """From tick: the card's two moments of a trading day, each in a thread of its own (never the minute's tick)."""
+        now = now or time.time()
+        t = dt.datetime.fromtimestamp(now, NY)
+        d = t.date().isoformat()
+        if not is_trading_day(t.date()) or self.status.get("preclose_busy"):
+            return None
+        h, m = close_hm(t.date())
+        left = (t.replace(hour=h, minute=m, second=0, microsecond=0) - t).total_seconds() / 60
+        days = self._get("shadow_preclose_days") or {}
+        go = None
+        if self.PRECLOSE_LATE < left <= self.PRECLOSE_AT and d not in days:
+            go = lambda: self._preclose_snap(d)
+        elif 0 < left <= self.PRECLOSE_LATE and d in days and not days[d].get("late_ts"):
+            go = lambda: self._preclose_late(d)
+        if go is None:
+            return None
+        self.status["preclose_busy"] = True
+
+        def run():
+            try:
+                go()
+            except Exception as e:
+                log.warning("Atlas pre-close shadow card: %s", e)
+            finally:
+                self.status["preclose_busy"] = False
+        if wait:
+            run()
+        else:
+            threading.Thread(target=run, daemon=True, name="atlas-preclose").start()
+        return True
+
+    def _preclose_snap(self, d):
+        with self.eq.lock:
+            prepared = dict(self.eq.prepared)
+        fetch = getattr(self, "forming_fetch", None) or equity.fetch_forming
+        prov, at, errors = {}, {}, 0
+        for sym in ("SPY",) + tuple(x for x in equity.UNIVERSE if x in prepared):
+            p = prepared.get(sym)
+            if not p or not p["day"] or p["day"][-1] >= d:
+                continue
+            try:
+                bar = fetch(sym)
+            except Exception:
+                bar, errors = None, errors + 1
+            if self.PRECLOSE_PAUSE:
+                time.sleep(self.PRECLOSE_PAUSE)
+            if not bar or bar[0] != d:
+                continue
+            bars = list(zip(p["day"], p["o"], p["h"], p["l"], p["c"], p["v"])) + [tuple(bar[:6])]
+            prov[sym], at[sym] = equity.prepare(bars), bar[6]
+        sigs = equity.signals_for(prov, d, self.plans(list(self.PRECLOSE_KINDS)), self.port()) if "SPY" in prov else []
+        rows = self._get("shadow_preclose") or {}
+        for kind, sym, stop, ceiling, order in sigs:
+            p = prov[sym]
+            i = p["index"][d]
+            rows[f"{kind}:{sym}:{d}"] = {"day": d, "kind": kind, "symbol": sym, "prov": True, "final": None,
+                                         "p_at": round(p["c"][i], 4), "at": at.get(sym), "vol_so_far": p["v"][i],
+                                         "atr": p["atr"][i] and round(p["atr"][i], 4), "stop": round(stop, 2),
+                                         "order": order, "ceiling": ceiling and round(ceiling, 2)}
+        if len(rows) > self.PRECLOSE_KEEP:
+            rows = dict(sorted(rows.items(), key=lambda kv: kv[1]["day"])[-self.PRECLOSE_KEEP:])
+        self._set("shadow_preclose", rows)
+        days = self._get("shadow_preclose_days") or {}
+        days[d] = {"ts": time.time(), "symbols": len(prov), "errors": errors, "signals": len(sigs)}
+        self._set("shadow_preclose_days", dict(sorted(days.items())[-120:]))
+        log.warning("Atlas pre-close shadow card %s: %d symbols, %d signals", d, len(prov), len(sigs))
+
+    def _preclose_late(self, d):
+        fetch = getattr(self, "forming_fetch", None) or equity.fetch_forming
+        rows = self._get("shadow_preclose") or {}
+        for k, r in rows.items():
+            if r["day"] == d and r.get("prov") and r.get("p_late") is None:
+                try:
+                    bar = fetch(r["symbol"])
+                except Exception:
+                    bar = None
+                if bar and bar[0] == d:
+                    r["p_late"], r["at_late"] = round(bar[4], 4), bar[6]
+                if self.PRECLOSE_PAUSE:
+                    time.sleep(self.PRECLOSE_PAUSE)
+        self._set("shadow_preclose", rows)
+        days = self._get("shadow_preclose_days") or {}
+        if d in days:
+            days[d]["late_ts"] = time.time()
+            self._set("shadow_preclose_days", days)
+
+    def _preclose_final(self, prepared, days, port):
+        """The day's real signals (its final bar) beside the ones seen before the close: each row's "final", and the ones
+        the snapshot missed added with prov False. Only for a day the card looked at."""
+        looked = self._get("shadow_preclose_days") or {}
+        todo = [d for d in days if d in looked and not looked[d].get("final_ts")]
+        if not todo:
+            return
+        rows = self._get("shadow_preclose") or {}
+        plans = self.plans(list(self.PRECLOSE_KINDS))
+        for d in todo:
+            try:
+                sigs = equity.signals_for(prepared, d, plans, port)
+            except Exception as e:
+                log.warning("Atlas pre-close shadow card, the day's signals %s: %s", d, e)
+                continue
+            got = set()
+            for kind, sym, stop, ceiling, order in sigs:
+                k = f"{kind}:{sym}:{d}"
+                got.add(k)
+                p = prepared.get(sym)
+                i = p and p["index"].get(d)
+                r = rows.setdefault(k, {"day": d, "kind": kind, "symbol": sym, "prov": False})
+                r.update(final=True, close=i is not None and round(p["c"][i], 4) or None, stop_final=round(stop, 2),
+                         order_final=order, vol_day=i is not None and p["v"][i] or None)
+            for k, r in rows.items():
+                if r["day"] == d and k not in got:
+                    r["final"] = False
+            looked[d]["final_ts"] = time.time()
+        self._set("shadow_preclose", rows)
+        self._set("shadow_preclose_days", looked)
 
     def run_audit(self, now=None):
         """The audit of every calculation (equity.audit_trades), on the server's own data: the backtest of the
@@ -2655,7 +2797,8 @@ class Atlas:
         def skip(why):
             orders[key] = {"key": key, "strategy": kind, "symbol": sym, "qty": 0, "stop": round(stop, 2), "order": order,
                            "ceiling": ceiling and round(ceiling, 2), "target": None, "rr": None, "ids": {}, "mode": mode,
-                           "status": "skipped", "sent": now, "signal_day": signal_day, "why": why, "by": by}
+                           "status": "skipped", "sent": now, "signal_day": signal_day, "why": why, "by": by,
+                           "entry_mode": entry_mode(order, intraday)}
             return orders[key]
         # (the owner's limits on the real account. The automatic pass holds the signal with why and tries again at every
         # pass while it is valid: a place freed, the day's loss a new day's (the owner, 09.11.2026: "a trade with a
@@ -2707,7 +2850,7 @@ class Atlas:
                        "trail": round(est - stop, 2), "mode": mode, "stop0": round(stop, 2),
                        "ceiling": ceiling and round(ceiling, 2), "target": target and round(target, 2), "rr": rr,
                        "ids": ids, "status": "sent", "sent": now, "signal_day": signal_day, "by": by,
-                       "intraday": bool(intraday)}
+                       "intraday": bool(intraday), "entry_mode": entry_mode(order, intraday)}
         log.warning("IBKR: %s %d shares, entry %s (ceiling %s), stop %.2f%s", sym, qty, order or "at the open", ceiling, stop,
                     " (during the session)" if intraday else "")
         self.note("ibkr", f"📤 נשלח לאינטראקטיב: {sym}", f"{qty} מניות · {'כסף אמיתי' if mode == 'live' else 'Paper'} · סטופ ${stop:,.2f}"
@@ -3484,6 +3627,10 @@ class Atlas:
                 self.news_summary(now)
             except Exception as e:
                 self.status["news_error"] = f"{type(e).__name__}: {e}"[:160]
+        try:
+            self.preclose_tick(now)  # (1.511: the pre-close shadow card; nothing is sent)
+        except Exception as e:
+            log.warning("Atlas pre-close shadow card: %s", e)
         try:
             self.lab_tick(now)
         except Exception as e:

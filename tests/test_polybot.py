@@ -6236,6 +6236,69 @@ class AtlasToIbkrPaperTest(unittest.TestCase):
             r = A._get("shadow_pb")[f"pullback:{sym}:{d}"]
             self.assertEqual((r["limit"], r["shadow"]), (round(c - 0.5 * a, 2), round(c - 0.25 * a, 2)))
 
+    def test_the_pre_close_shadow_card_looks_ten_minutes_before_the_close_and_never_sends(self):
+        # (1.511; the owner, 04.12.2026: "only the label and the 15:50 log")
+        from polybot import equity
+        from polybot import atlas as atlas_mod
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            A.PRECLOSE_PAUSE = 0
+            last = eq.prepared["SPY"]["day"][-1]
+            d = dt.date.fromisoformat(last)
+            while True:
+                d += dt.timedelta(days=1)
+                if atlas_mod.is_trading_day(d):
+                    break
+            day = d.isoformat()
+            asked = []
+
+            def forming(sym):
+                asked.append(sym)
+                p = eq.prepared[sym]
+                c = p["c"][-1]
+                return (day, c, c * 1.01, c * 0.99, c * 1.002, p["v"][-1] * 0.7, 1.0)
+            A.forming_fetch = forming
+            at = lambda h, m: dt.datetime(d.year, d.month, d.day, h, m, tzinfo=ny).timestamp()
+            self.assertIsNone(A.preclose_tick(at(15, 40), wait=True))  # (too early)
+            sym = next(k for k in eq.prepared if k != "SPY" and k in equity.UNIVERSE)
+            p = eq.prepared[sym]
+            sig = [("fib", sym, p["c"][-1] * 0.95, None, ["stop", p["h"][-1]])]
+            with mock.patch.object(equity, "signals_for", return_value=sig) as sf:
+                self.assertTrue(A.preclose_tick(at(15, 50), wait=True))
+                plans = sf.call_args[0][2]
+                self.assertEqual(sorted(plans), ["fib", "pullback"])
+                prov = sf.call_args[0][0]
+                self.assertEqual(prov[sym]["day"][-1], day)  # (today's forming bar as the day's)
+            self.assertIn("SPY", asked)
+            rows = A._get("shadow_preclose")
+            r = rows[f"fib:{sym}:{day}"]
+            self.assertTrue(r["prov"])
+            self.assertIsNone(A.preclose_tick(at(15, 51), wait=True))  # (once a day)
+            self.assertTrue(A.preclose_tick(at(15, 56), wait=True))  # (the price at close - 5)
+            self.assertIsNotNone(A._get("shadow_preclose")[f"fib:{sym}:{day}"]["p_late"])
+            self.assertIsNone(A.preclose_tick(at(16, 1), wait=True))  # (after the close: nothing)
+            # the evening: the day's real signals beside it (here none: the provisional one flipped out)
+            with mock.patch.object(equity, "signals_for", return_value=[]):
+                A._preclose_final(eq.prepared, [day], A.port())
+            self.assertFalse(A._get("shadow_preclose")[f"fib:{sym}:{day}"]["final"])
+            self.assertFalse(A._get("ibkr", {}).get("orders"))  # (nothing ever sent)
+            # an early close (13:00 New York): it looks at 12:50
+            early = "2026-11-27"
+            self.assertEqual(atlas_mod.close_hm(dt.date(2026, 11, 27)), (13, 0))
+            A2, eq2 = AtlasTest._atlas(self, tempfile.mkdtemp(dir=tmp))
+            A2.forming_fetch, A2.PRECLOSE_PAUSE = (lambda s: None), 0
+            t = dt.datetime(2026, 11, 27, 12, 50, tzinfo=ny).timestamp()
+            self.assertTrue(A2.preclose_tick(t, wait=True))
+            self.assertIn(early, A2._get("shadow_preclose_days"))
+
+    def test_every_atlas_order_says_how_it_enters(self):
+        from polybot.atlas import entry_mode
+        self.assertEqual([entry_mode(None), entry_mode(["stop", 10.0]), entry_mode(["limit", 9.0]),
+                          entry_mode(["stop", 10.0], True), entry_mode(["market", None])],
+                         ["opg", "next_stop", "next_limit", "intraday_stop", "market"])
+
     def test_signals_go_at_the_open_and_follow_the_simulation(self):
         from polybot import equity
         from zoneinfo import ZoneInfo
