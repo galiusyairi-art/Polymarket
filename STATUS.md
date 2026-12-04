@@ -22,8 +22,10 @@ portfolio value until then.
 - No cap of new lots a day (the 4 a day is gone). Dedupe: the same text within 2 minutes; the relay's same id within a
   day (was the same text for 24 hours, which lost his second "יש לסגור").
 - An exit reads IBKR first: an entry that filled is counted, and never more is sold than the account holds. In the session
-  too it's a marketable limit in the bracket's OCA group (no stop and sale both filling). With no price it goes at the
-  market. The watchdog's exit stays at the market.
+  it stays at the market (a limit there could be left unfilled in a fast move and his exit lost: the chaos review).
+- The chaos review's fixes too: his second "close the last trade" closes the one before; "להתמקד ב..." never exits the one
+  he turns to; a moved stop is kept in the underlying's units; a live price 3% from Yahoo's own is not trusted; a
+  mail's second button can't flip a decided signal.
 - A trade "gone" from the account takes its P&L from its own exit order's fills (the day's average of every sale in the
   stock had written -93.59 for a loss of about -15).
 - Each signal's result has `ms` (total, and to the IBKR lock).

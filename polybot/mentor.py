@@ -43,8 +43,7 @@ the queue honours the settings and lets go an entry older than 6 hours, past his
   "not", a risk out of range waits, its buttons in the mail; an unclear one is never approved as a default long;
 - no cap of lots a day (MAX_LOTS_DAY is gone); MAX_LOTS open and mentor_max_risk_pct together stay;
 - the same text again is the same message only within DEDUPE seconds (was a day: his second "יש לסגור" was lost);
-- an exit reads IBKR's position first (never more than is held) and an entry filled under it is closed too; it is
-  a marketable limit in the bracket's OCA group in the session too, so the stop goes with the exit.
+- an exit reads IBKR's position first (never more than is held) and an entry filled under it is closed too.
 """
 
 import base64
@@ -259,14 +258,20 @@ def parse(text, context=None):
         if out["detailed"] or (action == "enter" and any(out[k] for k in ("stop", "stop_pts", "tp", "tp_pts", "risk_pct", "trigger", "size"))):
             out.update(kind="unclear", no_symbol=True)
         return out
+    # (1.512: "נסדק יש לסגור שורט, מעדיף להתמקד בזהב": a way out of the one he leaves; the one he turns to (right after the
+    #  focus word) is never it. More than one left: unclear, the owner's)
+    focus = re.search(r"(?:להתמקד|מתמקד|נתמקד|אתמקד|מתמקדים)\s+ב", t)
+    if len(syms) > 1 and focus and action in ("exit", "reduce", "cancel", "stop") and not out["detailed"]:
+        turned = (tickers(t[focus.end():]) or [None])[0]
+        left = [x for x in syms if x != turned]
+        if turned and len(left) == 1:
+            syms = left
     out["symbol"] = syms[0]
     out["asset"] = "future" if syms[0] in FUTURES else "stock"
     u = PROXY_ALIAS.get(syms[0], syms[0])
     if u in PROXIES:  # (traded through its ETF; his levels stay the underlying's: 1.493)
         out.update(symbol=PROXIES[u][0], asset="proxy", underlying=u, under_symbol=PROXIES[u][1])
-    # (1.512: "נסדק יש לסגור שורט, מעדיף להתמקד בזהב": a way out of the first, the second only what he turns to)
-    focus = re.search(r"(?:להתמקד|מתמקד|נתמקד|אתמקד)\s+ב", t)
-    if len(syms) > 1 and not out["detailed"] and not (action in ("exit", "reduce", "cancel", "stop") and focus):
+    if len(syms) > 1 and not out["detailed"]:
         out.update(kind="unclear", symbols=syms)
         return out
     out["kind"] = action or ("enter" if out["detailed"] else "unclear")
@@ -385,6 +390,8 @@ class Mentor:
         self.breach = {}  # {symbol: since when its price is past its stop (the watchdog)}
         self.his_breach = {}  # (1.512) {a trade's key: since when the price is past HIS stop}
         self.polled = 0.0
+        self.ratio_try = {}  # (1.512) {underlying: when its ratio was last tried}
+        self.his_skip = {}  # (1.512) {a trade's key: when his stop's exit found nothing to sell (not again for a minute)}
         self.ratio = {}  # (1.512) {underlying's Yahoo symbol: {"r": its price / its live fund's at one moment, "ts"}}
         self.fetch_at = fetch_at  # (a Yahoo symbol's price at a moment, from its minute bars; tests put their own)
         self.fetch = fetch_quote  # (the price now of a Yahoo symbol; tests put their own)
@@ -584,6 +591,14 @@ class Mentor:
         declined...): nothing to close (True). Sent: sig["lot"] names it, and the exit closes that record only (False)."""
         his = [s for s in st["signals"].values() if s.get("kind") == "enter" and s.get("symbol") == sig["symbol"]
                and s["id"] != sig["id"] and s["ts"] <= now and s["status"] not in ("cancelled", "superseded", "ignored", "info")]
+        # (1.512, the chaos review: his "close the last trade" again is the one before it: a lot already closed (no record of
+        #  it left at IBKR) or that another close of his is on its way to, is not his last trade any more)
+        st_ib = self.a._get("ibkr", {"orders": {}})
+        alive = {o.get("signal") for o in st_ib["orders"].values() if o.get("strategy") == "mentor"
+                 and o["status"] in ("sent", "open") and not o.get("exit_sent")}
+        taken = {x.get("lot") for x in st["signals"].values() if x.get("lot") and x["id"] != sig["id"]
+                 and x["status"] in ("go", "queued", "armed", "waiting", "running")}
+        his = [s for s in his if not (s["status"] == "done" and s["id"] not in alive) and s["id"] not in taken]
         if not his:
             sig.update(status="skipped", why="לא נמצאה עסקה קודמת שלו בסימבול הזה: לא נסגר כלום")
             return True
@@ -634,21 +649,23 @@ class Mentor:
                 k = -1 if o.get("side") == "short" else 1
                 px = o.get("proxy") or {}
                 his = signals.get(o.get("signal")) or {}
-                base_u = ((his.get("ref") or {}).get("under") or px.get("under")) if px else (o.get("entry") or o.get("ref"))
+                # (his entry: his trigger's level when it waited for one, else the price at his message; ours when neither)
+                trig = (his.get("trigger") or {}).get("price")
+                base_u = (trig or (his.get("ref") or {}).get("under") or px.get("under")) if px else (trig or o.get("entry") or o.get("ref"))
                 if not base_u:
                     continue
                 pts = float(mv.get("pts") or 0)
                 d = mv.get("dir")
                 sgn = (1 if d == "above" else -1 if d == "below" else k if choice == "toward" else -k if choice == "away" else 0)
                 level_u = base_u + sgn * pts
-                if px and px.get("under") and o.get("entry"):
-                    b = px.get("beta") or 1.0
-                    level = o["entry"] * math.exp(b * math.log(level_u / px["under"]))
+                if px:  # (his level is the underlying's: kept in it; in the fund's price only when it can be mapped)
                     px["stop"] = round(level_u, 2)
+                    level = (o["entry"] * math.exp((px.get("beta") or 1.0) * math.log(level_u / px["under"]))
+                             if px.get("under") and o.get("entry") else None)
                 else:
                     level = level_u
-                o.update(his_stop=_tick(level), his_moved=now, his_moved_by=sig["id"])
-                moved.append(f"{o.get('filled'):g} ב-{_tick(level):,.2f}" + (f" ({level_u:,.2f})" if px else ""))
+                o.update(his_stop=_tick(level) if level else None, his_moved=now, his_moved_by=sig["id"])
+                moved.append(f"{o.get('filled'):g} ב-" + (f"{_tick(level):,.2f}" if level else "?") + (f" ({level_u:,.2f})" if px else ""))
             self.a._set("ibkr", st_ib)
         if not moved:
             return {"status": "skipped", "why": "אין מחיר כניסה שלו לחשב ממנו את הסטופ"}
@@ -678,6 +695,11 @@ class Mentor:
             sig = st["signals"].get(sig_id)
             if not sig or sig["status"] not in ("waiting", "armed", "queued", "unsupported", "off"):
                 raise ValueError("האיתות הזה כבר לא ממתין")
+            # (the chaos review: a side or a reading only for the one it was asked of, waiting: the mail's other button,
+            #  pressed after, never says "short" of a long already armed)
+            if (choice in ("long", "short") and (sig["kind"] != "unclear" or sig["status"] != "waiting")) or \
+                    (choice in ("toward", "away") and sig["kind"] != "stop"):
+                raise ValueError(f"כבר הוחלט על האיתות הזה ({sig['status']})")
             if not yes:
                 sig.update(status="declined", why="ויתרת", decided=now)
                 self._save(st)
@@ -782,15 +804,20 @@ class Mentor:
         q = tr and self.a.quotes.get(tr)
         if not (r and q and q.get("price") and now - q.get("ts", 0) <= 30 and now - r["ts"] <= 6 * 3600):
             return None
-        return q["price"] * r["r"]
+        live = q["price"] * r["r"]
+        y = self.uq.get(ysym)  # (the chaos review: a ratio gone wrong, a roll, never trusted 3% from Yahoo's own fresh price)
+        if y and now - y["read"] <= 120 and now - y["ts"] <= self.UNDER_STALE and abs(live / y["price"] - 1) > 0.03:
+            return None
+        return live
 
     def measure_ratio(self, ysym, now):
         """The underlying's price over its live fund's at the same minute (Yahoo's futures price, with its own time, and
         the fund's minute bar of that time): kept RATIO_EVERY seconds."""
         tr = UNDER_LIVE.get(ysym)
         r = self.ratio.get(ysym)
-        if not tr or (r and now - r["ts"] < self.RATIO_EVERY):
+        if not tr or (r and now - r["ts"] < self.RATIO_EVERY) or now - self.ratio_try.get(ysym, 0) < 120:
             return r
+        self.ratio_try[ysym] = now  # (the chaos review: a failed read tried again in 2 minutes, not every 5 seconds)
         x = self.fetch(ysym)
         f = self.fetch_at(tr, x["ts"])
         if f and f > 0 and abs(now - x["ts"]) <= 3600:
@@ -931,6 +958,8 @@ class Mentor:
             sig.update(status=done.pop("status", "done"), why=done.pop("why", None), result=done, done=now)
             if sig["status"] == "waiting":
                 sig["wait_from"] = now
+            if sig["status"] == "queued":  # (the session ended while it was tried again: queued for the next one, not an error)
+                sig.pop("go_retry", None)
         except Retry as e:
             first = sig.get("retry_from") or now
             if was in ("queued", "armed") and now - first < self.RETRY_FOR:
@@ -1179,17 +1208,9 @@ class Mentor:
         left = int(round(total * part)) if part < 1 - 1e-9 else int(total)
         if left < 1 and not cancelled:
             return {"status": "skipped", "why": "פחות ממניה אחת למכור" if not held or total > 0 else "אין מניות שלו בחשבון (הסטופ כבר יצא?)"}
-        # (1.512: in the regular session too a marketable limit in the bracket's OCA group, as outside it: the stop and the
-        #  sale never both fill)
-        #  The watchdog's (market): in the session at the market, the stop's limit having failed already
-        q = None
-        if held and left > 0 and not (market and sess == "open"):
-            try:
-                q = self._quote(gw, sig["symbol"], now, sess)
-            except NoPrice:
-                if sess != "open":
-                    raise
-                q = None  # (in the session with no price: at the market, never not out)
+        # (in the regular session at the market, its stop and target then taken off or made smaller: 1.512's limit in the
+        #  OCA group there was undone by the chaos review: one not filled in a fast move was cancelled, his exit lost)
+        q = self._quote(gw, sig["symbol"], now, sess) if held and left > 0 and sess != "open" else None
         for o in sorted(held, key=lambda x: -x["sent"]):
             if left <= 0:
                 break
@@ -1514,6 +1535,8 @@ class Mentor:
             # in it), else the fund's / the stock's
             hit = []
             for o in os_:
+                if now - self.his_skip.get(o["key"], 0) < 60:
+                    continue
                 past = self._his_past(o, q["price"] if fresh else None, now)
                 if not past:
                     self.his_breach.pop(o["key"], None)
@@ -1573,13 +1596,19 @@ class Mentor:
                     done = self._sell(gw, st_ib, mine, 1.0, now, {"symbol": sym, "kind": "exit", "his_stop": True}, sess)
                 finally:
                     a._set("ibkr", st_ib)
+            if done.get("status") == "skipped":  # (IBKR holds none: its stop did it, or the owner; not again for a minute)
+                for k in want:
+                    self.his_skip[k] = now
+                return done
         except Exception as e:
+            for k in want:
+                self.his_skip[k] = now
             a.ibkr_alert("הסטופ של המנטור נגע, והיציאה נכשלה", f"{type(e).__name__}: {e}. לסגור את {sym} ידנית "
-                         "(הסטופ הנגרר של אינטראקטיב עדיין עליה)", sym, now)
+                         "(הסטופ הנגרר של אינטראקטיב עדיין עליה)", sym, now, key=f"his-fail:{sym}")
             return None
         (price, level) = hit[0][1]
         a.ibkr_alert("הסטופ של המנטור נגע: נשלחה יציאה", f"המחיר {price:,.2f} עבר את הסטופ שלו {level:,.2f}"
-                     f" · {done.get('sold', 0)} מניות", sym, now)
+                     f" · {done.get('sold', 0)} מניות", sym, now, key=f"his:{sym}:{int(now)}")
         return done
 
     def _watchdog_exit(self, sym, price, stop, mode, now, sess):

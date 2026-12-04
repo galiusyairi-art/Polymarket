@@ -319,7 +319,10 @@ def make_handler(engine, password=None):
             nothing)."""
             from .mentor import ACT_PATH, act_check
             if self.command == "POST":
-                length = min(int(self.headers.get("Content-Length") or 0), 4096)
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                except ValueError:
+                    length = 0
                 form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
                 t = (form.get("t") or [""])[0]
             else:
