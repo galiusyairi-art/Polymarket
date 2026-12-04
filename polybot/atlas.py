@@ -2661,9 +2661,22 @@ class Atlas:
             return False
         sold, k = None, side_of(o)
         try:
-            # (a short went out by a buy: 1.493)
-            got = (getattr(gw, "sells", None) or (lambda *a: {}))(*(() if k > 0 else ("BOT",))) or {}
+            # (a short went out by a buy: 1.493. 1.512: its own exit's fills first, its stop's / target's / exit's order;
+            #  the day's average of every sale in the stock only when they aren't there: 04.12.2026 a mentor trade's loss
+            #  was written -93.59 from another trade's sales, its own was about -15)
+            fn = getattr(gw, "sells", None) or (lambda *a, **kw: {})
+            side = "SLD" if k > 0 else "BOT"
+            legs = [i for leg, i in (o.get("ids") or {}).items() if leg != "parent" and i]
+            got = {}
+            if legs:
+                try:
+                    got = fn(side, only=legs) or {}
+                except TypeError:  # (a gateway without it: a test's)
+                    got = {}
             sold = {norm(s): v for s, v in got.items()}.get(norm(o["symbol"]))
+            if not sold:
+                got = fn(*(() if k > 0 else ("BOT",))) or {}
+                sold = {norm(s): v for s, v in got.items()}.get(norm(o["symbol"]))
         except Exception as e:
             log.warning("IBKR sells: %s", e)
         exit_ = sold[1] if sold else o["stop"]
@@ -3727,6 +3740,10 @@ class Atlas:
                 self.mentor.tick(now)  # (the mentor's "above 240" / "below 3.8", on the second's prices)
             except Exception as e:
                 log.warning("Mentor triggers: %s", e)
+            try:
+                self.mentor.guard(now)  # (1.512: his stop, on the second's prices)
+            except Exception as e:
+                log.warning("Mentor stops: %s", e)
         return True
 
     def live_loop(self, stop):

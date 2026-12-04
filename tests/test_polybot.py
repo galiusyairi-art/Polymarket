@@ -31,6 +31,8 @@ from polybot.live import LiveTrader
 # CryptoLockTest restores the lock and checks it.
 _CRYPTO_LOCK = dict(LiveTrader.LOCKED)
 LiveTrader.LOCKED = {}
+import polybot.mentor as _mentor_mod  # (1.512: no Yahoo in the tests: an underlying's ratio to its live fund isn't read)
+_mentor_mod.fetch_at = lambda symbol, ts: None
 from polybot.stats import readiness
 from polybot.store import Store, connect
 
@@ -8992,6 +8994,9 @@ class MentorSignalsTest(unittest.TestCase):
         for o in A._get("ibkr")["orders"].values():
             if o.get("strategy") == "mentor" and o["status"] == "sent":
                 gw.state[o["ids"]["parent"]] = {"status": "Filled", "filled": o["qty"], "avg_price": gw.prices[o["symbol"]]}
+                # (1.512: an exit reads IBKR's position first: the account holds what filled)
+                sh, px = gw.held.get(o["symbol"], (0.0, 0.0))
+                gw.held[o["symbol"]] = (sh + (-1 if o.get("side") == "short" else 1) * o["qty"], gw.prices[o["symbol"]])
         A.ibkr_tick(at, gw)
 
     def test_reads_his_messages(self):
@@ -9001,7 +9006,8 @@ class MentorSignalsTest(unittest.TestCase):
         self.assertEqual((btc["kind"], btc["symbol"], btc["side"], btc["asset"], btc["stop"], btc["tp"], btc["risk_pct"]),
                          ("enter", "BITX", "short", "proxy", 83200, 65600, 0.25))  # (through its ETF: 1.493)
         nq = P("נסדק שורט\nכניסה מיידית\nסיכון 0.15% מהתיק\nSTOP\n450 נקודות\nTP\n2000 נקודות")
-        self.assertEqual((nq["symbol"], nq["stop_pts"], nq["tp_pts"]), ("NASDAQ", 450, 2000))
+        # (1.512, the owner: NASDAQ's futures through TQQQ, long or short)
+        self.assertEqual((nq["symbol"], nq["asset"], nq["under_symbol"], nq["stop_pts"], nq["tp_pts"]), ("TQQQ", "proxy", "NQ=F", 450, 2000))
         self.assertEqual(P("זהב לונג, עסקה ספקולטיבית סיכון מזערי.\nכניסה מיידית\nסיכון 0.05% מהתיק\nSTOP\n4018\nTP\n4128")["stop"], 4018)
         cases = {"IONQ מפחית לכמות קטנה": ("reduce", "IONQ", 0.25, None), "ZETA הפחתתי לכמות קטנה": ("reduce", "ZETA", 0.25, None),
                  "VRT מעל 240 אכנס חצי כמות": ("enter", "VRT", 0.5, ("above", 240)), "SOFI כמות מלאה": ("enter", "SOFI", 1.0, None),
@@ -9039,8 +9045,10 @@ class MentorSignalsTest(unittest.TestCase):
             s = A.mentor.receive("IONQ הפחתתי לכמות קטנה", "Raz Gamliel", now=t0 + 120, run=False)
             s = A.mentor.execute(s["id"], t0 + 120)
             self.assertEqual(s["result"]["sold"], 15)  # 20 shares down to a quarter
-            self.assertEqual([m[1:] for m in gw.markets], [("SELL", 10), ("SELL", 5)])  # the latest first
-            self.assertIn({"totalQuantity": 5.0}, [kw for _, kw in gw.modified])  # the stop left on 5 shares, never sells twice
+            # (1.512: in the session too a marketable limit in the bracket's OCA group: the stop and the sale never both fill)
+            self.assertEqual([m[1:3] for m in gw.limits], [("SELL", 10), ("SELL", 5)])  # the latest first
+            self.assertEqual(gw.markets, [])
+            self.assertTrue(all(gw.exit_ocas))
             self.assertAlmostEqual(A.mentor.units("IONQ"), 0.25)
             # (the sales fill: the trades close at their price)
             for oid in (5001, 5002):
@@ -9089,10 +9097,14 @@ class MentorSignalsTest(unittest.TestCase):
             s = A.mentor.receive("ENVX 🔥", "Raz Gamliel", now=t0)
             self.assertEqual(s["status"], "waiting")
             self.assertEqual(gw.placed, [])
-            s = A.mentor.decide(s["id"], True, 1 / 3, t0 + 5)
+            # (1.512: approved without a side, never a default long: the owner says which)
+            with self.assertRaises(ValueError):
+                A.mentor.decide(s["id"], True, 1 / 3, t0 + 4)
+            self.assertEqual([c for c, _ in A.mentor.choices(A.mentor._state()["signals"][s["id"]])], ["long", "short", "no"])
+            s = A.mentor.decide(s["id"], True, 1 / 3, t0 + 5, choice="long")
             self.assertEqual((s["status"], gw.placed[-1][:2]), ("done", ("ENVX", 33)))
             n = len(gw.placed)
-            s = A.mentor.receive("נסדק שורט\nכניסה מיידית\nסיכון 0.15% מהתיק\nSTOP\n450 נקודות\nTP\n2000 נקודות", "Raz Gamliel", now=t0 + 10)
+            s = A.mentor.receive("נפט שורט\nכניסה מיידית\nסיכון 0.15% מהתיק\nSTOP\n450 נקודות\nTP\n2000 נקודות", "Raz Gamliel", now=t0 + 10)
             self.assertEqual((s["status"], len(gw.placed)), ("unsupported", n))
             s = A.mentor.receive("מישהו אחר: SOFI כמות מלאה", "Someone", now=t0 + 20)
             self.assertEqual(s["status"], "ignored")
@@ -9172,7 +9184,7 @@ class MentorRulesTest(unittest.TestCase):
         under, etf = self._closes(beta)
         clock = {"now": now}
         A.mentor.fetch = lambda sym: {"price": under_prices[sym], "ts": clock["now"] or time.time()}
-        A.mentor.fetch_daily = lambda sym: etf if sym in ("BITX", "ETHU", "AGQ", "GDX") else under
+        A.mentor.fetch_daily = lambda sym: etf if sym in ("BITX", "ETHU", "AGQ", "GLD") else under
         return clock
 
     def test_reads_the_four_through_their_etf(self):
@@ -9184,10 +9196,11 @@ class MentorRulesTest(unittest.TestCase):
         self.assertIn("ביטקוין → BITX", describe(p))
         self.assertIn("כשהמחיר של ביטקוין עובר את 90000", describe(p))
         g = parse("זהב שורט\nכניסה מיידית\nסיכון 0.1% מהתיק\nSTOP\n4100\nTP\n3900")
-        self.assertEqual((g["symbol"], g["side"], g["under_symbol"], g["stop"], g["tp"], g["risk_pct"]), ("GDX", "short", "GC=F", 4100, 3900, 0.1))
+        self.assertEqual((g["symbol"], g["side"], g["under_symbol"], g["stop"], g["tp"], g["risk_pct"]), ("GLD", "short", "GC=F", 4100, 3900, 0.1))
         self.assertEqual((parse("אתריום לונג כניסה מיידית STOP 50 נקודות")["symbol"], parse("אתריום לונג כניסה מיידית STOP 50 נקודות")["stop_pts"]), ("ETHU", 50))
         self.assertEqual(parse("כסף מתכת מעל 52 אכנס")["symbol"], "AGQ")
-        self.assertEqual(parse("נסדק שורט כניסה מיידית")["asset"], "future")  # (the indices: not yet)
+        self.assertEqual(parse("נסדק שורט כניסה מיידית")["symbol"], "TQQQ")  # (1.512, the owner: NASDAQ through TQQQ)
+        self.assertEqual(parse("אס אנד פי שורט כניסה מיידית")["asset"], "future")  # (the other indices: not yet)
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)
             self.assertEqual(A.mentor.receive("TSLA שורט כמות מלאה", "Raz Gamliel", now=t0, run=False)["status"], "unsupported")
@@ -9222,8 +9235,10 @@ class MentorRulesTest(unittest.TestCase):
             self.assertIn("skip", A.mentor.levels({**sig, "stop": 101_000.0}, 50.0, t0))
             # (measured beta kept within its bounds; the fund's own multiple when Yahoo has nothing)
             under3, etf3 = self._closes(3.4)
-            A.mentor.fetch_daily = lambda sym: etf3 if sym == "GDX" else under3
-            self.assertEqual(A.mentor.beta("GDX", t0)["beta"], 3.0)
+            A.mentor.fetch_daily = lambda sym: etf3 if sym == "TQQQ" else under3
+            self.assertEqual(A.mentor.beta("TQQQ", t0)["beta"], 3.3)  # (1.512: NASDAQ's 3x fund)
+            A.mentor.fetch_daily = lambda sym: etf3 if sym == "GLD" else under3
+            self.assertEqual(A.mentor.beta("GLD", t0)["beta"], 1.2)  # (gold's own fund: 1x)
             A.mentor.fetch_daily = lambda sym: (_ for _ in ()).throw(OSError("down"))
             self.assertEqual((A.mentor.beta("AGQ", t0)["beta"], A.mentor.beta("AGQ", t0)["source"]), (2.0, "fallback"))
 
@@ -9295,10 +9310,7 @@ class MentorRulesTest(unittest.TestCase):
             self.assertEqual(o["exit_limit"], round(49.9 * 0.995, 2))
 
     def _fill_all(self, A, gw, at):
-        for o in A._get("ibkr")["orders"].values():
-            if o.get("strategy") == "mentor" and o["status"] == "sent":
-                gw.state[o["ids"]["parent"]] = {"status": "Filled", "filled": o["qty"], "avg_price": gw.prices[o["symbol"]]}
-        A.ibkr_tick(at, gw)
+        MentorSignalsTest._fill(self, A, gw, at)
 
     def test_at_night_queued_and_sent_when_the_pre_market_opens(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -9368,7 +9380,7 @@ class MentorRulesTest(unittest.TestCase):
             # his "close": bought back
             s = A.mentor.receive("ביטקוין סגרתי", "Raz Gamliel", now=t0 + 60, run=False)
             self.assertEqual(A.mentor.execute(s["id"], t0 + 60)["status"], "done")
-            self.assertEqual(gw.markets[-1], ("BITX", "BUY", 13))
+            self.assertEqual(gw.limits[-1][:3], ("BITX", "BUY", 13))  # (1.512: a marketable limit in the OCA group)
             gw.state[o["ids"]["stop"]]["status"] = "Cancelled"
             gw.state[5001] = {"status": "Filled", "filled": 13, "avg_price": 38.0}
             A.ibkr_tick(t0 + 90, gw)
@@ -9704,6 +9716,7 @@ class MentorSafetyTest(unittest.TestCase):
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0, run=False)
             A.mentor.execute(s["id"], t0)
             self._fill_all(A, gw, t0 + 30)
+            gw.held = {}
             for d in (0, 130):
                 A.quotes["IONQ"] = {"price": 46.0, "ts": t0 + 100 + d, "bars": [], "source": "ibkr"}
                 A.mentor.guard(t0 + 100 + d)
@@ -9919,9 +9932,9 @@ class MentorRealDaysTest(unittest.TestCase):
 
     def _night(self, tmp):
         A, gw, _ = self._setup(tmp)
-        px = {"GC=F": 3662.6, "GDX": 78.33}
+        px = {"GC=F": 3662.6, "GLD": 78.33}
         clock = self._proxy_prices(A, px, beta=1.678)
-        gw.prices["GDX"], gw.book["GDX"] = 78.33, (78.30, 78.36)
+        gw.prices["GLD"], gw.book["GLD"] = 78.33, (78.30, 78.36)
         sigs = []
         for ts, text in self.NIGHT:
             clock["now"] = ts
@@ -9939,7 +9952,7 @@ class MentorRealDaysTest(unittest.TestCase):
                                ("cancel", "short", None, False, False, False), ("enter", "short", 0.15, True, False, True),
                                ("enter", "short", 0.2, True, False, True), ("exit", None, None, False, True, False),
                                ("enter", "short", 0.2, True, False, True)])
-        self.assertTrue(all(P(t)["symbol"] == "GDX" for _, t in [self.LONG] + self.NIGHT))
+        self.assertTrue(all(P(t)["symbol"] == "GLD" for _, t in [self.LONG] + self.NIGHT))
         # his risk in its forms: the word, a space in the number, a decimal comma, a sign before it
         for text, r in (("סיכון 0. 1 אחוז מהתיק", 0.1), ("סיכון 0,25 אחוז מהתיק", 0.25), ("סיכון 0.15 אחוזים מהתיק", 0.15),
                         ("סיכון %0.3 מהתיק", 0.3), ("0.2 אחוז מהתיק סיכון", 0.2), ("סיכון 0.25% מהתיק", 0.25)):
@@ -9963,12 +9976,18 @@ class MentorRealDaysTest(unittest.TestCase):
         self.assertIsNone(P(self.NIGHT[3][1])["review"])  # ("נצמצם שם סיכון" is no stop moved)
         # (1.510) his messages of 04.12.2026's day: a stop moved is never an entry ("זהב יש לעדכן סטופ", 13:21, was sent as a
         # full-size long and only IBKR's Error 328 stopped it); "יש לסגור" is a way out; his adds in the session go
-        for text, kind in (("זהב יש לעדכן סטופ ל 10 נקודות מהכניסה בכל פוזיציה פתוחה. @everyone", "unclear"),
-                           ("זהב 2 עסקאות ראשונות \n\n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.", "unclear"),
+        # (1.512: a stop moved is its own kind, "stop": the owner's buttons in the mail, the level worked out per trade)
+        for text, kind in (("זהב יש לעדכן סטופ ל 10 נקודות מהכניסה בכל פוזיציה פתוחה. @everyone", "stop"),
+                           ("זהב 2 עסקאות ראשונות \n\n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.", "stop"),
                            ("זהב יש לסגור @everyone", "exit"), ("PLTR מי שפתוח עדיין יש לסגור @everyone", "exit"),
                            ("זהב לונג, הוספה \n\nסיכון 0.1 אחוז מהתיק \n\nכניסה מיידית\nSTOP\n3718\n\nטייק פרופיט\n3839\n\n@everyone", "enter")):
             self.assertEqual(P(text)["kind"], kind, msg=text)
         self.assertEqual(P("זהב יש לעדכן סטופ ל 10 נקודות מהכניסה")["review"], "מילים של הזזת סטופ")
+        m = P("זהב יש לעדכן סטופ ל 10 נקודות מהכניסה בכל פוזיציה פתוחה. @everyone")
+        self.assertEqual((m["symbol"], m["move"]), ("GLD", {"pts": 10.0, "dir": None, "which": "all"}))
+        m = P("זהב 2 עסקאות ראשונות \n\n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.")
+        self.assertEqual(m["move"], {"pts": 20.0, "dir": "above", "which": ("first", 2)})
+        self.assertEqual(P("זהב סטופ לכניסה בכל העסקאות")["move"], {"pts": 0.0, "dir": None, "which": "all"})
 
     def test_the_long_in_the_regular_session_is_a_limit_ibkr_takes(self):
         from polybot.ibkr import mentor_bracket, trail_offset
@@ -9978,7 +9997,7 @@ class MentorRealDaysTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, _ = self._setup(tmp)
             clock = self._proxy_prices(A, {"GC=F": 3760.0}, beta=1.678, now=ts)
-            gw.prices["GDX"], gw.book["GDX"] = 80.0, (79.98, 80.02)
+            gw.prices["GLD"], gw.book["GLD"] = 80.0, (79.98, 80.02)
             s = A.mentor.receive(text, self.WHO, now=ts, run=False)
             self.assertEqual((s["status"], s["risk_pct"]), ("go", 0.1))
             s = A.mentor.execute(s["id"], ts)
@@ -9991,7 +10010,7 @@ class MentorRealDaysTest(unittest.TestCase):
             parent, st, tp, oca = mentor_bracket(m["action"], m["qty"], m["entry"], m["trail_pct"], m["tp"], m["stop"], trail_offset(80.0), lambda: next(ids))
             self.assertEqual((parent.orderType, parent.lmtPrice, parent.transmit, st.orderType, st.parentId, st.transmit, tp.parentId, tp.transmit),
                              ("LMT", 80.42, False, "TRAIL LIMIT", parent.orderId, False, parent.orderId, True))
-            o = MentorSafetyTest._rec(A, "GDX")
+            o = MentorSafetyTest._rec(A, "GLD")
             self.assertEqual((o["session"], o["limit"]), ("open", 80.42))
             # not filled in the session: not the owner's 30 seconds; cancelled at 2 minutes, said
             A.ibkr_tick(ts + 60, gw)
@@ -10027,7 +10046,7 @@ class MentorRealDaysTest(unittest.TestCase):
             self.assertEqual((s["status"], s["lot"]), ("go", back["id"]))
             s = A.mentor.execute(s["id"], t)
             self.assertEqual((s["status"], s["result"]["sold"]), ("done", 5))
-            self.assertEqual(gw.limits[-1][:3], ("GDX", "BUY", 5))
+            self.assertEqual(gw.limits[-1][:3], ("GLD", "BUY", 5))
             recs = {o["signal"]: o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor"}
             self.assertTrue(recs[back["id"]].get("exit_sent"))
             self.assertFalse(recs[add1["id"]].get("exit_sent"))
@@ -10048,7 +10067,7 @@ class MentorRealDaysTest(unittest.TestCase):
             self.assertEqual((s["status"], s["result"]["cancelled"]), ("done", 2))
             recs = [o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor"]
             self.assertTrue(all(o["ids"]["parent"] in gw.cancelled for o in recs))
-            self.assertEqual(A.mentor.units("GDX"), 0)
+            self.assertEqual(A.mentor.units("GLD"), 0)
             for o in recs:
                 gw.state[o["ids"]["parent"]] = {"status": "Cancelled", "filled": 0.0, "avg_price": 0.0}
             A.ibkr_tick(t + 30, gw)
@@ -10084,18 +10103,17 @@ class MentorRealDaysTest(unittest.TestCase):
             A.mentor.tick(self.PRE)
             self.assertEqual(A.mentor._state()["signals"][sigs[2]["id"]]["status"], "off")
             self.assertEqual(gw.mentor_orders, [])
-        with tempfile.TemporaryDirectory() as tmp:  # (his quick line waits for the owner unless he lets it go by itself)
+        with tempfile.TemporaryDirectory() as tmp:  # (1.512, the owner: his quick line goes by itself, not in his template too)
             A, gw, t0 = self._setup(tmp)
             A.set_settings({"mentor_quick_auto": False})
             s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0, run=False)
-            self.assertEqual(s["status"], "waiting")
-            self.assertIn("התבנית המלאה", s["why"])
+            self.assertEqual(s["status"], "go")
 
     def test_the_caps_on_adds_and_the_same_text_within_a_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)
             self._proxy_prices(A, {"GC=F": 3662.6}, beta=1.678, now=t0)
-            gw.prices["GDX"] = 78.33
+            gw.prices["GLD"] = 78.33
             add = "זהב שורט, הוספה\nסיכון 0.1 אחוז מהתיק\nכניסה מיידית\nSTOP\n3736\nטייק פרופיט\n3504 #{}"
             for i in range(3):  # (three lots of his, each its own bracket: 0.3% of the account together)
                 s = A.mentor.receive(add.format(i), "Raz Gamliel", now=t0 + i, run=False)
@@ -10107,15 +10125,15 @@ class MentorRealDaysTest(unittest.TestCase):
             self.assertEqual(s["status"], "waiting")
             self.assertIn("עסקאות פתוחות", s["why"])
             self.assertEqual(A.mentor.decide(s["id"], True, now=t0 + 20)["status"], "done")
-            A.mentor.MAX_LOTS = 9  # (four new lots today: a fifth waits as well)
+            A.mentor.MAX_LOTS = 9  # (1.512, the owner: no cap of lots a day: a fifth today goes)
             s = A.mentor.receive(add.format(5), "Raz Gamliel", now=t0 + 30, run=False)
             s = A.mentor.execute(s["id"], t0 + 30)
-            self.assertEqual(s["status"], "waiting")
-            self.assertIn("היום", s["why"])
+            self.assertEqual(s["status"], "done", s.get("why"))
+            self.assertFalse(hasattr(A.mentor, "MAX_LOTS_DAY"))
         with tempfile.TemporaryDirectory() as tmp:  # (his risk in one instrument, the lots together, over 0.5%: waits)
             A, gw, t0 = self._setup(tmp)
             self._proxy_prices(A, {"GC=F": 3662.6}, beta=1.678, now=t0)
-            gw.prices["GDX"] = 78.33
+            gw.prices["GLD"] = 78.33
             big = "זהב שורט, מוסיף\nסיכון 0.3 אחוז מהתיק\nכניסה מיידית\nSTOP\n3736\nטייק פרופיט\n3504 #{}"
             s = A.mentor.receive(big.format(1), "Raz Gamliel", now=t0, run=False)
             self.assertEqual(A.mentor.execute(s["id"], t0)["status"], "done")
@@ -10123,12 +10141,19 @@ class MentorRealDaysTest(unittest.TestCase):
             s = A.mentor.execute(s["id"], t0 + 5)
             self.assertEqual(s["status"], "waiting")
             self.assertIn("הסיכון שלו", s["why"])
-        with tempfile.TemporaryDirectory() as tmp:  # (the relay's second notification, its spaces aside: the same message for a day)
+        with tempfile.TemporaryDirectory() as tmp:  # (the relay's second notification, its spaces aside: the same message)
             A, gw, t0 = self._setup(tmp)
             A.set_settings({"mentor_auto": False})
             s = A.mentor.receive("IONQ  כמות\nמלאה", "Raz Gamliel", now=t0)
-            self.assertTrue(A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0 + 5 * 3600)["duplicate"])
-            self.assertNotIn("duplicate", A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0 + 86401))
+            self.assertTrue(A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0 + 60)["duplicate"])
+            # (1.512: within DEDUPE seconds only: his "יש לסגור" again hours later is a message of its own, its own record)
+            s2 = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0 + 5 * 3600)
+            self.assertNotIn("duplicate", s2)
+            self.assertNotEqual(s2["id"], s["id"])
+            self.assertIn(s["id"], A.mentor._state()["signals"])
+            # (the relay's own id seen again: the same message, within a day)
+            A.mentor.receive("ZETA כמות מלאה", "Raz Gamliel", msg_id="d-1", now=t0 + 6 * 3600)
+            self.assertTrue(A.mentor.receive("ZETA כמות מלאה!", "Raz Gamliel", msg_id="d-1", now=t0 + 7 * 3600)["duplicate"])
 
     def test_close_half_and_the_queue_late(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -10186,7 +10211,7 @@ class MentorRealDaysTest(unittest.TestCase):
         ib = IB()
         g = IbGateway("h", 1)
         g.call = lambda fn, timeout=40: fn(ib)
-        r = g.place_mentor("GDX", "BUY", 7, ("limit", 80.42), 5.0, 90.0, 76.0, 0.8)
+        r = g.place_mentor("GLD", "BUY", 7, ("limit", 80.42), 5.0, 90.0, 76.0, 0.8)
         self.assertIn("סטופ נגרר חדש", r["warn"])
         alone = ib.placed[-1]
         self.assertEqual((alone.orderType, alone.action, alone.totalQuantity, alone.parentId, alone.ocaGroup, r["stop"]),
@@ -10196,6 +10221,212 @@ class MentorRealDaysTest(unittest.TestCase):
 def gw_sig(A, text):
     """The id of the mentor's signal of this message."""
     return next(s["id"] for s in A.mentor._state()["signals"].values() if s["text"] == text)
+
+
+class Mentor1512Test(unittest.TestCase):
+    """1.512 (the owner, 04.12.2026: "100% what the mentor says, as fast as possible"): gold through GLD and NASDAQ through
+    TQQQ on their live funds' prices, his stop honoured (IBKR's 5% trailing kept as the net), his stop moved by the
+    owner's buttons in the mail, never more out than IBKR holds."""
+
+    Gateway = MentorSignalsTest.Gateway
+    at = MentorRulesTest.at
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+    _closes = staticmethod(MentorRulesTest._closes)
+    _fill_all = MentorRulesTest._fill_all
+    _rec = staticmethod(MentorSafetyTest._rec)
+    _alerts = staticmethod(MentorSafetyTest._alerts)
+
+    def test_his_stop_honoured_and_never_more_out_than_held(self):
+        detailed = "IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nSTOP\n48\nTP\n60"
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive(detailed, "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            self.assertIn("total", s["result"]["ms"])  # (how long it took, said)
+            self._fill_all(A, gw, t0 + 30)
+            o = self._rec(A, "IONQ")
+            self.assertEqual((o["his_stop"], o["stop"]), (48.0, 47.5))  # (his, and IBKR's trailing 5% under it: the net)
+            t = t0 + 100
+            A.quotes["IONQ"] = {"price": 48.2, "ts": t, "bars": [], "source": "ibkr"}
+            self.assertEqual(A.mentor.guard(t), [])
+            A.quotes["IONQ"] = {"price": 47.9, "ts": t + 1, "bars": [], "source": "ibkr"}
+            self.assertEqual(A.mentor.guard(t + 1), [])  # (past it a moment: not yet)
+            A.quotes["IONQ"] = {"price": 47.9, "ts": t + 4, "bars": [], "source": "ibkr"}
+            self.assertEqual(A.mentor.guard(t + 4), ["IONQ"])
+            self.assertEqual(gw.limits[-1][:3], ("IONQ", "SELL", o["filled"]))
+            self.assertTrue(gw.exit_ocas[-1])  # (in the bracket's OCA group: the stop and the sale never both fill)
+            self.assertIn("הסטופ של המנטור נגע: נשלחה יציאה", self._alerts(A))
+            self.assertEqual(A.mentor.guard(t + 6), [])  # (once)
+        with tempfile.TemporaryDirectory() as tmp:  # his exit: never more than IBKR holds, nothing when it holds none
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0)
+            self._fill_all(A, gw, t0 + 30)
+            self.assertEqual(self._rec(A, "IONQ")["filled"], 20)
+            gw.held = {"IONQ": (8.0, 50.0)}  # (its stop took 12 a moment before)
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=t0 + 60, run=False)
+            s = A.mentor.execute(s["id"], t0 + 60)
+            self.assertEqual((s["status"], s["result"]["sold"]), ("done", 8))
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0)
+            self._fill_all(A, gw, t0 + 30)
+            gw.held = {}
+            s = A.mentor.receive("IONQ אסגור", "Raz Gamliel", now=t0 + 60, run=False)
+            s = A.mentor.execute(s["id"], t0 + 60)
+            self.assertEqual(s["status"], "skipped")
+            self.assertIn("אין מניות שלו בחשבון", s["why"])
+            self.assertEqual((gw.limits, gw.markets), ([], []))
+
+    def test_gold_on_gld_live_and_his_stop_moved_by_the_owners_button(self):
+        from polybot.mentor import parse
+        self.assertEqual((parse("זהב לונג כניסה מיידית")["symbol"], parse("נסדק לונג כניסה מיידית")["symbol"]), ("GLD", "TQQQ"))
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"GC=F": 4200.0, "NQ=F": 21000.0}, beta=1.0, now=t0 - 600)  # (Yahoo's: 10 minutes late)
+            A.mentor.fetch_at = lambda sym, ts: 385.0  # (GLD at that minute)
+            A.set_settings({"live_size": 20_000})
+            gw.acc["net_liq"] = 500_000.0  # (0.1% of it: $500 of risk, a 5% trail of $385: 25 shares)
+            A._read_account(gw, "live", t0)
+            gw.prices["GLD"], gw.book["GLD"] = 385.0, (384.98, 385.02)
+            A.quotes["GLD"] = {"price": 385.0, "ts": t0, "bars": [], "source": "ibkr"}
+            self.assertIn("GLD", A.mentor.watch())
+            self.assertIn("QQQ", A.mentor.watch())
+            A.mentor.measure_ratio("GC=F", t0)
+            self.assertAlmostEqual(A.mentor.under_now("GC=F", t0, fetch=False), 4200.0)
+            A.quotes["GLD"] = {"price": 390.0, "ts": t0 + 1, "bars": [], "source": "ibkr"}
+            self.assertAlmostEqual(A.mentor.under_now("GC=F", t0 + 1, fetch=False), 390 * 4200 / 385)  # (the second's)
+            A.quotes["GLD"] = {"price": 385.0, "ts": t0 + 2, "bars": [], "source": "ibkr"}
+            s = A.mentor.receive("זהב לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nSTOP\n4150\nTP\n4300", "Raz Gamliel", now=t0 + 2, run=False)
+            s = A.mentor.execute(s["id"], t0 + 2)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            self._fill_all(A, gw, t0 + 30)
+            o = self._rec(A, "GLD")
+            self.assertAlmostEqual(o["proxy"]["under"], 4200.0, places=1)
+            self.assertEqual(o["proxy"]["stop"], 4150.0)
+            # his stop moved, no side of his entry said: it waits, the mail with the two readings
+            mv = A.mentor.receive("זהב יש לעדכן סטופ ל 10 נקודות מהכניסה בכל פוזיציה פתוחה. @everyone", "Raz Gamliel",
+                                  now=t0 + 60, run=False)
+            self.assertEqual((mv["kind"], mv["status"]), ("stop", "waiting"))
+            mail = [m for m in A._get("mentor_mails") if m.get("id") == mv["id"]][-1]
+            self.assertEqual([c for c, _ in mail["choices"]], ["toward", "away", "no"])
+            with self.assertRaises(ValueError):  # (no reading picked: not moved)
+                A.mentor.decide(mv["id"], True, now=t0 + 70)
+            A.quotes["GLD"] = {"price": 390.0, "ts": t0 + 70, "bars": [], "source": "ibkr"}
+            d = A.mentor.decide(mv["id"], True, now=t0 + 70, choice="toward")
+            self.assertEqual(d["status"], "done", d.get("why"))
+            o = self._rec(A, "GLD")
+            base = o["proxy"]["under"]
+            self.assertAlmostEqual(o["proxy"]["stop"], round(base + 10, 2))
+            self.assertAlmostEqual(o["his_stop"], round(o["entry"] * (base + 10) / base, 2), places=2)
+            # gold falls through his new stop: out
+            A.quotes["GLD"] = {"price": 385.3, "ts": t0 + 80, "bars": [], "source": "ibkr"}  # (4203.3 < 4210)
+            self.assertEqual(A.mentor.guard(t0 + 80), [])
+            A.quotes["GLD"] = {"price": 385.3, "ts": t0 + 84, "bars": [], "source": "ibkr"}
+            self.assertEqual(A.mentor.guard(t0 + 84), ["GLD"])
+            self.assertEqual(gw.limits[-1][:3], ("GLD", "SELL", o["filled"]))
+
+    def test_the_mails_buttons_and_their_page(self):
+        import urllib.error
+        import urllib.parse
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from polybot.atlas_mail import AtlasMail
+        from polybot.mentor import act_check, act_token
+        from polybot.web import make_handler
+        old = os.environ.get("POLYBOT_PASSWORD")
+        os.environ["POLYBOT_PASSWORD"] = "pw-1"
+        try:
+            tok = act_token("s-1", "long", 2_000_000_000)
+            self.assertEqual(act_check(tok, 1_900_000_000), ("s-1", "long"))
+            for bad in (tok[:-1] + ("0" if tok[-1] != "0" else "1"), "x", ""):
+                with self.assertRaises(ValueError):
+                    act_check(bad, 1_900_000_000)
+            with self.assertRaises(ValueError):  # (past its time)
+                act_check(tok, 2_000_000_001)
+            with self.assertRaises(ValueError):  # (another password: void)
+                act_check(tok, 1_900_000_000, password="pw-2")
+            with tempfile.TemporaryDirectory() as tmp:
+                A, gw, t0 = self._setup(tmp)
+                gw.prices["ENVX"] = 10.0
+                s = A.mentor.receive("ENVX 🔥", "Raz Gamliel", now=time.time(), run=False)
+                self.assertEqual(s["status"], "waiting")
+                item = [m for m in A._get("mentor_mails") if m.get("id") == s["id"]][-1]
+                n = types.SimpleNamespace(cfg=types.SimpleNamespace(timezone="Asia/Jerusalem"), url="https://bot.example/")
+                M = AtlasMail.__new__(AtlasMail)
+                M.n, M.atlas = n, A
+                subject, body = M.mentor_mail([item])
+                self.assertTrue(subject.startswith("✋"))
+                self.assertIn("https://bot.example/m/act?t=", body)
+                self.assertIn("כניסה לונג", body)
+                self.assertIn("כניסה שורט", body)
+                # the page: GET says what it does and does nothing; its button's POST does it
+                engine = types.SimpleNamespace(atlas=A)
+                server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine, "pw-1"))
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                base = f"http://127.0.0.1:{server.server_address[1]}"
+                try:
+                    t = act_token(s["id"], "short", time.time() + 3600)
+                    with urllib.request.urlopen(f"{base}/m/act?t={t}", timeout=10) as r:
+                        page = r.read().decode()
+                    self.assertIn("<form", page)
+                    self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "waiting")
+                    with self.assertRaises(urllib.error.HTTPError) as e:
+                        urllib.request.urlopen(f"{base}/m/act?t=forged.abc", timeout=10)
+                    self.assertEqual(e.exception.code, 400)
+                    req = urllib.request.Request(f"{base}/m/act", data=urllib.parse.urlencode({"t": t}).encode(), method="POST")
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        self.assertEqual(r.status, 200)
+                    x = A.mentor._state()["signals"][s["id"]]
+                    self.assertEqual((x["kind"], x["side"]), ("enter", "short"))
+                    self.assertNotEqual(x["status"], "waiting")
+                finally:
+                    server.shutdown()
+                    server.server_close()
+        finally:
+            if old is None:
+                os.environ.pop("POLYBOT_PASSWORD", None)
+            else:
+                os.environ["POLYBOT_PASSWORD"] = old
+
+    def test_a_decision_mail_goes_at_once(self):
+        from polybot.atlas_mail import AtlasMail
+        A = types.SimpleNamespace(store={}, mentor_mail_lock=threading.Lock())
+        A._get = lambda k, d=None: A.store.get(k, d)
+        A._set = lambda k, v: A.store.__setitem__(k, v)
+        sent = []
+        M = AtlasMail.__new__(AtlasMail)
+        M.atlas = A
+        M.n = types.SimpleNamespace(_attempt=lambda f, what: (f(), (True, None))[1], send=lambda *a: sent.append(a))
+        M.mentor_mail = lambda q: ("s", "b")
+        M.quiet_now = lambda *a: True  # (the quiet hours: his messages wait for them to end)
+        now = time.time()
+        A.store["mentor_mails"] = [{"ts": now, "text": "x"}]
+        M._tick_mentor(now, True, {"mentor_msgs": True})
+        self.assertEqual(sent, [])
+        A.store["mentor_mails"] = [{"ts": now, "text": "x"}, {"ts": now, "text": "y", "id": "1", "choices": [("yes", "בצע")]}]
+        M._tick_mentor(now, True, {"mentor_msgs": True})
+        self.assertEqual(len(sent), 1)  # (one waiting for the owner: at once, quiet hours or not)
+        A.store["mentor_mails"] = [{"ts": now, "text": "y", "id": "2", "choices": [("yes", "בצע")]}]
+        M._tick_mentor(now, True, {"mentor_msgs": False})
+        self.assertEqual(len(sent), 2)  # (and even with his messages' mails off)
+
+    def test_the_sales_price_is_the_trades_own_exit(self):
+        from polybot import ibkr
+        ex = lambda oid, side, n, px: types.SimpleNamespace(execution=types.SimpleNamespace(side=side, shares=n, price=px, orderId=oid),
+                                                            contract=types.SimpleNamespace(symbol="GLD"))
+        rows = [ex(11, "SLD", 10, 380.0), ex(12, "SLD", 5, 390.0), ex(13, "BOT", 5, 385.0)]
+        g = ibkr.IbGateway.__new__(ibkr.IbGateway)
+        g.call = lambda fn: fn(types.SimpleNamespace(reqExecutions=lambda: rows))
+        self.assertEqual(g.sells()["GLD"][0], 15)
+        self.assertEqual(g.sells("SLD", only=[12]), {"GLD": (5.0, 390.0)})
+        self.assertEqual(g.sells("SLD", only=[99]), {})
 
 
 class AtlasStaleSignalsTest(unittest.TestCase):

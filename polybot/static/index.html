@@ -5930,9 +5930,14 @@ function renderMentor(A) {
     const did = x.status === "done" ? (R.qty ? `${R.side === "short" ? "שורט " : ""}${R.qty} מניות ב-${usd(R.price)}${R.limit ? ` (לימיט ${usd(R.limit)})` : ""} · ${R.trail_pct ? `סטופ נגרר ${R.trail_pct}% מ-` : "סטופ "}${usd(R.stop)}${R.target ? ` · יעד ${usd(R.target)}` : ""}${R.his_stop ? ` · הסטופ שלו ${usd(R.his_stop)}` : ""}${R.under ? ` · ${usd(R.under)} בנכס${R.beta ? `, בטא ${R.beta}` : ""}` : ""}${ext[R.at] || ""}`
       : R.sold != null ? `${x.side === "short" ? "נקנו חזרה" : "נמכרו"} ${R.sold} מניות${ext[R.at] || ""}${R.cancelled ? ` · בוטלו ${R.cancelled} הזמנות` : ""}` : "") : "";
     // (1.496: an entry of his with no symbol is never approved here: it waits for his correction, or is skipped)
-    const acts = x.status === "waiting" ? (x.no_symbol ? "" : x.kind === "unclear"
-        ? [1, 0.5, 1 / 3].map((f) => `<button class="btn small primary" data-mn-yes="${esc(x.id)}" data-size="${f}">היכנס ${mnUnits(f)}</button>`).join("")
-        : `<button class="btn small primary" data-mn-yes="${esc(x.id)}">${x.kind === "cancel" ? "✅ סגור את הפוזיציה" : "✅ בצע"}</button>`) + `<button class="btn small" data-mn-no="${esc(x.id)}">דלג</button>`
+    // (1.512: an unclear one's side is the owner's to say, never a default long; his stop moved by points with no side
+    //  of his entry said: the two readings)
+    const mv = x.move || {};
+    const acts = x.status === "waiting" ? (x.no_symbol || (x.kind === "unclear" && (x.symbols || []).length) ? "" : x.kind === "unclear"
+        ? [["long", "לונג"], ["short", "שורט"]].map(([c, l]) => [1, 0.5, 1 / 3].map((f) => `<button class="btn small primary" data-mn-yes="${esc(x.id)}" data-choice="${c}" data-size="${f}">${l} ${mnUnits(f)}</button>`).join("")).join("")
+        : x.kind === "stop" && mv.pts && !mv.dir
+        ? `<button class="btn small primary" data-mn-yes="${esc(x.id)}" data-choice="toward">סטופ ${mv.pts} נק' לכיוון הרווח</button><button class="btn small primary" data-mn-yes="${esc(x.id)}" data-choice="away">סטופ ${mv.pts} נק' לכיוון ההפסד</button>`
+        : `<button class="btn small primary" data-mn-yes="${esc(x.id)}">${x.kind === "cancel" ? "✅ סגור את הפוזיציה" : x.kind === "stop" ? "✅ הזז את הסטופ" : "✅ בצע"}</button>`) + `<button class="btn small" data-mn-no="${esc(x.id)}">דלג</button>`
       : ["armed", "queued"].includes(x.status) ? `<button class="btn small" data-mn-no="${esc(x.id)}">בטל</button>` : "";
     return `<div class="mn-sig st-${esc(x.status)}"><div class="mn-head"><span class="chip ${tone}">${label}</span><span class="mn-what">${esc(x.what || "")}</span><small class="muted">${clock(x.ts)}</small></div>
       ${x.why ? `<small class="${x.status === "error" ? "neg" : "muted"}">${esc(x.why)}</small>` : ""}${did ? `<small class="pos">${did}</small>` : ""}
@@ -5946,7 +5951,7 @@ function renderMentor(A) {
 }
 document.addEventListener("click", async (e) => {
   const y = e.target.closest("[data-mn-yes]"), n = e.target.closest("[data-mn-no]");
-  if (y) { if (await post("/api/atlas/mentor/decide", { id: y.dataset.mnYes, yes: true, size: y.dataset.size ? Number(y.dataset.size) : null })) { toast("📤 בוצע"); loadAtlas(); } return; }
+  if (y) { if (await post("/api/atlas/mentor/decide", { id: y.dataset.mnYes, yes: true, size: y.dataset.size ? Number(y.dataset.size) : null, choice: y.dataset.choice || null })) { toast("📤 בוצע"); loadAtlas(); } return; }
   if (n) { if (await post("/api/atlas/mentor/decide", { id: n.dataset.mnNo, yes: false })) { toast("✓ דולג"); loadAtlas(); } return; }
   if (e.target.closest("#mn-dry")) {
     const r = await post("/api/atlas/mentor/text", { text: $("mn-text").value, dry: true });

@@ -232,10 +232,15 @@ class AtlasMail:
             q = self.atlas._get("mentor_mails", []) or []
             if not q:
                 return
-            if s["mentor_msgs"] and can and (self.quiet_now(now, s, "_live") or now - max(m["ts"] for m in q) < self.MENTOR_GATHER):
+            # (1.512: a message that waits for the owner's decision goes at once, quiet hours or not, with its buttons: it
+            #  waits an hour at most; and even when his messages' mails are off)
+            ask = any(m.get("choices") for m in q)
+            if can and not ask and s["mentor_msgs"] and (self.quiet_now(now, s, "_live") or now - max(m["ts"] for m in q) < self.MENTOR_GATHER):
                 return
             self.atlas._set("mentor_mails", [])
-        if not (s["mentor_msgs"] and can):
+        if not s["mentor_msgs"]:
+            q = [m for m in q if m.get("choices")]
+        if not (q and can):
             return
         self.n._attempt(lambda: self.n.send(*self.mentor_mail(q)), "atlas mentor")
 
@@ -593,12 +598,32 @@ class AtlasMail:
                          f'<div style="font-size:12px;color:{MUTED};margin-bottom:6px">{when}{" · " + html.escape(m["author"]) if m.get("author") else ""}'
                          f'{" · <b>" + html.escape(m["symbol"]) + "</b>" if m.get("symbol") else ""}</div>'
                          f'<div style="font-size:15px;line-height:1.6;white-space:normal">{text}</div>'
-                         + (f'<div style="font-size:12px;color:{ACCENT};margin-top:8px">{meta}</div>' if meta else "") + '</div>')
+                         + (f'<div style="font-size:12px;color:{ACCENT};margin-top:8px">{meta}</div>' if meta else "")
+                         + self._mentor_buttons(m) + '</div>')
         first = msgs[-1]
         head = (first.get("symbol") + ": " if first.get("symbol") else "") + re.sub(r"\s+", " ", first.get("text") or "")[:60]
-        subject = f"🎓 המנטור: {head}" + (f" (+{len(msgs) - 1})" if len(msgs) > 1 else "")
+        subject = ("✋ " if any(m.get("choices") for m in msgs) else "") + f"🎓 המנטור: {head}" + (f" (+{len(msgs) - 1})" if len(msgs) > 1 else "")
         title = "הודעה מהמנטור" if len(msgs) == 1 else f"{len(msgs)} הודעות מהמנטור"
         return subject, shell(title, "".join(cards), self.n.url, re.sub(r"\s+", " ", first.get("text") or "")[:120])
+
+    def _mentor_buttons(self, m):
+        """(1.512, the owner: "every mail that needs my decision: approve / decline buttons in it") a waiting message's
+        buttons: each a link to a page that says what it does, signed, good while the signal waits (an hour)."""
+        from .mentor import ACT_PATH, Mentor, act_token
+        if not (m.get("choices") and m.get("id")):
+            return ""
+        base = (self.n.url or "").rstrip("/")
+        if not base:
+            return f'<div style="font-size:13px;color:{MUTED};margin-top:10px">ממתין להחלטה שלך בדשבורד (אין כתובת לאתר: POLYBOT_URL)</div>'
+        exp = m["ts"] + Mentor.WAIT + 300
+        out = []
+        for choice, label in m["choices"]:
+            href = html.escape(f"{base}{ACT_PATH}?t={act_token(m['id'], choice, exp)}", quote=True)
+            bg, fg = ("#fff", "#495057") if choice == "no" else (ACCENT, "#fff")
+            out.append(f'<a href="{href}" style="display:inline-block;margin:10px 0 0 8px;padding:10px 16px;border-radius:10px;'
+                       f'border:1px solid {LINE};background:{bg};color:{fg};font-weight:600;font-size:14px;text-decoration:none">'
+                       f'{html.escape(label)}</a>')
+        return '<div style="margin-top:4px">' + "".join(out) + '</div>'
 
     def send_test(self):
         self.n.send("בדיקה: ההתראות של אטלס עובדות",

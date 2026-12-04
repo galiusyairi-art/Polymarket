@@ -387,15 +387,18 @@ class IbGateway:
             return out
         return self.call(go)
 
-    def sells(self, side="SLD"):
+    def sells(self, side="SLD", only=None):
         """{symbol: (shares, average price)} of today's sales in the account, by any program or IBKR's own app: the price an
         open trade of Atlas's went out at when its own order's fill was never read (atlas._gone). side "BOT": the buys,
-        a short's way out (1.493)."""
+        a short's way out (1.493). only (1.512): just these order ids' (a trade's own stop / target / exit: the day's
+        average of every sale in the stock was another trade's price too)."""
+        only = {int(i) for i in only if i} if only else None
+
         def go(ib):
             out = {}
             for f in ib.reqExecutions():
                 e = f.execution
-                if e.side != side:
+                if e.side != side or (only is not None and int(getattr(e, "orderId", 0) or 0) not in only):
                     continue
                 sym = yh(f.contract.symbol)
                 sh, px = out.get(sym, (0.0, 0.0))

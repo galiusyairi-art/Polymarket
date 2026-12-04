@@ -1,8 +1,32 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.511. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.512. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.512 (04.12.2026): the mentor as he says it, as fast as it can (the owner's answers, 04.12), real money
+- Gold goes through GLD (was GDX, the miners); NASDAQ (his futures, long or short) through TQQQ (beta bounds 2.5-3.3).
+  Gold's and NASDAQ's price now is the live fund at IBKR (GLD, QQQ) times the ratio to Yahoo's futures, measured every
+  30 minutes (Yahoo's futures are ~10 minutes late). Triggers, his levels and his stop use the price of that second.
+- His stop is honoured: the watchdog sells a trade when the price stays past his stop for 3 seconds (a proxy on the live
+  underlying against his own level). IBKR's 5% trailing stop stays as the net and still sizes the trade.
+- His stop moved ("יש לעדכן סטופ ל 10 נקודות מהכניסה", "סטופ לכניסה", "2 עסקאות ראשונות ... מעל מחיר הכניסה") is a
+  kind of its own, "stop". It waits for the owner, then moves his_stop on the trades he names (all, the last, the first N).
+  With points and no side said, the owner picks "toward the profit" / "toward the loss".
+- Every message that waits has buttons in the mail: a signed link to /m/act, keyed from POLYBOT_PASSWORD, good for the
+  signal's hour. It opens a page; only that page's button (a POST) acts. It goes at once, quiet hours or not, even when
+  his messages' mails are off. An unclear message is never approved as a default long; the owner picks long or short.
+- Messages not in his full template go by themselves (the owner). What still waits: a question mark, a negation before
+  the side, cut off, a risk out of 0.05-0.5%, an unclear one, a stop moved, a cancel after the fill, the caps (3 open lots,
+  0.5% together).
+- No cap of new lots a day (the 4 a day is gone). Dedupe: the same text within 2 minutes; the relay's same id within a
+  day (was the same text for 24 hours, which lost his second "יש לסגור").
+- An exit reads IBKR first: an entry that filled is counted, and never more is sold than the account holds. In the session
+  too it's a marketable limit in the bracket's OCA group (no stop and sale both filling). With no price it goes at the
+  market. The watchdog's exit stays at the market.
+- A trade "gone" from the account takes its P&L from its own exit order's fills (the day's average of every sale in the
+  stock had written -93.59 for a loss of about -15).
+- Each signal's result has `ms` (total, and to the IBKR lock).
 
 ## 1.511 (04.12.2026): Atlas's entry label and the pre-close shadow card (the owner's choice, 04.12; nothing is sent)
 - Every Atlas strategy order's record has `entry_mode`: "opg", "next_stop", "next_limit", "intraday_stop",

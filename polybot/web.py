@@ -54,6 +54,21 @@ button { width:100%; margin-top:12px; padding:12px; font:inherit; font-weight:60
 </form></body></html>"""
 
 
+def _act_page(icon, title, what="", token=None, path=None):
+    """(1.512) The page a mentor mail's button opens: what it does, and (before it's done) the one button that does it."""
+    import html as _h
+    form = (f'<form method="post" action="{_h.escape(path)}"><input type="hidden" name="t" value="{_h.escape(token, quote=True)}">'
+            f'<button type="submit">{_h.escape(title)}</button></form>') if token else ""
+    return (f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>המנטור</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f7f9;color:#16181d;'
+            f'font:16px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;padding:16px}}main{{max-width:420px;width:100%;background:#fff;'
+            f'border:1px solid #e3e6eb;border-radius:14px;padding:24px}}p{{color:#646b78;font-size:14px}}button{{width:100%;margin-top:12px;'
+            f'padding:14px;font:inherit;font-weight:600;border:0;border-radius:10px;background:#3b5bdb;color:#fff}}'
+            f'@media (prefers-color-scheme: dark){{body{{background:#111318;color:#e8eaee}}main{{background:#1a1d24;border-color:#2b2f38}}p{{color:#9aa1ad}}}}'
+            f'</style></head><body><main><h1 style="font-size:20px;margin:0 0 8px">{icon} {_h.escape(title if not token else "המנטור: " + title)}</h1>'
+            f'<p>{_h.escape(what)}</p>{form}</main></body></html>').encode()
+
+
 def session_token(password):
     """What the session cookie holds: a keyed hash of the password, never the password."""
     return hmac.new(hashlib.sha256(password.encode()).digest(), b"polybot-session-v1", hashlib.sha256).hexdigest()
@@ -298,6 +313,42 @@ def make_handler(engine, password=None):
             except Exception as e:
                 self._send(500, {"error": f"{type(e).__name__}: {e}"[:300]})
 
+        def _mentor_act(self):
+            """(1.512) A mentor mail's button: its signed token is the key (no sign-in: the owner's phone's mail). GET
+            shows what it will do and a button; only that button's POST does it (a scanner that opens links does
+            nothing)."""
+            from .mentor import ACT_PATH, act_check
+            if self.command == "POST":
+                length = min(int(self.headers.get("Content-Length") or 0), 4096)
+                form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+                t = (form.get("t") or [""])[0]
+            else:
+                t = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("t") or [""])[0]
+            m = engine.atlas.mentor
+            try:
+                sig_id, choice = act_check(t)
+            except ValueError as e:
+                self._send(400, _act_page("⚠️", str(e)), "text/html; charset=utf-8")
+                return
+            sig = m._state()["signals"].get(sig_id)
+            if not sig:
+                self._send(404, _act_page("⚠️", "האיתות לא נמצא"), "text/html; charset=utf-8")
+                return
+            label = dict((c, l) for c, l in m.choices(sig)).get(choice, "דלג" if choice == "no" else "אשר")
+            what = f"{sig.get('symbol') or ''} · {sig.get('what') or ''}"
+            if sig["status"] not in ("waiting", "armed", "queued", "unsupported", "off"):
+                self._send(200, _act_page("ℹ️", f"כבר לא ממתין ({sig['status']}): {sig.get('why') or ''}", what), "text/html; charset=utf-8")
+                return
+            if self.command != "POST":
+                self._send(200, _act_page("✋", label, what, t, ACT_PATH), "text/html; charset=utf-8")
+                return
+            try:
+                out = m.decide(sig_id, choice != "no", choice=choice if choice not in ("yes", "no") else None)
+                self._send(200, _act_page("✅" if choice != "no" else "⏭️", f"{label}: {out.get('status')}",
+                                          f"{what} · {out.get('why') or ''}"), "text/html; charset=utf-8")
+            except ValueError as e:
+                self._send(409, _act_page("⚠️", str(e), what), "text/html; charset=utf-8")
+
         def _mentor_inbox(self):
             """The mentor's messages from a relay (the owner's phone or computer): the key in MENTOR_INBOX_TOKEN
             (a secret the owner sets on the server), in the X-Mentor-Token header or ?token=. The body: JSON
@@ -364,6 +415,9 @@ def make_handler(engine, password=None):
                 return
             if self.route == "/api/research/live":  # (read only, by its own key: no sign-in; see _research_live)
                 self._research_live()
+                return
+            if self.route == "/m/act":  # (1.512: a mentor mail's button, by its own signed token: no sign-in)
+                self._mentor_act()
                 return
             if self.route == "/login":
                 if self._authorized():
@@ -556,6 +610,9 @@ def make_handler(engine, password=None):
                 return
             if self.route == "/api/atlas/mentor/inbox":  # (a relay's, with its own key: no sign-in)
                 self._mentor_inbox()
+                return
+            if self.route == "/m/act":  # (1.512: a mentor mail's button, by its own signed token: no sign-in)
+                self._mentor_act()
                 return
             if not self._guard():
                 return
@@ -874,7 +931,8 @@ def make_handler(engine, password=None):
                         self._send(200, engine.atlas.mentor.receive(text, None, "paste"))
                     return
                 elif self.route == "/api/atlas/mentor/decide":
-                    self._send(200, engine.atlas.mentor.decide(str(body.get("id") or ""), bool(body.get("yes")), body.get("size")))
+                    self._send(200, engine.atlas.mentor.decide(str(body.get("id") or ""), bool(body.get("yes")), body.get("size"),
+                                                               choice=body.get("choice") and str(body["choice"])))
                     return
                 elif self.route == "/api/atlas/live/test":
                     self._send(200, engine.atlas.test_round_trip(str(body.get("symbol") or "META"), wait=False))
