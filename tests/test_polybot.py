@@ -19211,6 +19211,7 @@ class LivingBrainTest(unittest.TestCase):
                     self.assertTrue(get("?view=brain", key="k" * 40)[1]["on"])
                     code, d = get("?view=atlas_orders", key="k" * 40)  # (1.499: Atlas's orders, read only)
                     self.assertEqual((code, d["orders"]["limit:ABC:2026-12-02"]["status"]), (200, "skipped"))
+                    self.assertEqual(d["mentor"], {})  # (1.502: the mentor's messages, read only)
             finally:
                 server.shutdown()
 
