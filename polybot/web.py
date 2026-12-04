@@ -246,6 +246,10 @@ def make_handler(engine, password=None):
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
                     return
+                if view == "arb":
+                    # (1.506: the structural arbitrage shadow, arb.py: opportunities a day, net edge, 1 s / 3 s survival, its card)
+                    self._send(200, T.arbx.view())
+                    return
                 if view == "tests":
                     # (1.503; the owner, 04.12.2026: "go over the three kinds of research on the board": the research zone's
                     #  card as the page has it: the maker, Bitcoin against Deribit, and the arbitrage scan)

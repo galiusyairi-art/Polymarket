@@ -1106,6 +1106,8 @@ class PaperTests:
         self.trader = None  # real money (the engine's LiveTrader), for a winner switched to it
         from .deribit import Deribit
         self.deribit = Deribit(self)  # (1.504: the 🐸 Deribit tab's pilot, the ladder's only real money)
+        from .arb import Arb
+        self.arbx = Arb(self)  # (1.506: structural arbitrage, in the shadow only: arb.py)
         self.live_orders = {}  # (cid, "yes"/"no") -> {"id", "price", "shares", "matched"}: a live maker winner's resting orders
         self.live_pick = []  # the markets real money quotes in (kept from minute to minute: no hopping between markets)
         self.live_rej = {}  # (cid, side) -> when Polymarket last refused that order
@@ -3038,6 +3040,7 @@ class PaperTests:
         for name, fn in (("paper-mm", self._mm_loop), ("paper-ladder", self._ladder_loop), ("paper-arb", self._arb_loop)):
             threading.Thread(target=fn, args=(stop,), daemon=True, name=name).start()
         threading.Thread(target=lambda: asyncio.run(self._ws(stop)), daemon=True, name="paper-mm-ws").start()
+        threading.Thread(target=self.arbx.loop, args=(stop,), daemon=True, name="paper-arbx").start()
 
     def _note(self, which, ok, err=None):
         st = self.status.setdefault(which, {})

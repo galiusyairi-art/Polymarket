@@ -138,7 +138,10 @@ def maker_tables(db, now=None):
            "ld_signals": ("SELECT * FROM ld_signals ORDER BY id", ()),
            "ld_days": ("SELECT * FROM ld_days ORDER BY day", ()),
            "drb_live": ("SELECT * FROM drb_live ORDER BY id", ()),
-           "drb_recheck": ("SELECT * FROM drb_recheck ORDER BY sig_id", ())}
+           "drb_recheck": ("SELECT * FROM drb_recheck ORDER BY sig_id", ()),
+           # (1.506: the structural arbitrage shadow's opportunities and polls, arb.py)
+           "arb_opportunities": ("SELECT * FROM arb_opportunities ORDER BY id", ()),
+           "arb_polls": ("SELECT * FROM arb_polls ORDER BY day", ())}
     return {k: v for k, v in out.items() if k in have}
 
 

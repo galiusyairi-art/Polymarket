@@ -1,8 +1,29 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.505. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.506. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.506 (04.12.2026): structural arbitrage in the shadow (`polybot/arb.py`, no orders of any kind)
+- **The owner, 04.12:** an outside advisor's "structural & logical arbitrage engine", shadow first; "after 48 hours, if
+  opportunities survive one second with a net profit, real money".
+- **The chaos review first** (live data, 16,726 events): A (sets) is the hourly scan's, polled faster; every Yes "set"
+  over 1.5c was an augmented event's placeholders. B (deadlines): all 117 naive violations were phantoms ("through" runs
+  the other way, endDate isn't the deadline, dates without a year, different rules); the one real one paid 0.6c. A 30 s
+  poll sees mostly quotes that last because they aren't real, so "survived 1 s" alone would have said GO on 0.6c.
+- **What it does:** every 30 min Gamma's events → structures: every No of a negative-risk event (payout n-1, converted at
+  once), every Yes only with an "Other" leg in a non-augmented event, and deadline pairs (No earlier + Yes later) of the
+  same "by <date, year>" question with the same rules, no "creation of this market" clause, the earlier ≥ 1 day away,
+  no in-play delay, no resolution under way. Those within 3c of a profit by Gamma's prices are watched every 30 s on the
+  real books ($25 a structure, halved while short of 1.5c net, fees rate×(p(1-p))^exponent, every leg ≥ 2× the size at
+  its price); an opportunity (net ≥ 1.5c) is recorded once (`arb_opportunities`) and re-read at +1 s and +3 s.
+  `?view=arb` in the research route: a day's opportunities, the mean net, the 1 s / 3 s survival, the card.
+- **The card** (set 04.12, before its data; from 05.12 00:00 UTC, 28 days): GO needs ≥ 20 real ones (depth ok, ≥ $10,
+  still ≥ 1.5c at 1 s AND 3 s) in ≥ 3 of 4 weeks, ≥ $50 a month at the $25 cap, ≥ 15% a year on the money locked, no
+  event over 30% of the profit, then a person reads the best ten. The owner's 48-hour look is shown beside it, not judged.
+  Real money (least liquid leg first, fill-and-kill, complete or unwind) is built only after a GO, with the owner's word.
+- First run on live data (04.12): 2,308 structures (478 No sets, 16 Yes sets, 1,814 deadline pairs), 32 watched, best
+  real-book net 0.6c: no opportunity.
 
 ## 1.505 (04.12.2026): an outside advisor's maker plan, as the team's check left it
 - **The owner, 04.12:** sent an outside advisor's six-task plan for the maker ("I want you to implement them"). Each task

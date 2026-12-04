@@ -19373,6 +19373,8 @@ class LivingBrainTest(unittest.TestCase):
                     code, d = get("?view=tests", key="k" * 40)  # (1.503: the research zone's three tabs)
                     self.assertEqual(code, 200)
                     self.assertIsInstance(d, dict)
+                    code, d = get("?view=arb", key="k" * 40)  # (1.506: the structural arbitrage shadow)
+                    self.assertEqual((code, d["shadow"]), (200, True))
                     code, d = get("?table=live_trades&since=9999999999", key="k" * 40)  # (since before the cap)
                     self.assertEqual((code, d["rows"]), (200, []))
             finally:
@@ -19417,3 +19419,114 @@ class CryptoLockTest(unittest.TestCase):
             t.set_strategy("crypto", True, confirmed=True)
         t.set_strategy("crypto", False)  # (switching it off stays allowed)
         self.assertEqual(store.get_setting("live_crypto"), "0")
+
+
+class ArbShadowTest(unittest.TestCase):
+    """(1.506) Structural arbitrage in the shadow (arb.py): a set of every No, a set of every Yes only where the outcomes
+    cover every result, deadline pairs only of the same "by <date>" question; judged on the real books; never an order."""
+
+    def _tests(self, tmp, get=None):
+        from polybot import papertests as P
+        return P.PaperTests(os.path.join(tmp, "a.sqlite"), get=get or (lambda *a, **k: None))
+
+    def _m(self, q, bid, ask, yes, no, title=None, desc="Resolves Yes if it happens by the listed date.", **kw):
+        m = {"question": q, "groupItemTitle": title or q, "closed": False, "acceptingOrders": True, "bestBid": bid, "bestAsk": ask,
+             "clobTokenIds": json.dumps([yes, no]), "feeSchedule": {"rate": 0.05, "exponent": 1}, "orderMinSize": 5, "description": desc}
+        m.update(kw)
+        return m
+
+    def test_a_set_of_every_no_is_found_only_when_its_profit_survives_the_fees_and_needs_twice_the_depth(self):
+        from polybot import arb as A
+        now = 1796500000.0
+        e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": True, "endDate": "2027-06-01T00:00:00Z",
+             "markets": [self._m("A", 0.50, 0.52, "ya", "na"), self._m("B", 0.30, 0.32, "yb", "nb"), self._m("C", 0.25, 0.27, "yc", "nc")]}
+        S = A.structures(e, now)
+        self.assertEqual([s["kind"] for s in S], ["no"])  # (augmented, no "Other": never a Yes set)
+        s = S[0]
+        self.assertEqual(s["payout"], 2.0)
+        # every No bought: 0.50 + 0.70 + 0.75 = 1.95 for $2, 5c gross; fees 0.05*p(1-p) each ~3.0c: ~2c net
+        books = {"na": [(0.50, 200)], "nb": [(0.70, 200)], "nc": [(0.75, 200)]}
+        r = A.priced(s, books)
+        self.assertAlmostEqual(r["gross"], 0.05, places=6)
+        fees = sum(0.05 * p * (1 - p) for p in (0.50, 0.70, 0.75))
+        self.assertAlmostEqual(r["net"], 0.05 - fees, places=6)
+        self.assertGreaterEqual(r["net"], A.ARB_MIN_EDGE)
+        self.assertEqual(r["sets"], math.floor(A.ARB_MAX_USD / 1.95))
+        self.assertTrue(r["depth_ok"])
+        # the fees eat it: 1.97 for $2 is 3c gross, under 1.5c after the fees
+        thin = A.priced(s, {"na": [(0.51, 200)], "nb": [(0.71, 200)], "nc": [(0.75, 200)]})
+        self.assertLess(thin["net"], A.ARB_MIN_EDGE)
+        # one leg without twice the size at its price: found, but not deep enough to count
+        shallow = A.priced(s, {"na": [(0.50, 200)], "nb": [(0.70, 15)], "nc": [(0.75, 200)]})
+        self.assertFalse(shallow["depth_ok"])
+        # a Yes set where an "Other" leg covers every result, in an event that can't add outcomes
+        e2 = dict(e, negRiskAugmented=False, markets=e["markets"] + [self._m("Other", 0.01, 0.02, "yo", "no_", negRiskOther=True)])
+        self.assertEqual(sorted(s["kind"] for s in A.structures(e2, now)), ["no", "yes"])
+
+    def test_a_deadline_pair_is_no_on_the_earlier_and_yes_on_the_later_and_only_of_the_same_question(self):
+        from polybot import arb as A
+        now = 1796500000.0  # (early December 2026)
+        q1, q2 = "Will X launch a token by March 31, 2027?", "Will X launch a token by June 30, 2027?"
+        e = {"id": "e2", "title": "X token by ___?", "negRisk": False, "endDate": "2027-07-01T00:00:00Z",
+             "markets": [self._m(q1, 0.40, 0.42, "y1", "n1"), self._m(q2, 0.30, 0.33, "y2", "n2")]}
+        S = A.structures(e, now)
+        self.assertEqual(len(S), 1)
+        s = S[0]
+        self.assertEqual(s["kind"], "mono")
+        self.assertEqual([x["token"] for x in s["legs"]], ["n1", "y2"])  # (No on March, Yes on June)
+        self.assertLess(s["t1"], s["t2"])
+        # earlier bid 0.40 > later ask 0.33: No(T1) at 0.60 + Yes(T2) at 0.33 = 0.93 for at least $1
+        r = A.priced(s, {"n1": [(0.60, 500)], "y2": [(0.33, 500)]})
+        self.assertAlmostEqual(r["gross"], 0.07, places=6)
+        self.assertGreater(r["net"], A.ARB_MIN_EDGE)
+        # questions that run the other way, or name no year, or differ in what they ask: never a pair
+        for a, b in (("Will the ceasefire hold through March 31, 2027?", "Will the ceasefire hold through June 30, 2027?"),
+                     ("Will X launch a token by March 31?", "Will X launch a token by June 30?"),
+                     ("Will X launch a token by March 31, 2027?", "Will X complete an IPO by June 30, 2027?")):
+            e3 = dict(e, markets=[self._m(a, 0.40, 0.42, "y1", "n1"), self._m(b, 0.30, 0.33, "y2", "n2")])
+            self.assertEqual(A.structures(e3, now), [], (a, b))
+        # a "created after this market" clause: the two can resolve differently
+        e4 = dict(e, markets=[self._m(q1, 0.40, 0.42, "y1", "n1", desc="A token launched after the creation of this market."),
+                              self._m(q2, 0.30, 0.33, "y2", "n2", desc="A token launched after the creation of this market.")])
+        self.assertEqual(A.structures(e4, now), [])
+        # the earlier deadline under a day away: not a pair
+        self.assertEqual(A.structures(e, A.deadline(q1)[0] - 3600), [])
+
+    def test_the_shadow_records_an_opportunity_once_rechecks_it_and_places_nothing(self):
+        from polybot import arb as A
+        self.assertTrue(A.ARB_SHADOW)
+        now = A.CARD_START + 3600
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+
+            class NoOrders:
+                def __getattr__(self, name):
+                    raise AssertionError("the shadow touched the trader: " + name)
+
+            T.trader = NoOrders()
+            X = T.arbx
+            e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": True, "endDate": "2027-06-01T00:00:00Z",
+                 "markets": [self._m("A", 0.50, 0.52, "ya", "na"), self._m("B", 0.30, 0.32, "yb", "nb"), self._m("C", 0.25, 0.27, "yc", "nc")]}
+            far = {"id": "e9", "title": "Far", "negRisk": True, "endDate": "2027-06-01T00:00:00Z",
+                   "markets": [self._m("A", 0.10, 0.90, "y7", "n7"), self._m("B", 0.10, 0.90, "y8", "n8")]}
+            self.assertTrue(X.refresh(now, events=[e, far]))
+            self.assertEqual(len(X.watch), 1)  # (the far one isn't near a profit: not watched)
+            books = {"na": [(0.50, 200)], "nb": [(0.70, 200)], "nc": [(0.75, 200)]}
+            self.assertEqual(X.poll(now, books=books, recheck=False), 1)
+            self.assertEqual(X.poll(now + 30, books=books, recheck=False), 0)  # (the same one, seen again)
+            oid, seen = T.db.execute("SELECT id, seen FROM arb_opportunities").fetchone()
+            self.assertEqual(seen, 2)
+            s = X.watch[0]
+            X._recheck(oid, s, 12, 1.0, books=books)  # (still there a second later)
+            X._recheck(oid, s, 12, 3.0, books={"na": [(0.55, 200)], "nb": [(0.70, 200)], "nc": [(0.75, 200)]})  # (gone at 3 s)
+            row = T.db.execute("SELECT survived_1s, survived_3s, book_depth_ok, kind FROM arb_opportunities").fetchone()
+            self.assertEqual(tuple(row), (1, 0, 1, "no"))
+            v = X.view(now + 60)
+            self.assertTrue(v["shadow"])
+            self.assertEqual(v["per_day"][0]["opportunities"], 1)
+            self.assertEqual(v["per_day"][0]["survived_1s"], 1.0)
+            self.assertEqual(v["card"]["verdict"], "collecting")
+            self.assertEqual(v["card"]["look_48h"]["survived_1s"], 1)
+            self.assertEqual(v["card"]["checks"][0]["v"], 0)  # (gone at 3 s: not one the card counts)
+            # past the card's days with nothing real: NO-GO
+            self.assertEqual(X.view(A.CARD_START + (A.CARD_DAYS + 1) * 86400)["card"]["verdict"], "nogo")
