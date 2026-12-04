@@ -19212,6 +19212,11 @@ class LivingBrainTest(unittest.TestCase):
                     code, d = get("?view=atlas_orders", key="k" * 40)  # (1.499: Atlas's orders, read only)
                     self.assertEqual((code, d["orders"]["limit:ABC:2026-12-02"]["status"]), (200, "skipped"))
                     self.assertEqual(d["mentor"], {})  # (1.502: the mentor's messages, read only)
+                    code, d = get("?view=tests", key="k" * 40)  # (1.503: the research zone's three tabs)
+                    self.assertEqual(code, 200)
+                    self.assertIsInstance(d, dict)
+                    code, d = get("?table=live_trades&since=9999999999", key="k" * 40)  # (since before the cap)
+                    self.assertEqual((code, d["rows"]), (200, []))
             finally:
                 server.shutdown()
 

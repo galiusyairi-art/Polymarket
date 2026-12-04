@@ -246,6 +246,11 @@ def make_handler(engine, password=None):
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
                     return
+                if view == "tests":
+                    # (1.503; the owner, 04.12.2026: "go over the three kinds of research on the board": the research zone's
+                    #  card as the page has it: the maker, Bitcoin against Deribit, and the arbitrage scan)
+                    self._send(200, T.view())
+                    return
                 if view == "maker":
                     W = T.winners()
                     key_ = T._improve_key()
@@ -265,14 +270,18 @@ def make_handler(engine, password=None):
                         return
                     sql, args = tables[name]
                     since = float((q.get("since") or ["0"])[0] or 0)
-                    cur = db.execute(f"SELECT * FROM ({sql}) LIMIT 20000", args)
-                    cols = [d[0] for d in cur.description]
+                    # (1.503: since is applied before the 20,000 rows' cap, not after it: the cap took the oldest rows
+                    #  first, and a long table's recent ones never came; a table by the day (mm_rew) by its day)
+                    cols = [d[0] for d in db.execute(f"SELECT * FROM ({sql}) LIMIT 0", args).description]
+                    ts_col = next((c for c in ("ts", "hour", "first", "t0", "day") if c in cols), None)
+                    where, wargs = "", ()
+                    if since and ts_col:
+                        where = f" WHERE {ts_col} >= ?"
+                        wargs = (time.strftime("%Y-%m-%d", time.gmtime(since)) if ts_col == "day" else since,)
+                    cur = db.execute(f"SELECT * FROM ({sql}){where} LIMIT 20000", tuple(args) + wargs)
                     rows = [dict(zip(cols, r)) for r in cur.fetchall()]
                 finally:
                     db.close()
-                ts_col = next((c for c in ("ts", "hour", "first") if c in cols), None)
-                if since and ts_col:
-                    rows = [r for r in rows if (r.get(ts_col) or 0) >= since]
                 self._send(200, {"table": name, "columns": cols, "rows": rows, "now": time.time()})
             except Exception as e:
                 self._send(500, {"error": f"{type(e).__name__}: {e}"[:300]})

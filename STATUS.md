@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.502. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.503 (the research route: ?view=tests, the research zone's three tabs; since applied before the row cap). The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
