@@ -18528,10 +18528,51 @@ class LivingBrainTest(unittest.TestCase):
     def setUp(self):
         # (the tests of the brain before 1.490: its markets are politics at 50c, its orders the whole stake, the limit $25;
         #  1.490's filters, order size and limit have their own test)
-        for name, v in (("BRAIN_NEW_FILTERS", False), ("BRAIN_MIN_ORDERS", False), ("BRAIN_MKT_CAP", 25.0)):
+        # (1.508: real money quotes at half the band by the code's word; these tests are of the brain's "near" way,
+        #  which its card can still push, and run with the code's word lifted)
+        for name, v in (("BRAIN_NEW_FILTERS", False), ("BRAIN_MIN_ORDERS", False), ("BRAIN_MKT_CAP", 25.0), ("BRAIN_LIVE_WAY", None)):
             p = mock.patch("polybot.papertests." + name, v)
             p.start()
             self.addCleanup(p.stop)
+
+    def test_half_the_band_by_the_owners_word_stays_behind_the_others_and_stops_itself(self):
+        # (1.508; the owner, 04.12.2026: "switch to half the band")
+        from polybot import papertests as P
+        P.BRAIN_LIVE_WAY = "step"
+        q = {"bid": 0.49, "ask": 0.53, "nb": 10.0, "na": 10.0}
+        self.assertEqual({k: P.step_behind(q, (0.49, 0.51), 0.01, 0.50, 0.065)[k] for k in ("bid", "ask")}, {"bid": 0.48, "ask": 0.53})
+        out = P.step_behind(q, (0.45, 0.51), 0.01, 0.50, 0.045)  # (a tick under their 0.45 is 0.44: past the band, dropped)
+        self.assertEqual((out["nb"], out["ask"]), (0.0, 0.53))
+        self.assertIsNone(P.step_behind({"bid": 0.45, "ask": 0.55, "nb": 1.0, "na": 1.0}, (0.45, 0.55), 0.01, 0.50, 0.045))
+        with tempfile.TemporaryDirectory() as tmp:
+            P_, T = self._brain(tmp)
+            T.mm_read({"Yc1": self.BOOK}, self.T0)
+            placed = {(x[1], x[2]) for x in T.trader.log if x[0] == "place"}
+            self.assertTrue(placed)
+            bb = max(float(x["price"]) for x in self.BOOK["bids"])
+            self.assertTrue(all(px < bb - 1e-9 for _, px in placed), placed)  # (never at the others' best)
+            g = T.meta("step_guard")
+            self.assertEqual(g["trip"], 0)
+            # two fills each worse than $15 within 48 h: the first trip, half the markets
+            mid = T.mm["c1"]["mid"]
+            for i in range(2):
+                T.db.execute("INSERT INTO live_trades (ts, test, key, detail, cost, status) VALUES (?,?,?,?,?,?)",
+                             (self.T0 + 10 + i, "mm:step", "c1", json.dumps({"side": "buy", "price": mid + 0.10, "shares": 200.0}), 0.0, "filled"))
+            T.db.commit()
+            self.assertEqual(T._step_guard("mm:step", self.T0 + 60), 1)
+            # past STEP_TRIP2 since the switch: no new buys, only the owner restarts it
+            T.db.execute("INSERT INTO live_trades (ts, test, key, detail, cost, status) VALUES (?,?,?,?,?,?)",
+                         (self.T0 + 30, "mm:step", "c1", json.dumps({"side": "buy", "price": mid + 0.20, "shares": 200.0}), 0.0, "filled"))
+            T.db.commit()
+            self.assertEqual(T._step_guard("mm:step", self.T0 + 90), 2)
+            kinds = [r[0] for r in T.db.execute("SELECT kind FROM brain_events")]
+            self.assertIn("step_trip1", kinds)
+            self.assertIn("step_trip2", kinds)
+            T.live_orders.clear()
+            n = len(T.trader.log)
+            T.status["mm"]["ws"] = self.T0 + 600
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 600)
+            self.assertFalse([x for x in T.trader.log[n:] if x[0] == "place"])
 
     def _brain(self, tmp, markets=("c1",), n=1, **over):
         P, T = self._tests(tmp, markets, **over)

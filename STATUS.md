@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.507. The owner is in Vienna. Polymarket pays the
+Last updated 04.12.2026, at version 1.508. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -9,9 +9,21 @@ portfolio value until then.
 - The one robust lever: near → step (half the band, stepping aside after trades): +7.2-7.8 per $1k-day paired by
   market, 4 of 4 days, holds with the best 5 markets/events out; reproduced by 3 teams. It cuts a loss, it doesn't make a
   profit: absolute about -$1 to +$1 a day at $196 free, +$1-3 at ~$450. "Positive every day" is not reachable at $550.
-- **Waiting for the owner:** the switch near → step (an owner-only toggle, step capped one tick behind the best, the order
-  inside the $40 cap, a two-level stop: -$40 or 2 fills worse than -$15 in 48 h halves the markets, the second trip
-  stops buys; verdict by real fills against the lab's). S0 (skip mids 0.30-0.70) and honest card numbers: shadow / $0.
+- **The owner said yes, 04.12 ("תעבור לחצי אזור"):** built in 1.508 (below). S0 (skip mids 0.30-0.70) and honest card
+  numbers stay shadow / $0.
+
+## 1.508 (04.12.2026): real money quotes at half the band (the owner's yes, 04.12)
+- `BRAIN_LIVE_WAY = "step"` in `papertests.py`: the brain's real orders use the step way whatever its card says
+  (half the band, stepping aside after trades). Set it to None to give the choice back to the card.
+- Each side stays at least one tick behind the others' best (our own orders stripped); a side that would land past the
+  band's edge is not placed (`step_behind`).
+- A two-level stop (`_step_guard`, meta `step_guard`, counted from the switch: rewards paid + real fills marked at the mid):
+  1. net ≤ -$40, or 2 fills worse than -$15 within 48 h → half the markets (event `step_trip1`);
+  2. net ≤ -$65, or 2 more big fills after the first trip → no new buys, only sells (event `step_trip2`, a warning).
+     It stays until the owner restarts it.
+- Not built (the team's list, left for later): counting the resting order inside the $40 cap, ranking by step/min_size,
+  and a verdict card on real fills against the lab's. Its rule, set now: KEEP if real/lab fill $ ≤ 1.15 with ≥ 8 fills;
+  an early REVIEW if real fill $ is more than 2× the lab's at 3 days.
 
 ## 1.507 (04.12.2026): AI launches from the labs' own pages, in the shadow (`polybot/aiscan.py`, never trades)
 - **The owner, 04.12:** an outside advisor's "free primary-source AI/tech scanner": alert, and measure the price's reaction.

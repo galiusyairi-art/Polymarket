@@ -209,6 +209,22 @@ SHARE_EVERY = 300  # seconds between reads of the share Polymarket says our orde
 # What the lab hasn't shown yet is tested there (BRAIN_TESTS), its keep rule set beforehand, and the card's button pushes
 # what was proven and takes out what failed.
 BRAIN_BACK = 1  # ticks behind the best price
+# (1.508; the owner, 04.12.2026, after the second research round: "switch to half the band". Live "near" real quote fills
+#  lost about $7-12 a day against ~$5 paid since 1.12; half the band ("step": the middle of the reward's band, stepping
+#  aside after any trade) was +7.2-7.8 per $1k-day better paired by market, 4 of 4 days, with the best 5 markets or events
+#  out, reproduced by 3 teams; it cuts the loss, it doesn't make a profit by itself.) The live way is the code's word now,
+#  not the near card's push; with it, the round's guards:
+#   - step never rests at or through the others' best price: at most a tick behind it, a side dropped if that leaves
+#     the band (BRAIN_EDGE ticks inside its edge);
+#   - a two-level stop on real money since the switch (paid rewards + quote fills marked at the middle now; held-share
+#     sales aside): the first trip (STEP_TRIP1 or STEP_BIG_N fills each worse than STEP_BIG within 48 h) halves the
+#     markets; the second (STEP_TRIP2, or STEP_BIG_N more such fills after the first) stops new buys, sales and merges go
+#     on. Only the owner restarts it.
+BRAIN_LIVE_WAY = "step"
+STEP_TRIP1 = -40.0
+STEP_TRIP2 = -65.0
+STEP_BIG = -15.0
+STEP_BIG_N = 2
 BRAIN_EDGE = 1.5  # ticks inside the band's edge, at least (bands under 3 ticks: half a tick)
 BRAIN_CHEAP = ((0.12, 0.35), (0.65, 0.88))  # where only the cheap side is bid
 BRAIN_JUMP = 0.5  # of the band: a trade this far from the middle moves the price
@@ -756,6 +772,28 @@ def cheap_only(q, capital=MM_CAPITAL):
         return q
     mine = qmin(q["m1"], q["m2"], mid)
     q["share"] = mine / (mine + q["others"]) if mine + q["others"] > 0 else 0.0
+    return q
+
+
+def step_behind(q, ob, tick, mid, v):
+    """(1.508) A half-band quote kept off the others' best prices: the bid at most a tick under their best bid, the ask at
+    least a tick over their best ask; a side that this puts past BRAIN_EDGE ticks inside the band's edge is dropped
+    (nb/na 0). None when neither side is left."""
+    if not q or not ob or mid is None or v <= 0:
+        return q
+    bb, ba = ob
+    edge = (BRAIN_EDGE if v >= 3 * tick - 1e-9 else 0.5) * tick
+    q = dict(q)
+    if q.get("nb", 0) > 0 and bb:
+        q["bid"] = round(min(q["bid"], math.floor((bb - tick) / tick + 1e-9) * tick), 6)
+        if mid - q["bid"] > v - edge + 1e-9 or q["bid"] <= 0.001:
+            q["nb"] = 0.0
+    if q.get("na", 0) > 0 and ba:
+        q["ask"] = round(max(q["ask"], math.ceil((ba + tick) / tick - 1e-9) * tick), 6)
+        if q["ask"] - mid > v - edge + 1e-9 or q["ask"] >= 0.999:
+            q["na"] = 0.0
+    if q.get("nb", 0) <= 0 and q.get("na", 0) <= 0:
+        return None
     return q
 
 
@@ -1474,6 +1512,7 @@ class PaperTests:
                 mid = st["mid"]
                 s["mid"] = mid
                 s["others"] = st["others"]
+                s["ob"] = (st["bb"], st["ba"])  # (the others' best prices, ours taken out: step stays behind them)
                 self.db.execute("UPDATE mm_markets SET mid=? WHERE cid=?", (mid, m["cid"]))
                 for f in self.pending:
                     if f["cid"] == m["cid"]:
@@ -1678,6 +1717,9 @@ class PaperTests:
         with self.lock:
             want = {}
             picked = self._live_pick(var, W, stake, now)
+            guard = self._step_guard(key, now) if brain and qv == "step" else 0
+            if guard >= 1:
+                picked = picked[:max(1, len(picked) // 2)]  # (the first trip: half the markets)
             if W.get("safe"):
                 want = self._live_safe_want(picked, stake, now, key)
                 picked = []
@@ -1690,6 +1732,8 @@ class PaperTests:
                     # (the lab's own holding past its limit took a side out of its quote: real money has its own limit, below)
                     q = dict(q, nb=max(q["nb"], 1.0), na=max(q["na"], 1.0))
                     q = cheap_only(q) if use.get("cheap") else q
+                    if qv == "step":
+                        q = step_behind(q, s.get("ob"), s.get("tick") or 0.01, s.get("mid"), s["m"]["v"])
                 if not q or pause.get(s["m"]["cid"], 0) > now:
                     continue
                 net = self._live_net(s["m"]["cid"])
@@ -1728,6 +1772,8 @@ class PaperTests:
                         o["unload"] = k[0] in members
                 self._rs_unload(picked, want, stake, use)
                 self._rs_pull(picked + unload, use, now, want)
+        if brain and qv == "step" and guard >= 2:
+            want = {k: w for k, w in want.items() if k in sells}  # (the second trip: no new buys; sales go on)
         for k, o in list(self.live_orders.items()):
             self._live_check(k, o, now)
             if o.get("gone"):
@@ -2143,6 +2189,8 @@ class PaperTests:
         improved one's, if the owner improved it."""
         B = (W or {}).get("brain")
         if B:
+            if BRAIN_LIVE_WAY:
+                return BRAIN_LIVE_WAY
             return "near" if (B.get("use") or {}).get("near") else "step"
         way = ((W or {}).get("improve") or {}).get("way")
         return way if way in {v[0] for v in MM_VARIANTS} else var
@@ -3245,6 +3293,45 @@ class PaperTests:
                                     (ts, key, cid, json.dumps({"side": "sell" if sold == "yes" else "buy", "price": yes_px, "shares": n,
                                                                "sold": sold, "by": "owner"}), -n * px, "filled"))
         self.set_meta("owner_sales_2911", time.time())
+
+    def _step_guard(self, key, now):
+        """(1.508) The half-band switch's two-level stop: 0 none, 1 half the markets, 2 no new buys. Real money since the
+        switch: rewards paid plus the quote fills marked at the middle now (held-share sales aside)."""
+        g = self.meta("step_guard") or {}
+        if not g.get("since"):
+            g = {"since": now, "trip": 0}
+            self.set_meta("step_guard", g)
+            self._brain_event(now, None, "step_on", {"trip1": STEP_TRIP1, "trip2": STEP_TRIP2, "big": STEP_BIG})
+        if g.get("trip", 0) >= 2:
+            return 2
+        since = g["since"]
+        fills, big = 0.0, []
+        for ts, cid, detail in self.db.execute("SELECT ts, key, detail FROM live_trades WHERE test=? AND status='filled' AND ts>=?",
+                                               (key, since)).fetchall():
+            x = json.loads(detail or "{}")
+            if x.get("sold"):
+                continue
+            mid = (self.mm.get(cid) or {}).get("mid")
+            if mid is None:
+                continue
+            v = fill_pnl("buy" if x.get("side") in ("buy", "yes") else "sell", float(x.get("price") or 0), float(x.get("shares") or 0), mid)
+            fills += v
+            if v <= STEP_BIG:
+                big.append(ts)
+        paid = self.db.execute("SELECT COALESCE(SUM(paid), 0) FROM live_rew WHERE test=? AND day>=?", (key, _day(since))).fetchone()[0] or 0.0
+        net = paid + fills
+        g.update(net=round(net, 2), paid=round(paid, 2), fills=round(fills, 2), checked=now)
+        trip = g.get("trip", 0)
+        if trip < 1 and (net <= STEP_TRIP1 or sum(1 for t in big if t >= now - 48 * 3600) >= STEP_BIG_N):
+            trip, g["trip1_at"] = 1, now
+            self._brain_event(now, None, "step_trip1", {"net": round(net, 2), "big": len(big)})
+        if trip == 1 and (net <= STEP_TRIP2 or sum(1 for t in big if t >= g.get("trip1_at", now)) >= STEP_BIG_N):
+            trip, g["trip2_at"] = 2, now
+            self._brain_event(now, None, "step_trip2", {"net": round(net, 2), "big": len(big)})
+            log.warning("THE HALF-BAND SWITCH stopped new buys: net $%.2f since the switch", net)
+        g["trip"] = trip
+        self.set_meta("step_guard", g)
+        return trip
 
     def _brain_parts(self, W):
         """What of the brain is on in real money now: the ideas by the card's pushes, and its senses always."""
