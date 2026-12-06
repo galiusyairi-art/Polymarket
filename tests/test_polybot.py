@@ -10429,6 +10429,20 @@ class MentorVideoTest(unittest.TestCase):
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
         self.assertIn("'mentor_videos')", web)
 
+    def test_the_mentor_card_is_a_title_and_a_popup(self):
+        """1.518 (the owner, 06.12.2026): on the screen the title, what waits for him, and "פתח פירוט מלא"; the signals,
+        their status and the videos in a popup."""
+        page = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "static", "index.html"), encoding="utf-8").read()
+        card = page[page.index('id="ad-mentor-card"'):page.index('<div class="grid g2 section ad-not-mentor">')]
+        pop = card[card.index('id="mn-pop"'):]
+        for s in ('id="ad-mentor"', 'id="mn-text"', 'id="ad-mvid"', 'id="mv-paste"', 'id="mn-close"'):
+            self.assertIn(s, pop)  # (all of it inside the popup)
+        bar = card[:card.index('id="mn-pop"')]
+        self.assertIn('id="mn-open"', bar)
+        self.assertIn("פתח פירוט מלא", bar)
+        self.assertIn('id="ad-mentor-wait"', bar)
+        self.assertIn("ממתינים להחלטה שלך", page)
+
 
 class Mentor1516Test(unittest.TestCase):
     """1.516 (the owner's yes, 06.12.2026): his post announcing a video or a live session is information. "סרטון ממוקד

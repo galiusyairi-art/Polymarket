@@ -1203,6 +1203,9 @@ body.mode-live .live-bar { display: block; }
 .modal-card h2 { margin-top: 0; }
 .modal-card:has(.rr-study) { width: min(980px, 100%); }
 .modal-card:has(.rc-details) { width: min(860px, 100%); }
+.modal-card.mn-pop-card { width: min(860px, 100%); }
+.mn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mn-bar h2 { flex: 1 1 auto; }
 .modal-card:has(.stop-dlg) { width: min(620px, 100%); padding: 26px; }
 .stop-dlg { display: grid; gap: 16px; }
 .stop-dlg p { margin: 0 0 10px; color: var(--muted); }
@@ -1993,7 +1996,12 @@ html.atlas-on .tk-fab { display: block; }
       <div class="card section"><h2>🟢 בפנים עכשיו <small class="muted" id="ad-open-n" style="font-weight:500;font-size:13px"></small></h2><div class="table-wrap" id="ad-open"></div></div>
       <div class="card section"><h2>✅ נסגרו היום <small class="muted" id="ad-closed-n" style="font-weight:500;font-size:13px"></small></h2><div class="table-wrap" id="ad-closed"></div></div>
       <div class="card section hidden" id="ad-lane-live-card"><h2>🧩 ניהול אסטרטגיות · כסף אמיתי</h2><div class="scards a-lanes" id="lane-live"></div></div>
-      <div class="card section hidden" id="ad-mentor-card"><h2>🎓 האיתותים של המנטור <small class="muted" id="ad-mentor-n" style="font-weight:500;font-size:13px"></small></h2>
+      <!-- (1.518, the owner 06.12.2026: "only the title and a button for the full details; a popup with all the signals,
+           their status and the information") -->
+      <div class="card section hidden" id="ad-mentor-card"><div class="mn-bar"><h2 style="margin:0">🎓 האיתותים של המנטור <small class="muted" id="ad-mentor-n" style="font-weight:500;font-size:13px"></small></h2>
+        <span id="ad-mentor-wait"></span><button class="btn" id="mn-open">📋 פתח פירוט מלא</button></div>
+       <div class="modal hidden" id="mn-pop" role="dialog" aria-modal="true" aria-label="האיתותים של המנטור"><div class="modal-card mn-pop-card">
+        <div class="mn-bar" style="margin-bottom:10px"><h2 style="margin:0">🎓 האיתותים של המנטור</h2><button class="btn" id="mn-close" aria-label="סגור">✕ סגור</button></div>
         <div id="ad-mentor"></div>
         <details class="mn-paste"><summary><b>📋 הדבק הודעה של המנטור</b> <small class="muted">לבדוק מה המערכת מבינה, או לשלוח אותה כאיתות</small></summary>
           <textarea id="mn-text" placeholder="למשל: VRT מעל 240 אכנס חצי כמות"></textarea>
@@ -2003,7 +2011,8 @@ html.atlas-on .tk-fab { display: block; }
         <div id="ad-mvid" style="margin-top:14px"></div>
         <details class="mn-paste"><summary><b>📋 הדבק תמליל של סרטון</b> <small class="muted">כשיוטיוב חוסם את השרת: מתחת לסרטון ← "...עוד" ← "הצגת תמליל", מסמנים הכל ומעתיקים</small></summary>
           <input id="mv-link" placeholder="קישור לסרטון" dir="ltr" style="width:100%;margin-bottom:6px"><textarea id="mv-text" placeholder="התמליל, עם הזמנים"></textarea>
-          <div class="eq-actions" style="justify-content:flex-start"><button class="btn primary" id="mv-paste">📥 שמור וקרא</button></div></details></div>
+          <div class="eq-actions" style="justify-content:flex-start"><button class="btn primary" id="mv-paste">📥 שמור וקרא</button></div></details>
+       </div></div></div>
       <div class="grid g2 section ad-not-mentor">
         <div class="card"><h2>🌍 השוק במשפט</h2><div id="ad-market"></div></div>
         <div class="card"><h2>📰 חדשות חשובות</h2><div id="ad-news"></div></div>
@@ -5927,6 +5936,9 @@ function renderMentor(A) {
   if (!show) return;
   const sigs = (M.signals || []).filter((x) => x.status !== "ignored");
   $("ad-mentor-n").textContent = M.last ? `הודעה אחרונה ${clock(M.last)}` : "";
+  // (1.518: on the screen only the title; what waits for the owner said in it, so nothing is missed)
+  const nWait = sigs.filter((x) => x.status === "waiting").length;
+  setHtml($("ad-mentor-wait"), nWait ? `<span class="chip promising">🟡 ${nWait} ממתינים להחלטה שלך</span>` : "");
   const S = A.settings || {};
   const head = !S.mentor_on ? '<div class="a-banner" style="margin-bottom:8px">המסחר לפי המנטור כבוי (הגדרות ← החיבור למערכת המסחר). ההודעות נרשמות, לא נכנסים.</div>'
     : !M.inbox ? '<div class="a-banner" style="margin-bottom:8px">עוד לא מחובר מקור של הודעות מהדיסקורד (חסר MENTOR_INBOX_TOKEN בשרת). בינתיים אפשר להדביק הודעה למטה.</div>' : "";
@@ -5999,6 +6011,8 @@ document.addEventListener("click", async (e) => {
   }
   if (y) { if (await post("/api/atlas/mentor/decide", { id: y.dataset.mnYes, yes: true, size: y.dataset.size ? Number(y.dataset.size) : null, choice: y.dataset.choice || null })) { toast("📤 בוצע"); loadAtlas(); } return; }
   if (n) { if (await post("/api/atlas/mentor/decide", { id: n.dataset.mnNo, yes: false })) { toast("✓ דולג"); loadAtlas(); } return; }
+  if (e.target.closest("#mn-open")) { $("mn-pop").classList.remove("hidden"); return; }
+  if (e.target.closest("#mn-close") || e.target.id === "mn-pop") { $("mn-pop").classList.add("hidden"); return; }
   if (e.target.closest("#mn-dry")) {
     const r = await post("/api/atlas/mentor/text", { text: $("mn-text").value, dry: true });
     if (r) setHtml($("mn-dry-out"), `<b>המערכת מבינה:</b> ${esc(r.what)}`);
@@ -9532,6 +9546,8 @@ function confirmDialog(title, html, { okText = "כן, אני בטוח", okClass 
   });
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("modal").classList.contains("hidden")) $("m-cancel").click(); });
+// (1.518) Escape closes the mentor's popup (a confirm opened over it closes first)
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").classList.contains("hidden") && $("mn-pop") && !$("mn-pop").classList.contains("hidden")) $("mn-pop").classList.add("hidden"); }, { capture: true });  // (before the confirm's own: it sees it still open)
 // What a save confirmation shows: only the settings that changed, as "before ← after".
 // Returns null when nothing changed (the caller then says so instead of asking).
 function changesHtml(rows) {

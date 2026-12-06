@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.517. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.518. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -163,6 +163,14 @@ the session's scratchpad atlas1506/.
   ≥ 95% of the numbers shown are right in a hand check of 5, and the asset and side of his Discord entries were named in
   the video ≥ 15 points more often than by his last 3 days' entries. Not built if: captions missing for 2+ of the
   first videos, the fetch needs the owner's Google cookie or a paid proxy, or most levels are only drawn.
+
+## 1.518 (06.12.2026): the mentor's card is a title and a popup
+- **The owner, 06.12:** "I don't want all the signals on the screen like this: the title and a button for the full
+  details; a popup with all the signals, the status and the information". On the tab: the title, the last message's time,
+  "🟡 N ממתינים להחלטה שלך" when any wait, and "📋 פתח פירוט מלא". The popup: the signals with their buttons, the paste
+  box, the videos' card and the transcript paste box. Escape or ✕ closes it.
+- **The first video from Fly (06.12, 16:09 UTC):** YouTube refused the server ("blocking requests from your IP"), as the
+  team foresaw. The paste box works; the Gemini way waits for the owner's choice (and a team check).
 
 ## 1.517 (06.12.2026): his videos' plan on the mentor's tab, INFORMATION only (`polybot/mentor_video.py`)
 - **The owner, 06.12:** checked his videos: YouTube has Hebrew automatic captions on each, his numbers in them right
