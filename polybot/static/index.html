@@ -1531,6 +1531,8 @@ tr.st-paused td:not(.sact) { opacity: .7; } tr.st-out td:not(.sact), tr.st-off t
   box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 10px 14px; cursor: pointer; transition: opacity .4s, transform .4s; font-size: 14px; }
 .ttoast.down { border-inline-start-color: var(--bad); }
 .ttoast b.big { font-size: 15px; }
+/* (1.513) the 🐸 Deribit pilot's money in: its amount big, the total small */
+.ttoast.drb-win .drb-amt { display: block; font-size: 30px; font-weight: 800; line-height: 1.15; color: var(--good); letter-spacing: -.5px; }
 .ttoast small { display: block; color: var(--muted); margin-top: 2px; }
 .ttoast.out { opacity: 0; transform: translateY(-8px); }
 .ttoast { animation: ttin .35s ease-out; }
@@ -7752,10 +7754,12 @@ function drbRender() {
   const S = D.summary, St = D.settings, c = (x) => x == null ? "–" : `${(x * 100).toFixed(1)}¢`;
   const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
   const side = (s) => s === "yes" ? "כן" : "לא";
+  // (1.513: real money's own stop, made before the pilot's switch, still refuses its buys: said, never silent)
+  const blocked = St.live && D.stopped ? `<div class="a-banner" style="margin:8px 0 0">⚠️ דרביט דלוק, אבל הקניות שלו ייחסמו: המסחר בכסף אמיתי עצור: ${esc(D.stopped)}. תגיד לי ואבדוק מה לשחרר.</div>` : "";
   const state = St.live ? '<span class="chip good">🟢 פועל בכסף אמיתי</span>' : St.off_why && St.first_live ? `<span class="chip bad">⏹ כבוי: ${esc(St.off_why)}</span>` : '<span class="chip">⚪ כבוי: רק על הנייר</span>';
   const ctl = `<div class="card drb-ctl"><div class="row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
       <h2 style="margin:0;margin-inline-end:auto">🐸 דרביט · כסף אמיתי</h2>${state}
-      <button class="btn ${St.live ? "danger" : "primary"}" data-drb-live="${St.live ? 0 : 1}">${St.live ? "⏹ לכבות" : "▶ להדליק בכסף אמיתי"}</button></div>
+      <button class="btn ${St.live ? "danger" : "primary"}" data-drb-live="${St.live ? 0 : 1}">${St.live ? "⏹ לכבות" : "▶ להדליק בכסף אמיתי"}</button></div>${blocked}
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px">
       <label>סכום לכל אות ($)<br><input id="drb-stake" type="number" min="1" max="50" step="1" value="${St.stake}" style="width:90px"></label>
       <label>תקציב = ההפסד המקסימלי ($)<br><input id="drb-budget" type="number" min="5" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
@@ -12251,6 +12255,65 @@ function tradeToast(b) {
   setTimeout(() => el.classList.add("out"), 12000);
   setTimeout(() => el.remove(), 12500);
 }
+// (1.513, the owner, 06.12.2026: "a toast with the sound of a cash register opening each time Deribit brings us money:
+// how much it brought now, big; how much in total, small") a real position of the 🐸 Deribit pilot settled at a profit.
+// The ones already there when the page opens aren't new; one settled while the page was away shows if under 10 minutes
+// old. The sound follows the trades' sound switch (🔔).
+let drbSeen = null;
+function drbWinToasts(s) {
+  const D = s.drb;
+  if (!D) return;
+  const wins = D.wins || [];
+  if (drbSeen === null) { drbSeen = new Set(wins.map((w) => w.id)); return; }
+  const now = Date.now() / 1000 + clockOffset;
+  const fresh = wins.filter((w) => !drbSeen.has(w.id));
+  fresh.forEach((w) => drbSeen.add(w.id));
+  const shown = fresh.filter((w) => now - w.ts < 600);
+  if (!shown.length) return;
+  const amt = shown.reduce((a, w) => a + w.pnl, 0);
+  let box = $("trade-toasts");
+  if (!box) { box = document.createElement("div"); box.id = "trade-toasts"; document.body.appendChild(box); }
+  const el = document.createElement("div");
+  el.className = "ttoast drb-win";
+  const what = shown.map((w) => `${esc(w.cur)} ${w.side === "yes" ? "מעל" : "לא מעל"} ${Number(w.strike).toLocaleString("en-US")}`).join(" · ");
+  el.innerHTML = `<b class="big">🐸 דרביט הכניס כסף</b><span class="drb-amt">${signedUsd(amt)}</span>
+    <small>סה"כ מאז שהתחיל: <b class="${D.total >= 0 ? "pos" : "neg"}">${signedUsd(D.total)}</b></small>
+    <small>${what}${shown.length > 1 ? ` (${shown.length} עסקאות)` : ""} · לחיצה: לטאב דרביט</small>`;
+  el.addEventListener("click", () => { el.remove(); if (typeof showTab === "function") showTab("deribit"); });
+  box.prepend(el);
+  playKaching();
+  setTimeout(() => el.classList.add("out"), 15000);
+  setTimeout(() => el.remove(), 15500);
+}
+// A cash register opening, made here in the browser: the drawer's mechanical clack (a short burst of filtered noise),
+// then the bell's bright "ching" (two high partials, a fast strike and a ring), and a few coins.
+function playKaching(force) {
+  if (!force && !bowlOn()) return;
+  bowlReady();
+  const ctx = bowlCtx; if (!ctx || ctx.state !== "running") return;
+  const t0 = ctx.currentTime + 0.03, out = ctx.createGain();
+  out.gain.value = 0.5; out.connect(ctx.destination);
+  const noise = (at, len, freq, q, amp) => {
+    const n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = buf; f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q; g.gain.value = amp;
+    src.connect(f); f.connect(g); g.connect(out); src.start(at);
+  };
+  noise(t0, 0.07, 1800, 0.8, 0.9);          // the clack
+  noise(t0 + 0.09, 0.05, 900, 1.2, 0.6);    // the drawer's slide
+  const ting = (at, freq, amp, ring) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(amp, at + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + ring);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + ring + 0.05);
+  };
+  const b = t0 + 0.16;  // the bell
+  [[2093, 0.35, 1.4], [2637, 0.25, 1.2], [4186, 0.08, 0.6], [5274, 0.05, 0.4]].forEach(([f, a, r]) => ting(b, f, a, r));
+  [[3520, 0.06, 0.12], [3951, 0.05, 0.1], [3136, 0.05, 0.1]].forEach(([f, a, r], i) => ting(b + 0.28 + i * 0.07, f, a, r));  // coins
+}
 // The lock guard, a trial (the owner, 31.10.2026): on each round real money holds, the moment the other side turns
 // cheap enough to lock at least the set profit a pair, the system buys it by itself. Off until switched on here.
 // The exit's shadow on the taker rules (the owner, 23.11.2026, of Try A's $10 losses): nothing is sold; three ways of
@@ -12435,6 +12498,7 @@ function render(s) {
   state = s;
   clockOffset = s.now - Date.now() / 1000;
   try { liveTradeToasts(s); } catch (e) { console.error(e); }
+  try { drbWinToasts(s); } catch (e) { console.error(e); }
   try { renderLiveFit(s.livefit); } catch (e) { console.error(e); }
   try { renderFinal(s); } catch (e) { console.error(e); }
   try { renderGuard(s); } catch (e) { console.error(e); }

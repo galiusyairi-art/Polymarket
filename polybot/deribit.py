@@ -331,6 +331,16 @@ class Deribit:
         return {"start": CARDS_START, "days": round(days, 2), "need_days": CARDS_DAYS, "max_days": CARDS_MAX, "need_n": CARDS_MIN_N, "cards": out}
 
     # --- the tab ---
+    def wins(self, now=None, days=2):
+        """(1.513, the owner, 06.12.2026: "a toast with a cash register's sound each time Deribit brings us money") its
+        real positions settled at a profit in the last days, and its realised total since it began: for the page's toast."""
+        now = now or time.time()
+        with self.lock:
+            rows = self.db.execute("SELECT id, settled, pnl, cur, strike, side FROM drb_live WHERE status='filled' AND pnl > 0 "
+                                   "AND settled >= ? ORDER BY settled", (now - days * 86400,)).fetchall()
+        return {"wins": [{"id": r[0], "ts": r[1], "pnl": round(r[2], 2), "cur": r[3], "strike": r[4], "side": r[5]} for r in rows],
+                "total": round(self.realised(), 2)}
+
     def view(self, now=None):
         now = now or time.time()
         s = self.settings()
@@ -383,8 +393,16 @@ class Deribit:
                        "pnl": None if r[13] is None else round(self._pnl(r) * 100, 1)} for r in sig[-15:]][::-1]
         st = (getattr(self.T, "status", {}) or {}).get("ladder", {})
         cash = t.balance() if t and t.configured() else None
+        try:  # (1.513: real money's own stop refuses every buy of the pilot: the tab says so)
+            stop = t.stopped() if t and hasattr(t, "stopped") else None
+        except Exception:
+            stop = None
+        why = {"daily_loss": "ההפסד היומי של הכסף האמיתי הגיע לתקרה", "region": "פולימרקט חוסמת הוראות מהמיקום של השרת"}
+        stopped = None if not stop else (why.get(stop.get("reason")) or "עצירה של הכסף האמיתי") if isinstance(stop, dict) else "עצירת חירום או הגבלה"
+        if stopped and isinstance(stop, dict) and stop.get("ts"):
+            stopped += time.strftime(" (מאז %d.%m %H:%M UTC)", time.gmtime(float(stop["ts"])))
         return {
-            "now": now, "settings": s, "wallet": cash is not None, "cash": cash,
+            "now": now, "settings": s, "wallet": cash is not None, "cash": cash, "stopped": stopped,
             "summary": {"realised": round(realised, 2), "open_n": len(open_), "open_cost": round(open_cost, 2),
                         "budget_used": round(used, 2), "budget_left": round(max(0.0, s["budget"] - used), 2),
                         "orders": len(tried), "filled": len(filled), "fill_rate": round(len(filled) / len(tried), 3) if tried else None,

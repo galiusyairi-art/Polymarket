@@ -8801,6 +8801,14 @@ class Engine:
             return None
         return {"seconds": (ts[0] - ts[-1]) / (len(ts) - 1), "trades": len(ts)}
 
+    def _drb_wins(self):
+        try:
+            d = getattr(self.papertests, "deribit", None)
+            return d.wins() if d is not None else None
+        except Exception as e:
+            log.warning("deribit wins: %s", e)
+            return None
+
     def state(self):
         """Everything the dashboard shows, as one JSON-ready dict."""
         now = time.time()
@@ -8909,6 +8917,7 @@ class Engine:
                 "analysis": self.analysis,
                 "readiness": self.readiness,
                 "notify": self.notifier.status(),
+                "drb": self._drb_wins(),  # (1.513: the 🐸 Deribit pilot's wins, for the cash register's toast)
                 "live": {"status": self.live.status(), "total": live_total, "today": live_today,
                          # (would: at the price the order was sent at; book: at the price the book really had when
                          #  it arrived, which is what a refused order could have been bought at)

@@ -17110,6 +17110,16 @@ class PaperTestsTest(unittest.TestCase):
             self.assertEqual(sorted(redeemed), ["c2", "c4", "c5"])  # (only the wins: back to cash)
             v = T.deribit.view(now + 7 * 86400)
             self.assertEqual((v["summary"]["filled"], v["summary"]["open_n"], v["summary"]["settled"]), (6, 0, 6))
+            # (1.513) the cash register's toast: the wins settled, and the realised total
+            w = T.deribit.wins(now + 7 * 86400)
+            self.assertEqual(len(w["wins"]), 3)
+            self.assertAlmostEqual(sum(x["pnl"] for x in w["wins"]), 12.0 / 0.40 - 12.0, places=1)
+            self.assertAlmostEqual(w["total"], 12.0 / 0.40 - 12.0 - 15.0, places=1)
+            self.assertEqual(T.deribit.wins(now + 10 * 86400)["wins"], [])  # (two days on: not new any more)
+            self.assertIsNone(v["stopped"])
+            T.trader.stopped = lambda: {"ts": now, "reason": "daily_loss"}
+            self.assertIn("ההפסד היומי", T.deribit.view(now + 7 * 86400)["stopped"])
+            T.trader.stopped = lambda: None
             self.assertTrue(v["settings"]["live"])
             self.assertEqual({c["key"] for c in v["cards"]["cards"]}, {"cluster", "sides", "fillable", "depth", "live"})
             self.assertTrue(v["daily"] and v["monthly"])
@@ -17126,8 +17136,11 @@ class PaperTestsTest(unittest.TestCase):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()
         for x in ('data-tab="deribit"', 'id="tab-deribit"', "function drbRender(", "function drbBars(", '"/api/deribit/set"', "data-drb-live",
-                  "📅 גרף יומי", "🗓️ גרף חודשי", "🔬 מחקר: מה לבדוק כדי לשפר"):
+                  "📅 גרף יומי", "🗓️ גרף חודשי", "🔬 מחקר: מה לבדוק כדי לשפר",
+                  # (1.513: its money in, a toast with a cash register's sound, from anywhere on the page)
+                  "function drbWinToasts(", "function playKaching(", "try { drbWinToasts(s); }", "🐸 דרביט הכניס כסף"):
             self.assertIn(x, page)
+        self.assertIn('"drb": self._drb_wins()', open(os.path.join(root, "engine.py"), encoding="utf-8").read())
         web = open(os.path.join(root, "web.py"), encoding="utf-8").read()
         self.assertIn('"/api/deribit"', web)
         self.assertIn('"כסף אמיתי רק באישור"', web)

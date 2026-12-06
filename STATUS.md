@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 04.12.2026, at version 1.512. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.513. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.513 (06.12.2026): Deribit's money in, a toast with a cash register (the owner switched the 🐸 pilot to real money, 06.12)
+- Each real Deribit position settled at a profit: a toast anywhere on the page, the amount big, the total since it began
+  (net, realised) small, with a cash register sound made in the browser (it follows the trades' 🔔 sound switch). State
+  key `drb` (`Deribit.wins`: wins settled in the last 2 days, and the realised total).
+- The Deribit tab warns when real money's own stop (the day's loss limit, a region block) is saved: `buy_token` refuses
+  every buy then, whatever the pilot's switch. Unlike the maker, the pilot doesn't ignore a stop made before its switch;
+  changing that is real money and waits for the owner.
+- On 06.12 14:58 UTC: no real order yet (drb_live empty); the last signal was 12:51 UTC. About 4 signals a day.
 
 ## 1.512 (04.12.2026): the mentor as he says it, as fast as it can (the owner's answers, 04.12), real money
 - Gold goes through GLD (was GDX, the miners); NASDAQ (his futures, long or short) through TQQQ (beta bounds 2.5-3.3).
