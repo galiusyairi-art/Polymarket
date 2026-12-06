@@ -9274,10 +9274,10 @@ class MentorRulesTest(unittest.TestCase):
             self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "done")
             m = gw.mentor_orders[-1]
             self.assertEqual((m["symbol"], m["action"], m["qty"], m["entry"], m["trail_pct"], m["stop"]),
-                             ("BITX", "BUY", 20, ("limit", 50.25), 5.0, 47.5))  # $1,000 / $50; IBKR's 5% trailing stop; a limit (1.510)
+                             ("BITX", "BUY", 20, ("limit", 50.25), 15.48, 42.26))  # $1,000 / $50; trailing from his 83,200 (1.520); a limit (1.510)
             self.assertAlmostEqual(m["tp"], round(50 * math.exp(2 * math.log(95_000 / 90_500)), 2))
             o = next(o for o in A._get("ibkr")["orders"].values() if o.get("strategy") == "mentor")
-            self.assertEqual((o["side"], o["trail_pct"], o["proxy"]["of"], o["proxy"]["under"], o["proxy"]["stop"]), ("long", 5.0, "BTC", 90_500.0, 83_200.0))
+            self.assertEqual((o["side"], o["trail_pct"], o["proxy"]["of"], o["proxy"]["under"], o["proxy"]["stop"]), ("long", 15.48, "BTC", 90_500.0, 83_200.0))
             self.assertAlmostEqual(o["his_stop"], round(50 * (83_200 / 90_500) ** 2, 2))
 
     def test_before_and_after_the_session_a_marketable_limit(self):
@@ -9351,11 +9351,12 @@ class MentorRulesTest(unittest.TestCase):
             A, gw, t0 = self._setup(tmp)
             self._proxy_prices(A, {"BTC-USD": 90_000.0})
             gw.prices["BITX"] = 40.0
-            s = A.mentor.receive("ביטקוין שורט\nכניסה מיידית\nסיכון 0.25% מהתיק\nSTOP\n95000\nTP\n80000", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.receive("ביטקוין שורט\nכניסה מיידית\nסיכון 0.25% מהתיק\nSTOP\n92222\nTP\n80000", "Raz Gamliel", now=t0, run=False)
             s = A.mentor.execute(s["id"], t0)
             self.assertEqual(s["status"], "done", s.get("why"))
             m = gw.mentor_orders[-1]
-            # SELL to open; 0.25% of $10,500 at the 5% trailing stop's distance ($2 a share); its stop a buy, above
+            # SELL to open; its trailing stop a buy at his 92,222 mapped to BITX (2x: 40 x (92,222/90,000)^2 = 42), trailing
+            # at that distance (5%, 1.520); 0.25% of $10,500 at that distance ($2 a share)
             self.assertEqual((m["action"], m["qty"], m["entry"], m["stop"], m["trail_pct"]), ("SELL", 13, ("limit", 39.8), 42.0, 5.0))
             self.assertAlmostEqual(m["tp"], round(40 * (80_000 / 90_000) ** 2, 2))
             self._fill_all(A, gw, t0 + 30)
@@ -9865,9 +9866,9 @@ class MentorSafetyTest(unittest.TestCase):
             self.assertIn("NVDA", s1["why"])
             self.assertEqual(A.mentor.execute(s2["id"], t0 + 130)["status"], "done")
             m = gw.mentor_orders[-1]
-            # 0.25% of $10,500 at the 5% trailing stop's distance ($8 a share); his stop 144 recorded only
+            # the trailing stop from his 144, 10% under 160 (1.520); 0.25% of $10,500 at that distance ($16 a share)
             self.assertEqual((m["symbol"], m["action"], m["qty"], m["entry"], m["stop"], m["tp"], m["trail_pct"]),
-                             ("NVDA", "BUY", 3, ("limit", 160.8), 152.0, 229.0, 5.0))
+                             ("NVDA", "BUY", 1, ("limit", 160.8), 144.0, 229.0, 10.0))
             self.assertEqual(self._rec(A, "NVDA")["his_stop"], 144.0)
             # a bare one whose numbers differ is not his correction's
             s3 = A.mentor.receive(bare.replace("229", "240"), "Raz Gamliel", now=t0 + 200)
@@ -10002,7 +10003,7 @@ class MentorRealDaysTest(unittest.TestCase):
             self.assertEqual(s["status"], "done", s.get("why"))
             m = gw.mentor_orders[-1]
             # a marketable limit over the ask; 0.1% of $10,500 at the 5% trailing stop's distance ($4 a share): 2 shares
-            self.assertEqual((m["action"], m["entry"], m["qty"], m["stop"], m["trail_pct"]), ("BUY", ("limit", round(80.02 * 1.005, 2)), 2, 76.0, 5.0))
+            self.assertEqual((m["action"], m["entry"], m["qty"], m["stop"], m["trail_pct"]), ("BUY", ("limit", round(80.02 * 1.005, 2)), 2, 79.18, 1.02))
             # the bracket IBKR gets: a LMT parent, the TRAIL LIMIT its child (what Error 328 asks)
             ids = iter(range(1, 9))
             parent, st, tp, oca = mentor_bracket(m["action"], m["qty"], m["entry"], m["trail_pct"], m["tp"], m["stop"], trail_offset(80.0), lambda: next(ids))
@@ -10501,6 +10502,133 @@ class Mentor1516Test(unittest.TestCase):
         self.assertNotEqual(_mentor_mod.parse("סרטונית ביטקוין").get("video"), True)  # (a word only whole)
 
 
+class Mentor1520Test(unittest.TestCase):
+    """1.520 (the owner, 06.12.2026: "enter by his exact signal; his stop, points, a price or a percent, only trailing"):
+    his side only from his own word, his assets only as words, "סטופ 7%" a percent, the trailing stop from his stop."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+    _closes = staticmethod(MentorRulesTest._closes)
+    _rec = staticmethod(MentorSafetyTest._rec)
+
+    def _p(self, text):
+        p = _mentor_mod.parse(text)
+        return p["kind"], p["symbol"], p["side"]
+
+    def test_his_side_is_his_own_word(self):
+        self.assertEqual(self._p("זהב לונג, מי שבשורט שיצא"), ("enter", "GLD", "long"))
+        self.assertEqual(self._p("כולם בשורט על הנסדק ואני נכנס לונג"), ("enter", "TQQQ", "long"))
+        self.assertEqual(self._p("AMD נכנס לונג, מי שבשורט שיזהר"), ("enter", "AMD", "long"))
+        self.assertEqual(self._p("זהב שורט, מי שבלונג שיצא"), ("enter", "GLD", "short"))
+        p = _mentor_mod.parse("TSLA לונג ולא שורט")  # (the side he negates is not his)
+        self.assertEqual((p["kind"], p["side"], p["review"]), ("enter", "long", None))
+        p = _mentor_mod.parse("TSLA לונג, לא שורט")  # (a "not" of its own still waits for the owner, as before)
+        self.assertEqual((p["side"], p["review"]), ("long", "שלילה לפני הכיוון"))
+        p = _mentor_mod.parse("TSLA לונג, NVDA שורט")
+        self.assertEqual(p["kind"], "unclear")
+        p = _mentor_mod.parse("גם לונג וגם שורט על TSLA")
+        self.assertEqual((p["kind"], p["review"]), ("unclear", "גם לונג וגם שורט בהודעה: הכיוון שלך"))
+        self.assertNotEqual(self._p("הדאו בשורט כבר מאתמול")[0], "enter")
+
+    def test_the_chaos_reviews_texts(self):
+        self.assertEqual(self._p("נסדק נכנסים לשורט\nכניסה מיידית\nסיכון 0.35 אחוז מהתיק\nסטופ 500 נקודות"),
+                         ("enter", "TQQQ", "short"))
+        self.assertEqual(self._p("זהב ושורט\nכניסה מיידית\nסיכון 0.2 אחוז מהתיק\nסטופ 1.5%")[2], "short")
+        p = _mentor_mod.parse("השורט שלי בזהב, מוסיף חצי כמות")  # (never a default long)
+        self.assertEqual((p["kind"], p["review"]), ("unclear", "הכיוון לא ברור מההודעה: הכיוון שלך"))
+        p = _mentor_mod.parse("זהב שורט ולא לונג\nכניסה מיידית\nסיכון 0.2 אחוז מהתיק\nSTOP 4100")
+        self.assertEqual((p["kind"], p["side"], p["review"]), ("enter", "short", None))
+        p = _mentor_mod.parse("ודאו שיש לכם סטופ. זהב לונג\nכניסה מיידית\nסיכון 0.2 אחוז מהתיק\nSTOP 3650")
+        self.assertEqual((p["kind"], p["symbol"]), ("enter", "GLD"))
+        p = _mentor_mod.parse("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 1,5%\nיעד 3%")
+        self.assertEqual((p["stop_pct"], p["tp"], p["tp_pts"]), (1.5, None, None))
+        self.assertEqual(self._p("נאסד\u05f4ק לונג"), ("enter", "TQQQ", "long"))
+        self.assertEqual(self._p("US100 שורט"), ("enter", "TQQQ", "short"))
+
+    def test_no_second_sale_beside_ibkrs_stop_at_his(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            o = {"side": "long", "stop": 48.0, "his_stop": 48.0}
+            self.assertIsNone(A.mentor._his_past(o, 47.0, t0))  # (IBKR's stop is at his: its exit)
+            o = {"side": "long", "stop": 47.0, "his_stop": 48.0}  # (his moved closer by the owner's yes: the watchdog's)
+            self.assertEqual(A.mentor._his_past(o, 47.5, t0), (47.5, 48.0))
+            o = {"side": "short", "stop": 52.0, "his_stop": 52.0}
+            self.assertIsNone(A.mentor._his_past(o, 53.0, t0))
+
+    def test_a_stop_inside_the_spread_waits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.6, 50.4)  # (a 1.6% spread: a stop under 3.2% waits)
+            s = A.mentor.receive("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 49", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "waiting", s.get("why"))
+            self.assertEqual(gw.mentor_orders, [])
+
+    def test_his_assets_are_words(self):
+        self.assertEqual(_mentor_mod.parse("נפטרתי מחצי כמות")["symbol"], None)
+        self.assertEqual(_mentor_mod.parse("השוק בדאון טרנד, נכנס בזהירות")["symbol"], None)
+        self.assertEqual(_mentor_mod.tickers("זהב לונג, אין וודאות"), ["GOLD"])  # (his 04.12 14:05: "דאו" in "וודאות")
+        self.assertEqual(_mentor_mod.parse("יש לסגור, אין וודאות")["symbol"], None)
+        self.assertEqual(_mentor_mod.tickers("בזהב ובנסדק"), ["GOLD", "NASDAQ"])
+        self.assertEqual(self._p("NAS100 לונג"), ("enter", "TQQQ", "long"))  # (never the stock NAS)
+        self.assertEqual(_mentor_mod.tickers("US30 שורט, S&P לונג, M2K"), ["US30", "SPX", "M2K"])
+        self.assertEqual(_mentor_mod.parse("US30 שורט")["asset"], "future")
+        self.assertEqual(_mentor_mod.tickers("$NVDA לונג ב10AM"), ["NVDA"])
+
+    def test_a_stop_in_percent(self):
+        for text in ("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 7%",
+                     "IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 7 אחוז"):
+            p = _mentor_mod.parse(text)
+            self.assertEqual((p["kind"], p["stop"], p["stop_pts"], p["stop_pct"]), ("enter", None, None, 7.0), text)
+            self.assertIn("סטופ 7%", _mentor_mod.describe(p))
+        self.assertEqual(_mentor_mod.parse("IONQ לונג סטופ 48")["stop"], 48.0)
+        self.assertEqual(_mentor_mod.parse("נסדק שורט סטופ 500 נקודות")["stop_pts"], 500.0)
+
+    def test_the_trailing_stop_from_his_percent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 7%", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            m = gw.mentor_orders[-1]
+            # IBKR's trailing stop at his 7% under 50 (46.5), trailing 7%; 0.1% of $10,500 at 7% ($3.5 a share): 3
+            self.assertEqual((m["action"], m["qty"], m["stop"], m["trail_pct"]), ("BUY", 3, 46.5, 7.0))
+            self.assertEqual((self._rec(A, "IONQ")["his_stop"], self._rec(A, "IONQ")["trail_pct"]), (46.5, 7.0))
+
+    def test_a_tight_stop_of_his_keeps_the_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 49", "Raz Gamliel", now=t0, run=False)
+            self.assertEqual(A.mentor.execute(s["id"], t0)["status"], "done")
+            m = gw.mentor_orders[-1]
+            # trailing 2% from his 49; the size at the setting's 5% as before (never bigger for a tight stop): 4 shares
+            self.assertEqual((m["qty"], m["stop"], m["trail_pct"]), (4, 49.0, 2.0))
+
+    def test_a_distance_out_of_bounds_waits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.95, 50.05)
+            s = A.mentor.receive("IONQ לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nסטופ 49.95", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "waiting")
+            self.assertIn("ממתין לאישור שלך", s["why"])
+            self.assertEqual(gw.mentor_orders, [])
+
+    def test_a_short_through_gld_from_his_percent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"GC=F": 4000.0}, beta=1.0, now=t0)
+            gw.prices["GLD"], gw.book["GLD"] = 370.0, (369.95, 370.05)
+            s = A.mentor.receive("זהב שורט\nכניסה מיידית\nסיכון 0.2 אחוז מהתיק\nסטופ 2%", "Raz Gamliel", now=t0, run=False)
+            s = A.mentor.execute(s["id"], t0)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            m = gw.mentor_orders[-1]
+            self.assertEqual((m["symbol"], m["action"], m["stop"], m["trail_pct"]), ("GLD", "SELL", 377.4, 2.0))
+
+
 class Mentor1512Test(unittest.TestCase):
     """1.512 (the owner, 04.12.2026: "100% what the mentor says, as fast as possible"): gold through GLD and NASDAQ through
     TQQQ on their live funds' prices, his stop honoured (IBKR's 5% trailing kept as the net), his stop moved by the
@@ -10526,7 +10654,13 @@ class Mentor1512Test(unittest.TestCase):
             self.assertIn("total", s["result"]["ms"])  # (how long it took, said)
             self._fill_all(A, gw, t0 + 30)
             o = self._rec(A, "IONQ")
-            self.assertEqual((o["his_stop"], o["stop"]), (48.0, 47.5))  # (his, and IBKR's trailing 5% under it: the net)
+            self.assertEqual((o["his_stop"], o["stop"]), (48.0, 48.0))  # (IBKR's trailing stop starts at his: 1.520)
+            A.quotes["IONQ"] = {"price": 47.9, "ts": t0 + 40, "bars": [], "source": "ibkr"}
+            self.assertEqual((A.mentor.guard(t0 + 40), A.mentor.guard(t0 + 44)), ([], []))  # (IBKR's stop is at his: its exit)
+            st = A._get("ibkr")  # (his stop moved closer by the owner's yes: past it, the watchdog's)
+            st["orders"][o["key"]]["his_stop"] = 48.0
+            st["orders"][o["key"]]["stop"] = 47.0
+            A._set("ibkr", st)
             t = t0 + 100
             A.quotes["IONQ"] = {"price": 48.2, "ts": t, "bars": [], "source": "ibkr"}
             self.assertEqual(A.mentor.guard(t), [])

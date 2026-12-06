@@ -1,8 +1,25 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.519. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.520. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.520 (06.12.2026): the mentor by his exact signal; his stop, trailing (the owner's words, 06.12), real money
+- His stop, in points, a price or now a percent ("סטופ 7%", "7 אחוז", "1,5%"; before, "7%" was read as a price of 7), is
+  where IBKR's trailing stop starts (mapped to the ETF), and it trails at his distance. With no stop of his: 5% as before.
+  A distance under 0.3% (or under twice the spread) or over 25% waits for the owner. The size is at the larger of his
+  distance and 5%: never bigger than before; with his real ~2% stops a trade risks ~40% of the "סיכון X%" he names
+  (a question for the owner).
+- The watchdog no longer sells beside IBKR's stop at the same level (a double exit, the chaos review); it still acts on a
+  stop of his moved closer by the owner's yes. A stop of his moved away (the owner's yes) leaves IBKR's at his first.
+- The parser (bugs found in the review, none in his 27 real messages): his side only from his own word ("שורט", "לשורט",
+  "ושורט"), never "מי שבשורט" / "כולם בשורט"; a side word not his own form ("השורט שלי") on an entry waits for the owner,
+  never a default long; both sides: waits; "לונג ולא שורט" is long. Hebrew assets only as words ("נפטרתי" no oil, "דאון" /
+  "וודאות" / "ודאו" no Dow); NAS100 / US100 → TQQQ, US30, S&P, M2K one name each; "נאסד״ק" with gershayim; "יעד 3%" no
+  price of 3.
+- Open, for the owner: stock shorts and the futures with no fund yet (S&P → SPXL, Dow → UDOW, Russell → TNA, oil → USO, the
+  team's mapping, scratchpad fut/etf.md); his clear stop moves automatic instead of the mail's buttons; sizing at his
+  distance.
 
 ## 1.514 (06.12.2026): the cash register with the browser's tab hidden (the owner: "even when I'm not on the tab")
 - On every tab of the page the toast comes with the page's own look (2 s; 30 s in Atlas). With the browser's tab hidden

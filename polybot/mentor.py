@@ -18,8 +18,9 @@ The owner's rules of 01.12.2026 (1.493):
   sells the ETF itself). His levels are the underlying's: a trigger watches the underlying's own price (Yahoo, every
   POLL seconds while one is armed); his target (and his stop, shown) are mapped to the ETF by the ETF's beta to it
   (etf_now x exp(beta x ln(level / underlying_now)), the slope of 60 days' daily log returns, once a day);
-- every trade's stop is IBKR's own trailing stop of mentor_trail_pct (5%), whatever stop he gives (his is recorded,
-  for information). A risk of the account he names sizes the trade by that stop: net_liq x risk / (price x 5%);
+- every trade's stop is IBKR's own trailing stop: since 1.520 (the owner, 06.12.2026) it starts at HIS stop (points, a
+  price or a percent, mapped to the ETF) and trails at his distance; with no stop of his, mentor_trail_pct (5%). A risk
+  of the account he names sizes the trade by the larger of the two distances: net_liq x risk / (price x distance);
 - by New York's sessions: always a marketable limit (in the regular session too since 1.510: IBKR attaches a TRAIL
   LIMIT only to a limit parent), one that may fill outside the regular hours; the stop and the target active there
   too. Outside them (the night, the weekend, a holiday) a signal is "queued" and sent when the pre-market opens; a
@@ -36,8 +37,8 @@ the queue honours the settings and lets go an entry older than 6 hours, past his
 - gold through GLD (was GDX: the miners, not gold); NASDAQ (his futures) through TQQQ, long or short. Gold's and NASDAQ's
   price now is their live fund's at IBKR (GLD, QQQ) times the ratio measured at one moment (Yahoo's futures are ~10
   minutes late): a trigger and a stop are on the second's price;
-- HIS stop honoured: the watchdog takes a trade out when the price stays past his stop HIS_FOR seconds; IBKR's 5%
-  trailing stop stays on it as the net (and still sizes the trade). His stop moved ("סטופ לכניסה", "להזיז את הסטופ
+- HIS stop honoured: the watchdog takes a trade out when the price stays past his stop HIS_FOR seconds (since 1.520
+  only when IBKR's trailing stop is not already at it: a stop of his moved closer by the owner's yes). His stop moved ("סטופ לכניסה", "להזיז את הסטופ
   N נקודות") waits for the owner, the mail's buttons (a signed link: /m/act), and moves it on the trades he names;
 - his messages not in his full template go by themselves (the owner); a message unclear, one with a question mark, a
   "not", a risk out of range waits, its buttons in the mail; an unclear one is never approved as a default long;
@@ -69,7 +70,7 @@ PROXIES = {"GOLD": ("GLD", "GC=F", 1.0), "BTC": ("BITX", "BTC-USD", 2.0), "ETH":
            "SILVER": ("AGQ", "SI=F", 2.0), "NASDAQ": ("TQQQ", "NQ=F", 3.0)}
 # (his other names for them, in English)
 PROXY_ALIAS = {"BTCUSD": "BTC", "MBT": "BTC", "XAUUSD": "GOLD", "GC": "GOLD", "MGC": "GOLD", "SI": "SILVER",
-               "NQ": "NASDAQ", "MNQ": "NASDAQ", "NAS100": "NASDAQ"}
+               "NQ": "NASDAQ", "MNQ": "NASDAQ", "NAS100": "NASDAQ", "US100": "NASDAQ"}
 PROXY_NAMES = {"GOLD": "זהב", "BTC": "ביטקוין", "ETH": "אתריום", "SILVER": "כסף", "NASDAQ": 'נאסד"ק'}
 # (1.512) An underlying's price now from a fund IBKR streams in real time (Yahoo's gold and NASDAQ futures are ~10 minutes
 # late): the fund's price x the underlying's own ratio to it, measured at one moment (RATIO_EVERY)
@@ -85,7 +86,8 @@ ASSETS = {"ביטקוין": "BTC", "ביטקויין": "BTC", "ביטכוין": 
           "כסף מתכת": "SILVER", "נסדק": "NASDAQ", "נאסדק": "NASDAQ", 'נאסד"ק': "NASDAQ", "נסדאק": "NASDAQ",
           "אס אנד פי": "SPX", "אסנדפי": "SPX", "דאו": "DOW", "ראסל": "RUSSELL", "נפט": "OIL"}
 FUTURES = {"BTC", "ETH", "GOLD", "SILVER", "NASDAQ", "SPX", "DOW", "RUSSELL", "OIL", "ES", "MES", "NQ", "MNQ", "YM",
-           "MYM", "RTY", "M2K", "GC", "MGC", "SI", "CL", "MCL", "MBT", "XAUUSD", "BTCUSD", "US30", "NAS100", "SPX500"}
+           "MYM", "RTY", "M2K", "GC", "MGC", "SI", "CL", "MCL", "MBT", "XAUUSD", "BTCUSD", "US30", "NAS100", "SPX500",
+           "US500", "US2000", "SP500"}
 NOT_TICKERS = {"STOP", "TP", "SL", "EVERYONE", "HERE", "ATH", "ATL", "EMA", "SMA", "MA", "VWAP", "RSI", "MACD", "ATR",
                "AM", "PM", "OK", "LOL", "THE", "AND", "OR", "IF", "IN", "OUT", "LONG", "SHORT", "BUY", "SELL", "RISK",
                "TARGET", "ENTRY", "USD", "NYSE", "SEC", "FOMC", "CPI", "PPI", "FED", "ETF", "IPO", "CEO", "AI", "TPS",
@@ -101,8 +103,8 @@ REDUCE = re.compile(r"מפחית|הפחתתי|אפחית|מוריד כמות|ה�
 ENTER = re.compile(r"נכנסתי|אכנס|נכנס|בפנים|כניסה|קניתי|קונה|אקנה|הוספתי|מוסיף|אוסיף|לונג|שורט|כמות")
 ABOVE = re.compile(r"(?:מעל|פריצה של|פריצת|אם יפרוץ את|אם יפרוץ|אם תפרוץ|מעבר ל)\s*ל?-?\s*\$?" + NUM)
 BELOW = re.compile(r"(?:מתחת|אם לא תחזיק|אם לא יחזיק|שבירה של|שבירת|אם ישבור|אם תשבור|אם ירד מתחת|אם תרד מתחת)\s*ל?-?\s*\$?" + NUM)
-STOP = re.compile(r"(?:\bSTOP\b|\bSL\b|סטופ)\s*:?\s*-?\s*" + NUM + r"\s*(נקודות|נק'?)?", re.I)
-TP = re.compile(r"(?:\bTP\d?\b|טייק(?: פרופיט)?|יעד)\s*:?\s*-?\s*" + NUM + r"\s*(נקודות|נק'?)?", re.I)
+STOP = re.compile(r"(?:\bSTOP\b|\bSL\b|סטופ)\s*:?\s*-?\s*" + NUM + r"\s*(נקודות|נק'?|%|אחוז(?:ים)?)?", re.I)
+TP = re.compile(r"(?:\bTP\d?\b|טייק(?: פרופיט)?|יעד)\s*:?\s*-?\s*" + NUM + r"\s*(נקודות|נק'?|%|אחוז(?:ים)?)?", re.I)
 # (the label and its number may be on lines of their own: "סטופ\n144"; and his risk with no % sign: "סיכון 0.25 מהתיק",
 #  1.496. \s takes the line breaks)
 # (1.510, his signals of 03-04.12.2026: "סיכון 0.15 אחוז מהתיק", "סיכון 0. 1 אחוז מהתיק": the word for percent, a space
@@ -123,6 +125,12 @@ LAST = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיצ
 TRADE = re.compile(r"עסק|כניסה|הוספה|פוזיציה|הזמנה|איתות|טרייד|שורט|לונג")
 # (1.510, the chaos review: what adds risk and goes by itself is his full template only; these wait for the owner)
 NEG_SIDE = re.compile(r"(?<![א-ת])(?:לא|אל)\s+(?:ל|ב)?(?:שורט|לונג|להיכנס|נכנס|אכנס|לקנות|קונה)")
+NEG_SAID = re.compile(r"(?<![א-ת])ו?(?:לא|אל)\s+(?:ל|ב)?(?:שורט|לונג)")  # (the side he negates is not his: 1.520)
+# (1.520, the chaos review of 06.12.2026: "זהב לונג, מי שבשורט שיצא" was a GLD short. His side is a word of its own, "שורט" /
+#  "לונג"; "בשורט", "שבשורט", "הלונגים" are about others' or past trades, never his order. Both of his: the owner's)
+SIDE_SHORT = re.compile(r"(?<![א-ת])[ול]?שורט(?![א-ת])")
+SIDE_LONG = re.compile(r"(?<![א-ת])[ול]?לונג(?![א-ת])")
+SIDE_OTHER = re.compile(r"[א-ת]+(?:שורט|לונג)[א-ת]*|(?:שורט|לונג)[א-ת]+")
 STOP_MOVE = re.compile(r"סטופ לכניסה|STOP\S*\s+ל?כניסה|סטופים\s+ל?כניסה|מזיז|מצמצם|ברייק ?איבן|נקודת הכניסה"
                        # (1.510: "זהב יש לעדכן סטופ ל 10 נקודות מהכניסה", 04.12.2026, was read as a full-size long)
                        r"|(?:לעדכן|עדכון|מעדכן|נעדכן|עדכנו|עדכנתי|להזיז|הזזת|הזיזו)\s+(?:את\s+)?(?:ה)?(?:סטופ|STOP|SL)", re.I)
@@ -151,7 +159,7 @@ def _rnum(s):
 
 
 def _clean(text):
-    text = re.sub(r"https?://\S+", " ", text or "")
+    text = re.sub(r"https?://\S+", " ", text or "").replace("\u05f4", '"').replace("\u05f3", "'")
     text = re.sub(r"<[@#:][^>]*>|@everyone|@here|@\w+", " ", text)
     return text
 
@@ -160,10 +168,18 @@ def tickers(text):
     """The stocks (and the futures he names in Hebrew) a message names, in order. A ticker of one or two
     letters counts only in capitals (his "be" is a word as often as Bloom Energy)."""
     out = []
+    text = re.sub(r"(?<![א-ת])ו?ודאו(?![א-ת])", " ", text)  # ("ודאו שיש לכם סטופ": make sure, never the Dow; 1.520)
     for word, sym in ASSETS.items():
-        if word in text:
-            out.append((text.index(word), sym))
-    for m in re.finditer(r"(?<![A-Za-z$])\$?([A-Za-z]{1,5})(?![A-Za-z])", text):
+        # (1.520: a word of its own, with his prefixes ("בזהב", "והנסדק"); "נפטרתי" is no oil, "דאון" no Dow)
+        m = re.search(r"(?<![א-ת])[ובהלמשכ]{0,3}" + re.escape(word) + r"(?![א-ת])", text)
+        if m:
+            out.append((m.start(), sym))
+    # (1.520: a name with digits is one name, "NAS100" never the stock NAS, "US30" never US; "S&P" never S and P)
+    for m in re.finditer(r"(?<![A-Za-z0-9])(M2K|US30|US100|US500|US2000|NAS100|SPX500|SP500)(?![A-Za-z0-9])", text, re.I):
+        out.append((m.start(), m.group(1).upper()))
+    for m in re.finditer(r"(?<![A-Za-z])S\s?&\s?P(?![A-Za-z])", text, re.I):
+        out.append((m.start(), "SPX"))
+    for m in re.finditer(r"(?<![A-Za-z0-9$&])\$?([A-Za-z]{1,5})(?![A-Za-z0-9&])", text):
         w = m.group(1)
         if len(w) <= 2 and not w.isupper():
             continue
@@ -199,26 +215,33 @@ def parse(text, context=None):
     syms = tickers(t)
     out = {"kind": "info", "symbol": None, "asset": "stock", "side": "long", "size": size_of(t), "trigger": None,
            "stop": None, "stop_pts": None, "tp": None, "tp_pts": None, "risk_pct": None, "detailed": False}
-    m = STOP.search(t)
-    if m:
-        out["stop_pts" if m.group(2) else "stop"] = _num(m.group(1))
+    out["stop_pct"] = None
+    m = STOP.search(re.sub(r"(\d),(\d{1,2})(?!\d)", r"\1.\2", t))  # ("1,5%" is 1.5)
+    if m:  # (1.520: "סטופ 7%" is 7% from the price, never a price of 7; the owner: "as he says it")
+        unit = m.group(2) or ""
+        out["stop_pct" if unit.startswith(("%", "אחוז")) else "stop_pts" if unit else "stop"] = _num(m.group(1))
     m = TP.search(t)
-    if m:
+    if m and not (m.group(2) or "").startswith(("%", "אחוז")):  # ("יעד 3%" is no price of 3: left out, 1.520)
         out["tp_pts" if m.group(2) else "tp"] = _num(m.group(1))
     m = RISK.search(t)
     if m:
         out["risk_pct"] = _rnum(m.group(1) or m.group(2))
-    if "שורט" in t:
+    said = NEG_SAID.sub(" ", t)  # ("לונג ולא שורט": the side he negates is not his)
+    shorts, longs = bool(SIDE_SHORT.search(said)), bool(SIDE_LONG.search(said))
+    if shorts and not longs:
         out["side"] = "short"
-    out["side_said"] = "שורט" in t or "לונג" in t
+    out["side_said"] = shorts or longs
+    if shorts and longs:
+        out["both_sides"] = True
     m = ABOVE.search(t)
     if m:
         out["trigger"] = {"dir": "above", "price": _num(m.group(1))}
     m = BELOW.search(t)
     if m and not out["trigger"]:
         out["trigger"] = {"dir": "below", "price": _num(m.group(1))}
-    out["detailed"] = bool((out["stop"] or out["stop_pts"]) and (out["risk_pct"] or "כניסה" in t))
-    action = "exit" if EXIT.search(t) else "reduce" if REDUCE.search(t) else "enter" if ENTER.search(t) else None
+    out["detailed"] = bool((out["stop"] or out["stop_pts"] or out["stop_pct"]) and (out["risk_pct"] or "כניסה" in t))
+    action = ("exit" if EXIT.search(t) else "reduce" if REDUCE.search(t)
+              else "enter" if ENTER.search(SIDE_OTHER.sub(" ", t)) else None)  # ("הדאו בשורט כבר" is no entry: 1.520)
     # (1.510) his cancel comes first ("זהב ביטול שורט" names a side, never an entry); a way out said in the negative, or a
     # cancel of his stop / target, is no action: it waits for the owner
     if CANCEL.search(t) and not CANCEL_LEG.search(t):
@@ -237,7 +260,7 @@ def parse(text, context=None):
         action = None
     if action == "enter" and ADD.search(t) and (out["detailed"] or out["side_said"] or out["size"] is not None):
         out["add"] = True  # ("מחזיר סטופ לכניסה" is no add: an add names its side, its size, or is a detailed signal)
-    out["template"] = bool(("כניסה" in t or out["trigger"]) and (out["stop"] or out["stop_pts"]) and out["risk_pct"])
+    out["template"] = bool(("כניסה" in t or out["trigger"]) and (out["stop"] or out["stop_pts"] or out["stop_pct"]) and out["risk_pct"])
     if action in (None, "enter") and not out["template"] and STOP_MOVE.search(t):
         action = None  # (1.510: a stop moved is never an entry; it waits for the owner as "unclear", with its reason)
         # (1.512: one with its stop said and its distance (points, or his entry itself) is a stop moved, "stop": for the
@@ -257,14 +280,14 @@ def parse(text, context=None):
     if INFO.search(t) and not out["detailed"]:
         return out
     if (VIDEO.search(text or "") and action is None and not out["template"] and not out["detailed"] and not out["trigger"]
-            and out["size"] is None and not any(out[k] for k in ("stop", "stop_pts", "tp", "tp_pts", "risk_pct"))):
+            and out["size"] is None and not any(out[k] for k in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct"))):
         out["video"] = True  # (1.516: a video / live post with nothing of a trade in it: information, never entry buttons)
         return out
     if not syms and context and action in ("exit", "reduce", "cancel", "stop"):
         syms = [context]
         out["assumed"] = context
     if not syms:
-        if out["detailed"] or (action == "enter" and any(out[k] for k in ("stop", "stop_pts", "tp", "tp_pts", "risk_pct", "trigger", "size"))):
+        if out["detailed"] or (action == "enter" and any(out[k] for k in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct", "trigger", "size"))):
             out.update(kind="unclear", no_symbol=True)
         return out
     # (1.512: "נסדק יש לסגור שורט, מעדיף להתמקד בזהב": a way out of the one he leaves; the one he turns to (right after the
@@ -284,6 +307,12 @@ def parse(text, context=None):
         out.update(kind="unclear", symbols=syms)
         return out
     out["kind"] = action or ("enter" if out["detailed"] else "unclear")
+    if out["kind"] == "enter" and out.get("both_sides"):  # (1.520: "לונג" and "שורט" both his words: the owner's side)
+        out.update(kind="unclear", review="גם לונג וגם שורט בהודעה: הכיוון שלך")
+    elif out["kind"] == "enter" and not out["side_said"] and SIDE_OTHER.search(t):
+        # (1.520, the chaos review: "השורט שלי בזהב, מוסיף" / "עוברים להשורט": a side word not his own form is never a
+        #  default long)
+        out.update(kind="unclear", review="הכיוון לא ברור מההודעה: הכיוון שלך")
     return out
 
 
@@ -300,7 +329,7 @@ def describe(p):
     who = f"המחיר של {PROXY_NAMES.get(p['underlying'], p['underlying'])}" if p.get("asset") == "proxy" else "המחיר"
     when = f" כש{who} {'עובר את ' if trig['dir'] == 'above' else 'יורד מתחת ל-'}{trig['price']:g}" if trig else ""
     if p.get("no_symbol"):
-        nums = [f"סיכון {p['risk_pct']:g}%" if p.get("risk_pct") else "", f"סטופ {p['stop'] or p['stop_pts']:g}" if p.get("stop") or p.get("stop_pts") else "",
+        nums = [f"סיכון {p['risk_pct']:g}%" if p.get("risk_pct") else "", _his_stop_words(p),
                 f"יעד {p['tp'] or p['tp_pts']:g}" if p.get("tp") or p.get("tp_pts") else ""]
         return f"כניסה בלי סימבול ({' · '.join(x for x in nums if x) or 'בלי מספרים'}): {NO_SYMBOL}"
     if p["kind"] == "unclear":
@@ -332,14 +361,20 @@ def describe(p):
             size or ("לפי הסיכון שלו" if p.get("risk_pct") else "כמות מלאה")]
     if p.get("risk_pct"):
         bits.append(f"סיכון {p['risk_pct']:g}% מהתיק")
-    if p.get("stop") or p.get("stop_pts"):  # (his, for information: the stop is always a trailing one, 1.493)
-        bits.append((f"הסטופ שלו {p['stop']:g}" if p.get("stop") else f"הסטופ שלו {p['stop_pts']:g} נקודות") + " (למידע)")
+    if _his_stop_words(p):  # (1.520, the owner: his stop is where the trailing stop starts, and it trails at his distance)
+        bits.append(_his_stop_words(p) + ", נגרר מהמרחק שלו")
     if p.get("tp") or p.get("tp_pts"):
         bits.append(f"יעד {p['tp']:g}" if p.get("tp") else f"יעד {p['tp_pts']:g} נקודות")
-    if p.get("asset") == "proxy" and any(p.get(k) for k in ("stop", "stop_pts", "tp", "tp_pts")):
+    if p.get("asset") == "proxy" and any(p.get(k) for k in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts")):
         bits.append(f"המחירים של {PROXY_NAMES.get(p['underlying'], p['underlying'])}")
-    bits.append("סטופ נגרר")
+    if not _his_stop_words(p):
+        bits.append("סטופ נגרר")
     return " · ".join(bits) + when
+
+
+def _his_stop_words(p):
+    return (f"סטופ {p['stop']:g}" if p.get("stop") else f"סטופ {p['stop_pts']:g} נקודות" if p.get("stop_pts")
+            else f"סטופ {p['stop_pct']:g}%" if p.get("stop_pct") else "")
 
 
 class Retry(ValueError):
@@ -382,6 +417,7 @@ class Mentor:
     RETRY_FOR = 3600  # seconds a queued / armed signal is tried again (no gateway, no fresh price; then an error, said)
     QUEUE_MAX = 72 * 3600  # seconds a queued signal may wait (1.496): an exit
     QUEUE_ENTRY_MAX = 6 * 3600  # and an entry (1.510, the chaos review: a Friday night's entry is not Monday's)
+    HIS_PCT = (0.3, 25.0)  # (1.520) his stop's distance the trailing stop takes alone; outside it waits for the owner
     MOVED = 0.03  # a queued / armed entry is let go when the price moved this much since (his message; an armed one's level)
     HIS_FOR = 3  # (1.512) seconds the price stays past HIS stop before his trade is taken out (one stray tick isn't it)
     WATCH_FOR = 120  # seconds the price may stay past a position's stop (and its limit) before the watchdog takes it out
@@ -534,7 +570,7 @@ class Mentor:
                 log.warning("mentor videos queue: %s", e)
         return sig
 
-    NUMBERS = ("stop", "stop_pts", "tp", "tp_pts", "risk_pct")
+    NUMBERS = ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct")
 
     # ---------- the owner's decision, in the mail (1.512) ----------
     def choices(self, sig):
@@ -646,7 +682,8 @@ class Mentor:
         """His stop moved (1.512), by the owner's yes: for each of his trades it names, open at IBKR, the level from his
         entry (the underlying's price at his message; else ours at our entry) by his points, mapped to the fund as the
         entry's stop was (the fund's price and the underlying's then, the beta), kept on the record ("his_stop"); the
-        watchdog (guard) takes the trade out when the price passes it. IBKR's trailing stop stays under it."""
+        watchdog (guard) takes the trade out when the price passes it. IBKR's trailing stop stays where it was (1.520: at
+        his first stop): a stop of his moved closer is the watchdog's, one moved away is still IBKR's first."""
         mv = sig.get("move") or {}
         S = self.a.settings()
         mode = S.get("ibkr_mode", "paper")
@@ -918,7 +955,7 @@ class Mentor:
         prefetch() read (NoPrice when a level needs an underlying's price there isn't)."""
         k = -1 if sig.get("side") == "short" else 1
         proxy = sig.get("asset") == "proxy"
-        if proxy and not any(sig.get(x) for x in ("stop", "stop_pts", "tp", "tp_pts")):
+        if proxy and not any(sig.get(x) for x in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts")):
             try:  # (no level of his to map: the underlying's price only kept, never a reason not to enter)
                 u = self.under_now(sig["under_symbol"], now, fetch=False)
             except NoPrice:
@@ -930,7 +967,8 @@ class Mentor:
             m = lambda lvl: price * math.exp(b["beta"] * math.log(lvl / u))
         else:
             u, b, m = price, None, (lambda lvl: lvl)
-        his = sig.get("stop") or (u - k * sig["stop_pts"] if sig.get("stop_pts") else None)
+        his = sig.get("stop") or (u - k * sig["stop_pts"] if sig.get("stop_pts") else
+                                  u * (1 - k * sig["stop_pct"] / 100) if sig.get("stop_pct") else None)
         tp_u = sig.get("tp") or (u + k * sig["tp_pts"] if sig.get("tp_pts") else None)
         if his is not None and (his - u) * k >= 0:
             return {"skip": f"הסטופ שלו ({his:,.2f}) כבר {'מתחת ל' if k < 0 else 'מעל ל'}מחיר עכשיו ({u:,.2f}): לא נכנסים"}
@@ -1130,8 +1168,21 @@ class Mentor:
             if not R and abs(now_u / base - 1) > self.MOVED:
                 return {"status": "skipped", "why": f"המחיר זז {abs(now_u / base - 1):.1%} מאז {'הרמה שלו' if was == 'armed' else 'ההודעה'}"
                         f" ({base:,.2f} → {now_u:,.2f}): לא נכנסים באיחור"}
-        pct = self.trail_pct()
-        per = price * pct / 100  # (what a share loses at the trailing stop from the entry)
+        # (1.520, the owner, 06.12.2026: "the stop where he says it, in points, a price or a percent, only trailing". The
+        #  trailing stop starts at his stop (mapped to the ETF) and trails at his distance; with no stop of his, the
+        #  setting's. The size stays at the larger of the two distances: never bigger than before for a tight stop of his)
+        pct = base_pct = self.trail_pct()
+        his = lv.get("his_stop")
+        if his and (price - his) * k > 0:
+            pct = round((price - his) * k / price * 100, 2)
+            # (the chaos review: a distance inside the spread's room could put the stop past the fill: it waits)
+            spread = (q["ask"] - q["bid"]) / price * 100 if q.get("ask") and q.get("bid") and q["ask"] > q["bid"] else 0.0
+            lo = max(self.HIS_PCT[0], round(2 * spread, 2))
+            if not lo <= pct <= self.HIS_PCT[1] and not sig.get("owner_ok"):
+                return {"status": "waiting", "why": f"הסטופ שלו במרחק {pct:g}% מהמחיר ({his:,.2f} מול {price:,.2f}), מחוץ "
+                        f"ל-{lo:g}-{self.HIS_PCT[1]:g}%: ממתין לאישור שלך"}
+            pct = min(max(pct, self.HIS_PCT[0]), self.HIS_PCT[1])
+        per = price * max(pct, base_pct) / 100  # (what a share may lose, for the size)
         size, risk_cap = S.get("live_size") or 0, S.get("live_risk") or 0
         if sig.get("risk_pct"):  # (his risk of the account, at the trailing stop's distance: the owner, 01.12.2026)
             worth = (a.status.get("ibkr_acct") or {}).get("net_liq") or 0
@@ -1146,13 +1197,13 @@ class Mentor:
         cap = float(S.get("mentor_max_risk_pct") or 0.5)
         if sig.get("add") and not sig.get("owner_ok") and qty >= 1:  # (his lots in it together, at the trailing stop's distance)
             worth = (a.status.get("ibkr_acct") or {}).get("net_liq") or 0
-            held = sum((o.get("filled") or o.get("qty") or 0) * (o.get("entry") or o.get("ref") or price) * (o.get("trail_pct") or pct) / 100 for o in mine)
+            held = sum((o.get("filled") or o.get("qty") or 0) * (o.get("entry") or o.get("ref") or price) * max(o.get("trail_pct") or base_pct, base_pct) / 100 for o in mine)
             if not worth or held + qty * per > worth * cap / 100 + 1e-6:
                 return {"status": "waiting", "why": f"הוספה: הסיכון שלו ב-{sym} יחד (${held + qty * per:,.0f}) מעל {cap:g}% מהתיק: ממתין לאישור שלך"}
         if qty < 1:
             return {"status": "skipped", "why": f"פחות ממניה אחת: מניה עולה ${price:,.2f}, הסכום לטרייד ${size:,.0f}"
                     + (f", הסיכון המקסימלי ${risk_cap:,.0f}" if risk_cap else "")}
-        stop = _tick(price * (1 - k * pct / 100))  # (where IBKR's trailing stop starts)
+        stop = _tick(price * (1 - k * pct / 100))  # (where IBKR's trailing stop starts: his stop, when he gave one)
         offset = trail_offset(price)  # (its limit: this far past the stop)
         act = "SELL" if short else "BUY"
         # (1.510: a marketable limit in the regular session too. IBKR attaches a TRAIL LIMIT only to a limit or a stop-limit
@@ -1588,6 +1639,10 @@ class Mentor:
         """(1.512) Is the price past HIS stop on this trade? (the price, the level) or None. A proxy's on the
         underlying's live price against his level in it; else (or without it) the fund's price against his level mapped."""
         k = -1 if o.get("side") == "short" else 1
+        if o.get("stop") and o.get("his_stop") and (o["stop"] - o["his_stop"]) * k >= -0.01:
+            # (1.520, the chaos review: IBKR's trailing stop starts at his (and only tightens): its exit is the one, a
+            #  market sale beside it at the same level could sell twice; the 2 minutes' watchdog stays the net)
+            return None
         px = o.get("proxy") or {}
         if px.get("stop") and px.get("symbol"):
             u = self._under_live(px["symbol"], now)
@@ -1722,7 +1777,8 @@ class Mentor:
             label = LABEL[s["status"]] + (f": {name} {'מעל' if T['dir'] == 'above' else 'מתחת ל-'}{T['price']:,.2f}" if T else "")
             q = self.a.quotes.get(s.get("symbol") or "")
             rows.append({"key": f"mn:{s['id']}", "mn": s["id"], "symbol": s.get("symbol") or "?", "side": s.get("side") or "long",
-                         "qty": None, "kind": "trigger" if T else "market", "entry": None, "trail": pct, "target": None,
+                         "qty": None, "kind": "trigger" if T else "market", "entry": None,
+                         "trail": None if _his_stop_words(s) else pct, "his": _his_stop_words(s) or None, "target": None,
                          "sent": s["ts"], "stop": None, "price": q and q.get("price"), "state": s["status"], "label": label,
                          "strategy": "mentor", "why": s.get("what")})
         return rows
