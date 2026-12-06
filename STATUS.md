@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.520. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.521. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -488,8 +488,12 @@ the session's scratchpad atlas1506/.
   - In live mode, Atlas sends no automatic commands while the gateway is "refused", so it never cuts
     off a pending approval.
   - The owner's button is unchanged.
-- **1.488, approved by the owner, NOT DEPLOYED YET.** It goes out by hand on **Sunday 6.12 at 20:00 Israel
-  (18:00 UTC, 13:00 New York)**, when the owner can approve once. To deploy: run "Deploy IB Gateway"
+- **1.488 DEPLOYED 06.12.2026 19:30 UTC** (the owner's yes, run 47691795444): the volume `ibgw_settings` created (arn,
+  1 GB), the machine replaced (847795f2237578), one IB Key approval by the owner, logged in 19:33 UTC, /gwz up 19:34.
+  Not yet seen: the ".> Settings volume" line and "cold restarted at" (`ibgw-logs.yml` prints only the last 60 lines,
+  from 19:32; its artifact has them all, but this session's network can't download it). The real proof: the next
+  daily auto restart (23:45 New York) and the PAUSE test come back with no approval. The PAUSE test waits for the
+  owner's go-ahead. It went out by hand on **Sunday 6.12** (planned for 20:00 Israel), when the owner could approve once. To deploy: run "Deploy IB Gateway"
   (`ibgw-deploy.yml`) with `workflow_dispatch`, ref `claude/quirky-clarke-s5rno5`. The changes:
   - A Fly volume `ibgw_settings` mounted at `/home/ibgateway/tws_settings` (`TWS_SETTINGS_PATH`). The
     deploy workflow creates it, and flyctl replaces the machine on the first deploy with `[mounts]`.
