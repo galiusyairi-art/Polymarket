@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.516. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.517. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -163,6 +163,22 @@ the session's scratchpad atlas1506/.
   ≥ 95% of the numbers shown are right in a hand check of 5, and the asset and side of his Discord entries were named in
   the video ≥ 15 points more often than by his last 3 days' entries. Not built if: captions missing for 2+ of the
   first videos, the fetch needs the owner's Google cookie or a paid proxy, or most levels are only drawn.
+
+## 1.517 (06.12.2026): his videos' plan on the mentor's tab, INFORMATION only (`polybot/mentor_video.py`)
+- **The owner, 06.12:** checked his videos: YouTube has Hebrew automatic captions on each, his numbers in them right
+  ("50,000", "1 ל-12", "2%"), some levels only pointed at ("לאזורים האלה"). "כן, תבנה את גרסה 1".
+- **What it does:** a YouTube link in his message (`mentor.receive`, after the signal is saved, in a try) queues the
+  video. Its own thread (`atlas-mentor-videos`, every minute) reads its Hebrew captions (youtube-transcript-api 1.2.5; at
+  once, then 30 min and 2 h later; refused 3 times: "blocked", and the owner pastes the transcript on the tab). One
+  Claude reading a video (Opus 5.5, ~$0.05-0.15, in the research's cost ledger and its daily cap; no tools, the transcript
+  is data). The code keeps an item only with its quote in the transcript word for word; its level only if that number is
+  in the quote; a level > 10% from the price now marked "suspect"; an item ends at its horizon or 5 trading days.
+- **Never:** nothing of it reaches `parse` / `decide` / an order / Atlas (a test reads the module's code for any of it).
+- **The card** (rules of 06.12 above): after 20 videos or 8 weeks: transcripts ≥ 80%, the owner's ✓ / ✗ ≥ 95% right
+  over ≥ 5 videos, his entries' asset and side named by a live item ≥ 15 points above his own last 3 days'. Otherwise
+  closed. Read: `?view=atlas_orders` → `mentor_videos`.
+- **Open:** whether YouTube refuses Fly's address (the first video will say). If it does: the paste box, or Gemini
+  reading the link (a key the owner would set as a Fly secret), the owner's choice.
 
 ## 1.506 (04.12.2026): structural arbitrage in the shadow (`polybot/arb.py`, no orders of any kind)
 - **The owner, 04.12:** an outside advisor's "structural & logical arbitrage engine", shadow first; "after 48 hours, if

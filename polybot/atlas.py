@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from .marketdays import close_hm, in_session, is_trading_day, next_trading_day, prev_trading_day
-from . import backfill, big4, deepreview, equity, portbot, intraday, labrun, livelab, mentor, scalp, sizing, spend, streaks, ticket
+from . import backfill, big4, deepreview, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
 
 log = logging.getLogger("polybot")
 NY = ZoneInfo("America/New_York")
@@ -166,6 +166,7 @@ class Atlas:
         self._streaks_busy = False
         self._sizing_busy = False
         self.mentor = mentor.Mentor(self)
+        self.videos = mentor_video.Videos(self)  # (1.517: his videos, information only: their own thread)
         self.livelab = livelab.LiveLab(self)
         self.spend = spend.Ledger(self)  # (what the research costs: the ticket's deep pass and the deep review)
         self.portbot = portbot.PortBot(self)  # (the portfolio bot: its own tab, 17.11.2026)
@@ -3768,6 +3769,7 @@ class Atlas:
         threading.Thread(target=self.live_loop, args=(stop,), daemon=True, name="atlas-live").start()
         # (the mentor's prices from Yahoo, its queue and its watchdog, on a thread of their own: 1.496)
         threading.Thread(target=self.mentor.loop, args=(stop,), daemon=True, name="atlas-mentor").start()
+        threading.Thread(target=self.videos.loop, args=(stop,), daemon=True, name="atlas-mentor-videos").start()
         threading.Thread(target=self.learn_loop, args=(stop,), daemon=True, name="atlas-brain").start()
         threading.Thread(target=self.big4.loop, args=(stop,), daemon=True, name="atlas-big4").start()
         threading.Thread(target=self.big4.brain_loop, args=(stop,), daemon=True, name="atlas-big4-brain").start()

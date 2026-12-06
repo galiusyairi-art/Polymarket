@@ -520,6 +520,13 @@ class Mentor:
                     self.a._set("mentor_mails", q[-50:])
             except Exception as e:
                 log.warning("mentor mail queue: %s", e)
+        # (1.517, the owner's yes 06.12.2026: a video he links is queued for the tab's "his plan" card: INFORMATION only,
+        #  on its own thread; nothing of it ever comes back into this message's reading or any order)
+        if sig["status"] != "ignored" and getattr(self.a, "videos", None) is not None:
+            try:
+                self.a.videos.add(text, now, msg_id)
+            except Exception as e:
+                log.warning("mentor videos queue: %s", e)
         if sig["status"] not in ("info", "ignored"):
             self.a.note("mentor", f"🎓 המנטור: {sig.get('symbol') or ''}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
         if sig["status"] == "go" and run:
@@ -1727,7 +1734,19 @@ class Mentor:
                 "last": st["msgs"][-1]["ts"] if st["msgs"] else None,
                 "count": len(st["msgs"]), "inbox": bool(os.environ.get("MENTOR_INBOX_TOKEN")),
                 "trail_pct": self.trail_pct(), "beta": self.a._get("mentor_beta", {}) or {},
-                "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()}}
+                "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()},
+                "videos": self._videos_view()}
+
+    def _videos_view(self):
+        """(1.517) His videos' card, information only (mentor_video.py)."""
+        V = getattr(self.a, "videos", None)
+        if V is None:
+            return None
+        try:
+            return V.view()
+        except Exception as e:
+            log.warning("mentor videos view: %s", e)
+            return None
 
 
 def _tick(price):

@@ -248,7 +248,7 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
@@ -260,6 +260,7 @@ def make_handler(engine, password=None):
                                      "shadow_preclose": kv.get("shadow_preclose") or {},
                                      "shadow_preclose_days": kv.get("shadow_preclose_days") or {},
                                      "mentor": kv.get("mentor") or {},  # (1.502: his messages and what became of each)
+                                     "mentor_videos": kv.get("mentor_videos") or {},  # (1.517: his videos, information only)
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
@@ -935,6 +936,14 @@ def make_handler(engine, password=None):
                         self._send(200, {**p, "what": describe(p)})
                     else:
                         self._send(200, engine.atlas.mentor.receive(text, None, "paste"))
+                    return
+                elif self.route == "/api/atlas/mentor/video/paste":  # (1.517: a video's transcript the owner copied; information only)
+                    self._send(200, engine.atlas.videos.paste(str(body.get("link") or ""), str(body.get("text") or "")))
+                    return
+                elif self.route == "/api/atlas/mentor/video/check":  # (1.517: the owner's ✓ / ✗ on an item, for the card)
+                    ok = body.get("ok")
+                    self._send(200, engine.atlas.videos.check(str(body.get("id") or ""), int(body.get("i") or 0),
+                                                              None if ok is None else bool(ok)))
                     return
                 elif self.route == "/api/atlas/mentor/decide":
                     self._send(200, engine.atlas.mentor.decide(str(body.get("id") or ""), bool(body.get("yes")), body.get("size"),

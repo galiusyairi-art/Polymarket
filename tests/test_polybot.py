@@ -10222,6 +10222,157 @@ def gw_sig(A, text):
     return next(s["id"] for s in A.mentor._state()["signals"].values() if s["text"] == text)
 
 
+class MentorVideoTest(unittest.TestCase):
+    """1.517 (the owner's yes, 06.12.2026): his videos' plan on the mentor's tab, INFORMATION only (mentor_video.py)."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    BTC = "סרטון ממוקד נטו על ביטקוין והמהלכים שנעקוב אחריהם בשבועות הקרובים\n\nhttps://youtu.be/JyFUzoK_8_k\n\n @everyone"
+    LINES = [(0.0, "שלום לכולם היום נדבר על ביטקוין"), (361.0, "ומשהו אחוז בשביל לקבל את נקודת השבירה"),
+             (384.0, "אחד ל-12 ביחס סיכוי סיכון בפוטנציאל על ה50,000 אז זה בגדול אחד הדברים"),
+             (400.0, "אם נפרוץ מעל 98,500 אני אכנס לונג בביטקוין"), (420.0, "זהב נראה טוב מעל 4,200 נחכה לפריצה"),
+             (440.0, "ובנאסדק אני לא נוגע כרגע מחכים לריבית ביום רביעי")] + [(500.0 + i, f"מילה {i}") for i in range(40)]
+
+    def _fake(self, A, prices=None, reply=None):
+        prices = prices if prices is not None else {"BTC": 97000.0, "GOLD": 4180.0, "NASDAQ": 25000.0}
+        calls = {"fetch": 0, "ask": 0}
+
+        def fetch(vid):
+            calls["fetch"] += 1
+            return list(self.LINES)
+
+        def ask(tx, published):
+            calls["ask"] += 1
+            self.assertIn("[6:40] אם נפרוץ מעל 98,500", tx)  # (each line with its time)
+            return json.dumps(reply if reply is not None else {"summary": "ביטקוין לונג מעל 98,500", "items": [
+                {"asset": "BTC", "kind": "scenario", "direction": "long", "level": 98500, "condition": "פריצה מעל",
+                 "horizon_days": None, "quote": "אם נפרוץ מעל 98,500 אני אכנס לונג בביטקוין", "t": 400},
+                {"asset": "BTC", "kind": "level", "direction": "long", "level": 95000, "condition": "תמיכה",
+                 "quote": "התמיכה החשובה היא ב-95,000", "t": 410},   # (not in the transcript: dropped)
+                {"asset": "GOLD", "kind": "level", "direction": "long", "level": 4020, "condition": "פריצה",
+                 "quote": "זהב נראה טוב מעל 4,200 נחכה לפריצה", "t": 420},  # (4020 not in his words: no level)
+                {"asset": "BTC", "kind": "level", "direction": "none", "level": 50000, "condition": "יעד",
+                 "quote": "בפוטנציאל על ה50,000 אז זה בגדול", "t": 384},  # (far from the price: suspect)
+                {"asset": "NASDAQ", "kind": "event", "direction": "none", "level": None, "condition": "ריבית",
+                 "quote": "ובנאסדק אני לא נוגע כרגע", "t": 440, "horizon_days": 2}]}), {"input": 9000, "output": 900, "cost": 0.054}
+
+        A.videos.fetch, A.videos.ask, A.videos.price = fetch, ask, lambda a: prices.get(a)
+        return calls
+
+    def test_ids_of_his_real_posts(self):
+        from polybot import mentor_video as mv
+        self.assertEqual(mv.video_ids(self.BTC), ["JyFUzoK_8_k"])
+        self.assertEqual(mv.video_ids("https://youtu.be/-qXKj8aDWC8\n\nhttps://youtu.be/K_-whMgwDaQ x https://youtu.be/-qXKj8aDWC8"),
+                         ["-qXKj8aDWC8", "K_-whMgwDaQ"])
+        self.assertEqual(mv.video_ids("https://www.youtube.com/watch?si=x&v=8J_EYS_t6W8&t=3"), ["8J_EYS_t6W8"])
+        self.assertEqual(mv.video_ids("https://www.wsj.com/tech/ai/x?utm_source=chatgpt.com"), [])
+
+    def test_his_post_queues_the_video_and_its_items_are_checked(self):
+        from polybot import mentor_video as mv
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            calls = self._fake(A)
+            s = A.mentor.receive(self.BTC, "Raz Gamliel", now=t0, run=False)
+            self.assertEqual(s["status"], "info")  # (1.516: never entry buttons)
+            v = A.videos.view(t0)["videos"]
+            self.assertEqual([(r["id"], r["status"], r["msg"]) for r in v], [("JyFUzoK_8_k", "new", s["id"])])
+            mentor_before, costs_before = json.dumps(A._get("mentor"), sort_keys=True), len(A._get("watchlist_costs") or [])
+            self.assertEqual(A.videos.tick(t0 + 1)["status"], "transcript")
+            done = A.videos.tick(t0 + 2)
+            self.assertEqual(done["status"], "done")
+            self.assertIsNone(A.videos.tick(t0 + 3))  # (nothing left)
+            self.assertEqual(calls, {"fetch": 1, "ask": 1})
+            items = done["items"]
+            self.assertEqual(done["dropped"], 1)  # (the quote not in his words)
+            by = {(it["asset"], it["t"]): it for it in items}
+            self.assertEqual((by[("BTC", 400.0)]["level"], by[("BTC", 400.0)]["flag"]), (98500.0, None))
+            self.assertEqual((by[("GOLD", 420.0)]["level"], by[("GOLD", 420.0)]["flag"]), (None, "level_dropped"))
+            self.assertEqual((by[("BTC", 384.0)]["level"], by[("BTC", 384.0)]["flag"]), (50000.0, "suspect"))
+            self.assertLessEqual(by[("NASDAQ", 440.0)]["until"], t0 + 2 * 86400)  # (his horizon)
+            self.assertLessEqual(by[("BTC", 400.0)]["until"], t0 + 9 * 86400)  # (5 trading days at most)
+            self.assertEqual(len(A._get("watchlist_costs")), costs_before + 1)  # (its cost, in the research's ledger)
+            # (INFORMATION only: the mentor's record untouched, no order of any kind)
+            self.assertEqual(json.dumps(A._get("mentor"), sort_keys=True), mentor_before)
+            self.assertEqual((gw.mentor_orders, gw.markets, gw.limits, gw.placed), ([], [], [], []))
+            self.assertIsNone(A.mentor.receive(self.BTC + " ", "Raz Gamliel", now=t0 + 5, run=False).get("ignored"))
+            self.assertEqual(len(A.videos.view(t0)["videos"]), 1)  # (the same video again: not again)
+            # (the owner's checks, for the card)
+            A.videos.check("JyFUzoK_8_k", 0, True)
+            A.videos.check("JyFUzoK_8_k", 1, False)
+            c = A.mentor.view()["videos"]["card"]
+            self.assertEqual((c["videos"], c["cover"], c["checked"], c["right"], c["verdict"]), (1, 1.0, 2, 0.5, "collecting"))
+            with self.assertRaises(ValueError):
+                A.videos.check("JyFUzoK_8_k", 99, True)
+
+    def test_blocked_then_the_owners_paste(self):
+        from polybot import mentor_video as mv
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._fake(A)
+
+            def blocked(vid):
+                raise mv.Blocked("RequestBlocked")
+            A.videos.fetch = blocked
+            A.videos.add("https://youtu.be/JyFUzoK_8_k", t0)
+            self.assertEqual(A.videos.tick(t0)["status"], "retry")
+            self.assertIsNone(A.videos.tick(t0 + 60))  # (its next try in 30 minutes)
+            self.assertEqual(A.videos.tick(t0 + 1800)["status"], "retry")
+            r = A.videos.tick(t0 + 1800 + 7200)
+            self.assertEqual(r["status"], "blocked")
+            self.assertIn("להדביק", r["why"])
+            pasted = "0:00\nשלום לכולם היום נדבר על ביטקוין\n6:40 אם נפרוץ מעל 98,500 אני אכנס לונג בביטקוין\n" + "\n".join(f"8:{i:02d}\nמילה {i}" for i in range(40))
+            lines = mv.parse_pasted(pasted)
+            self.assertEqual(lines[1], (400.0, "אם נפרוץ מעל 98,500 אני אכנס לונג בביטקוין"))
+            self.assertEqual(A.videos.paste("https://youtu.be/JyFUzoK_8_k", pasted, t0 + 9100)["status"], "transcript")
+            A.videos.ask = lambda tx, p: (json.dumps({"summary": "x", "items": [
+                {"asset": "BTC", "direction": "long", "level": 98500, "quote": "אם נפרוץ מעל 98,500 אני אכנס", "t": 400}]}), {"cost": 0.01})
+            d = A.videos.tick(t0 + 9101)
+            self.assertEqual((d["status"], d["items"][0]["level"]), ("done", 98500.0))
+            with self.assertRaises(ValueError):
+                A.videos.paste("no link here", "x", t0)
+            with self.assertRaises(ValueError):
+                A.videos.paste("https://youtu.be/K_-whMgwDaQ", "0:01 קצר", t0)
+
+    def test_the_card_counts_his_entries_and_decides_on_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._fake(A)
+            A.videos.add(self.BTC, t0)
+            A.videos.tick(t0)
+            A.videos.tick(t0)
+            st = A._get("mentor") or {"msgs": [], "signals": {}}
+            st["signals"]["e1"] = {"ts": t0 + 3600, "kind": "enter", "symbol": "BITX", "underlying": "BTC", "side": "long", "status": "done"}
+            st["signals"]["e2"] = {"ts": t0 + 7200, "kind": "enter", "symbol": "GLD", "underlying": "GOLD", "side": "long", "status": "done"}
+            st["signals"]["e3"] = {"ts": t0 + 7300, "kind": "enter", "symbol": "TQQQ", "underlying": "NASDAQ", "side": "short", "status": "done"}
+            st["signals"]["e4"] = {"ts": t0 + 7400, "kind": "enter", "symbol": "BITX", "underlying": "BTC", "side": "long", "status": "ignored"}
+            st["signals"]["e5"] = {"ts": t0 + 86400, "kind": "enter", "symbol": "BITX", "underlying": "BTC", "side": "long", "status": "done"}
+            A._set("mentor", st)
+            c = A.videos.card(t0 + 90000)
+            # (named by the video: BTC long twice, gold long (its level dropped, its side his words); NASDAQ short not.
+            #  By his own 3 days before: only the second BTC long, after e1)
+            self.assertEqual((c["entries"], c["video_hit"], c["base_hit"], c["lift"]), (4, 3, 1, 50.0))
+            self.assertEqual(c["verdict"], "collecting")
+            self.assertEqual(A.videos.card(t0 + 57 * 86400)["verdict"], "close")  # (8 weeks; nothing checked: closed)
+
+    def test_never_an_order_from_it(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "mentor_video.py"), encoding="utf-8").read()
+        import re
+        code = re.sub(r'""".*?"""', "", src, flags=re.S)
+        for word in ("ibkr", "gateway", "execute(", "decide(", "receive(", "place_", ".market(", "set_settings", "mentor._"):
+            self.assertNotIn(word, code)
+        from polybot import mentor_video as mv
+        self.assertEqual(mv.add_trading_days(dt.datetime(2026, 12, 4, 12, tzinfo=mv.NY).timestamp(), 5),
+                         dt.datetime(2026, 12, 11, 23, 59, tzinfo=mv.NY).timestamp())  # (a Friday's: the next Friday)
+
+    def test_page_and_routes(self):
+        page = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "static", "index.html"), encoding="utf-8").read()
+        for s in ('id="ad-mvid"', "renderMentorVideos(M.videos)", "/api/atlas/mentor/video/check", "/api/atlas/mentor/video/paste",
+                  "מידע בלבד: לא נוגע בפקודות"):
+            self.assertIn(s, page)
+        web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
+        self.assertIn("'mentor_videos')", web)
+
+
 class Mentor1516Test(unittest.TestCase):
     """1.516 (the owner's yes, 06.12.2026): his post announcing a video or a live session is information. "סרטון ממוקד
     נטו על ביטקוין..." of 06.12 14:03 was "unclear" BITX, and its mail carried "כניסה לונג / כניסה שורט"."""
