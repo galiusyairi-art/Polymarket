@@ -220,6 +220,51 @@ class AtlasMail:
         for mode, sfx in MODES:
             self._tick_mode(now, can, s, mode, sfx)
         self._tick_mentor(now, can, s)
+        self._tick_videos(now, can, s)
+
+    def _tick_videos(self, now, can, s):
+        """(1.519, the owner 06.12.2026: "a mail with our summary of his videos") each video of his read, its own mail:
+        his plan in it, each item with his words and its minute. In real money's quiet hours it waits for their end."""
+        from .mentor_video import MAILS
+        if not can or self.quiet_now(now, s, "_live"):
+            return
+        q = self.atlas._get(MAILS) or []
+        if not q:
+            return
+        self.atlas._set(MAILS, [])
+        for v in q:
+            self.n._attempt(lambda v=v: self.n.send(*self.video_mail(v)), "atlas mentor video")
+
+    def video_mail(self, v):
+        """One video's plan, as the tab shows it: INFORMATION only."""
+        from .mentor_video import NAMES
+        tz = ZoneInfo(self.n.cfg.timezone)
+        esc = html.escape
+        link = f"https://youtu.be/{v['id']}"
+        when = dt.datetime.fromtimestamp(v.get("ts") or time.time(), tz).strftime("%d.%m %H:%M")
+        DIR = {"long": ("⬆️ לונג", "#2b8a3e"), "short": ("⬇️ שורט", "#c92a2a")}
+        rows = []
+        for it in v.get("items") or []:
+            d, col = DIR.get(it.get("direction"), ("", MUTED))
+            t = int(it.get("t") or 0)
+            lv = (f'<b>{it["level"]:,.10g}</b>' + (' <span style="color:#c92a2a">(חשוד: רחוק מהמחיר, אולי נשמע לא נכון)</span>'
+                                                  if it.get("flag") == "suspect" else "")) if it.get("level") is not None else ""
+            until = dt.datetime.fromtimestamp(it["until"], tz).strftime("%d.%m") if it.get("until") else ""
+            rows.append(f'<div style="background:#fff;border:1px solid {LINE};border-radius:12px;padding:12px 14px;margin:0 0 8px">'
+                        f'<div style="font-size:15px"><b>{esc(NAMES.get(it.get("asset"), it.get("asset") or ""))}</b>'
+                        f'{f" <span style=color:{col}>{d}</span>" if d else ""} {lv} '
+                        f'<span style="color:{MUTED}">{esc(it.get("condition") or "")}</span></div>'
+                        f'<div style="font-size:14px;line-height:1.6;margin-top:6px">"{esc(it.get("quote") or "")}"'
+                        f' <a href="{esc(link, quote=True)}?t={t}" style="color:{ACCENT}">▶ {t // 60}:{t % 60:02d}</a></div>'
+                        + (f'<div style="font-size:12px;color:{MUTED};margin-top:4px">עד {until}</div>' if until else "") + '</div>')
+        how = {"youtube": "התמליל מיוטיוב", "owner": "התמליל שהדבקת"}.get(v.get("tx_from"), "התמליל")
+        body = (f'<div style="font-size:13px;color:{MUTED};margin-bottom:8px">הסרטון מ-{when} · <a href="{esc(link, quote=True)}" style="color:{ACCENT}">{esc(link)}</a> · {how}</div>'
+                + (f'<div style="font-size:16px;line-height:1.7;margin:0 0 14px" dir="auto">{esc(v.get("summary") or "")}</div>' if v.get("summary") else "")
+                + ("".join(rows) or f'<p style="color:{MUTED}">לא נמצאו בסרטון רמות או תוכניות שאפשר לאמת מהמילים שלו.</p>')
+                + (f'<p style="font-size:12px;color:{MUTED}">{v["dropped"]} דברים נוספים שהקריאה מצאה לא הוצגו: לא נמצאו מילה במילה בתמליל.</p>' if v.get("dropped") else "")
+                + f'<p style="font-size:12px;color:{MUTED}">מידע בלבד: שום דבר מזה לא נכנס לפקודות. כל ציטוט הוא המילים שלו מהתמליל, והקישור קופץ לדקה בסרטון.</p>')
+        first = re.sub(r"\s+", " ", v.get("summary") or "")[:70]
+        return f"🎬 המנטור, התוכנית מהסרטון: {first}", shell("התוכנית שלו מהסרטון", body, self.n.url, first)
 
     MENTOR_GATHER = 20  # seconds the mentor's messages wait for the next one, so a burst goes as one mail
 

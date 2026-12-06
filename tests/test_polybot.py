@@ -10429,6 +10429,41 @@ class MentorVideoTest(unittest.TestCase):
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
         self.assertIn("'mentor_videos')", web)
 
+    def test_a_mail_with_each_video_read(self):
+        """1.519 (the owner, 06.12.2026: "a mail with our summary of his videos", whichever way it was read)."""
+        from polybot import mentor_video as mv
+        from polybot.atlas_mail import AtlasMail
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._fake(A)
+            A.videos.add(self.BTC, t0)
+            A.videos.tick(t0)
+            self.assertEqual(A._get(mv.MAILS) or [], [])  # (its transcript only: no mail yet)
+            A.videos.tick(t0 + 1)
+            q = A._get(mv.MAILS)
+            self.assertEqual([(m["id"], m["tx_from"]) for m in q], [("JyFUzoK_8_k", "youtube")])
+            sent = []
+            M = AtlasMail.__new__(AtlasMail)
+            M.atlas = A
+            M.n = types.SimpleNamespace(_attempt=lambda f, what: (f(), (True, None))[1], send=lambda *a: sent.append(a),
+                                        cfg=types.SimpleNamespace(timezone="Asia/Jerusalem"), url="https://bot.example/")
+            M.quiet_now = lambda *a: True
+            M._tick_videos(t0, True, {})
+            self.assertEqual(sent, [])  # (in the quiet hours it waits)
+            M.quiet_now = lambda *a: False
+            M._tick_videos(t0, False, {})
+            self.assertEqual(sent, [])  # (no mail server: kept)
+            M._tick_videos(t0, True, {})
+            self.assertEqual(len(sent), 1)
+            subject, body = sent[0]
+            self.assertTrue(subject.startswith("🎬 המנטור, התוכנית מהסרטון: ביטקוין לונג מעל 98,500"))
+            for x in ("98,500", "אם נפרוץ מעל 98,500 אני אכנס לונג בביטקוין", "https://youtu.be/JyFUzoK_8_k?t=400", "▶ 6:40",
+                      "חשוד", "התמליל מיוטיוב", "מידע בלבד", "לא נמצאו מילה במילה"):
+                self.assertIn(x, body)
+            self.assertNotIn("95,000", body)  # (a quote not his: never in the mail)
+            M._tick_videos(t0, True, {})
+            self.assertEqual(len(sent), 1)  # (once)
+
     def test_the_mentor_card_is_a_title_and_a_popup(self):
         """1.518 (the owner, 06.12.2026): on the screen the title, what waits for him, and "פתח פירוט מלא"; the signals,
         their status and the videos in a popup."""

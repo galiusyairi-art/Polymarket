@@ -36,6 +36,7 @@ NY = ZoneInfo("America/New_York")
 
 KEY = "mentor_videos"  # (Atlas' store: {"videos": {id: record}, "first": ts}; each transcript under TX + id)
 TX = "mentor_video_tx:"
+MAILS = "mentor_video_mails"  # (a video read, for its mail: atlas_mail.py sends it)
 KEEP = 80  # videos kept
 SUSPECT = 0.10  # a level this far from the price now: suspect
 HORIZON = 5  # trading days an item lives at most
@@ -447,11 +448,17 @@ class Videos:
                     C.pop(k)
                 st["cost_total"] = round(st.get("cost_total", 0.0) + cost, 4)
             cur = st["videos"].get(vid)
-            if cur and cur.get("gen", 0) == gen:  # (evicted, or the owner pasted meanwhile: this step is not kept)
+            kept = bool(cur) and cur.get("gen", 0) == gen  # (evicted, or the owner pasted meanwhile: not kept)
+            if kept:
                 if lines_new:
                     self.a._set(TX + vid, lines_new)
                 cur.update(upd)
             self._save(st)
+            if kept and upd.get("status") == "done":
+                # (1.519, the owner 06.12.2026: "a mail with our summary of his videos", whichever way it was read)
+                q = self.a._get(MAILS) or []
+                q.append({k: cur.get(k) for k in ("id", "ts", "read", "summary", "items", "dropped", "tx_from", "note")})
+                self.a._set(MAILS, q[-10:])
         return {"id": vid, **upd}
 
     def _freeze(self, now):

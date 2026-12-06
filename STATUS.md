@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.518. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.519. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -163,6 +163,12 @@ the session's scratchpad atlas1506/.
   ≥ 95% of the numbers shown are right in a hand check of 5, and the asset and side of his Discord entries were named in
   the video ≥ 15 points more often than by his last 3 days' entries. Not built if: captions missing for 2+ of the
   first videos, the fetch needs the owner's Google cookie or a paid proxy, or most levels are only drawn.
+
+## 1.519 (06.12.2026): a mail with each of his videos read
+- **The owner, 06.12:** "a mail with our summary of his videos, whichever way we use". Each video read (YouTube's
+  captions, the owner's paste, or later another way) queues `mentor_video_mails`; `atlas_mail._tick_videos` sends it, one
+  mail a video, after real money's quiet hours: the summary, each item with his level (suspect said), his words and a
+  link to its minute, what was dropped as not his words, "information only".
 
 ## 1.518 (06.12.2026): the mentor's card is a title and a popup
 - **The owner, 06.12:** "I don't want all the signals on the screen like this: the title and a button for the full
