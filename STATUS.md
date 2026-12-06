@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.514. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.515. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -144,6 +144,24 @@ the session's scratchpad atlas1506/.
   minute later was ≤ 0.85 on a Yes outcome) and the mean edge (outcome − ask at +1 min) ≥ 5c; dropped if the median
   sighting is > 2 min after the jump and the ask at +1 min ≥ 0.93 on ≥ 70%. Real money never follows by itself.
 
+## 06.12.2026: the owner's idea, his YouTube videos' transcripts "learned" (team checked; nothing built)
+- **The team (feasibility, value, chaos), on live data** (`?view=atlas_orders`, mentor: 28 messages, 03-06.12): 4-5
+  video links, each inside a Discord post whose text already gives the gist. Messages a video would have helped parse:
+  0 of 27. Atlas shares almost none of his instruments. From Fly, YouTube's captions are most likely blocked (datacenter
+  IPs); the sanctioned ways are the Data API (to see a new video) and Gemini given the link (public videos only). Levels
+  he points at on the chart are not in the audio; Hebrew captions garble numbers.
+- **A live risk found by it:** 06.12 14:03 "סרטון ממוקד נטו על ביטקוין..." parsed as `unclear` BITX, and its mail
+  carried "כניסה לונג / כניסה שורט" (expired unused). A fix (a video / live post with no template or action word is
+  `info`) is ready to build; it touches the real-money path, so it waits for the owner's yes.
+- **The verdict:** no transcript or summary ever reaches `parse` / `decide`, the side, the size or Atlas's rules. First a
+  check without code (the owner opens 2-3 of the videos, "Show transcript": do Hebrew captions exist, are his numbers
+  right, are his levels spoken). Only if it passes: an information card on the mentor tab (each item with its quote and
+  time, numbers not in the transcript dropped, a level > 10% from the price marked suspect, expiry at its horizon or 5
+  trading days). Its rule, set now: after 20 videos or 8 weeks, kept only if captions were had for ≥ 80% of his videos,
+  ≥ 95% of the numbers shown are right in a hand check of 5, and the asset and side of his Discord entries were named in
+  the video ≥ 15 points more often than by his last 3 days' entries. Not built if: captions missing for 2+ of the
+  first videos, the fetch needs the owner's Google cookie or a paid proxy, or most levels are only drawn.
+
 ## 1.506 (04.12.2026): structural arbitrage in the shadow (`polybot/arb.py`, no orders of any kind)
 - **The owner, 04.12:** an outside advisor's "structural & logical arbitrage engine", shadow first; "after 48 hours, if
   opportunities survive one second with a net profit, real money".
@@ -164,6 +182,9 @@ the session's scratchpad atlas1506/.
   Real money (least liquid leg first, fill-and-kill, complete or unwind) is built only after a GO, with the owner's word.
 - First run on live data (04.12): 2,308 structures (478 No sets, 16 Yes sets, 1,814 deadline pairs), 32 watched, best
   real-book net 0.6c: no opportunity.
+- **The owner's 48-hour look (read 06.12, live `?view=arb`):** 0 opportunities, 0 survived 1 s, 0 real. The best real-book
+  net by day: 0.8c (04.12, 603 polls), 0.41c (05.12, 2,710), -0.01c (06.12, 1,721); all under the 1.5c bar. The advisor's
+  condition for real money is not met; real money stays off and the card keeps collecting to its 28 days.
 
 ## 1.505 (04.12.2026): an outside advisor's maker plan, as the team's check left it
 - **The owner, 04.12:** sent an outside advisor's six-task plan for the maker ("I want you to implement them"). Each task
