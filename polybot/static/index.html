@@ -12257,19 +12257,22 @@ function tradeToast(b) {
 }
 // (1.513, the owner, 06.12.2026: "a toast with the sound of a cash register opening each time Deribit brings us money:
 // how much it brought now, big; how much in total, small") a real position of the 🐸 Deribit pilot settled at a profit.
-// The ones already there when the page opens aren't new; one settled while the page was away shows if under 10 minutes
-// old. The sound follows the trades' sound switch (🔔).
+// The ones already there when the page opens aren't new. (1.514, the owner: "the sound even when I'm not on the tab")
+// On any tab of the page it comes with the page's own look (every 2 seconds; 30 in Atlas); with the browser's tab
+// hidden, the page doesn't look at all, so a small look of its own every minute (drbHiddenLook) brings the sound
+// there too, and the toast waits on the page till it is seen. The sound for one under 10 minutes old; the sound
+// follows the trades' sound switch (🔔).
 let drbSeen = null;
 function drbWinToasts(s) {
   const D = s.drb;
   if (!D) return;
   const wins = D.wins || [];
   if (drbSeen === null) { drbSeen = new Set(wins.map((w) => w.id)); return; }
-  const now = Date.now() / 1000 + clockOffset;
-  const fresh = wins.filter((w) => !drbSeen.has(w.id));
-  fresh.forEach((w) => drbSeen.add(w.id));
-  const shown = fresh.filter((w) => now - w.ts < 600);
+  const now = Date.now() / 1000 + (clockOffset || 0);
+  const shown = wins.filter((w) => !drbSeen.has(w.id));
+  shown.forEach((w) => drbSeen.add(w.id));
   if (!shown.length) return;
+  const loud = shown.some((w) => now - w.ts < 600);
   const amt = shown.reduce((a, w) => a + w.pnl, 0);
   let box = $("trade-toasts");
   if (!box) { box = document.createElement("div"); box.id = "trade-toasts"; document.body.appendChild(box); }
@@ -12281,10 +12284,24 @@ function drbWinToasts(s) {
     <small>${what}${shown.length > 1 ? ` (${shown.length} עסקאות)` : ""} · לחיצה: לטאב דרביט</small>`;
   el.addEventListener("click", () => { el.remove(); if (typeof showTab === "function") showTab("deribit"); });
   box.prepend(el);
-  playKaching();
-  setTimeout(() => el.classList.add("out"), 15000);
-  setTimeout(() => el.remove(), 15500);
+  if (loud) playKaching();
+  if (loud && document.hidden && window.Notification && Notification.permission === "granted") {
+    try { new Notification(`🐸 דרביט הכניס ${money(amt)}`, { body: `סה"כ מאז שהתחיל: ${money(D.total)}`, tag: "drb-win", silent: true }); } catch (e) {}
+  }
+  const fade = () => { setTimeout(() => el.classList.add("out"), 15000); setTimeout(() => el.remove(), 15500); };
+  if (!document.hidden) { fade(); return; }
+  const back = () => { if (document.hidden) return; document.removeEventListener("visibilitychange", back); fade(); };
+  document.addEventListener("visibilitychange", back);  // (it waits on the page till the page is seen again)
 }
+// With the browser's tab hidden the page's own look stops: Deribit's wins are looked at every minute all the same.
+async function drbHiddenLook() {
+  if (!document.hidden || drbSeen === null) return;
+  try {
+    const r = await fetch("/api/deribit/wins", { credentials: "same-origin" });
+    if (r.ok) drbWinToasts({ drb: await r.json() });
+  } catch (e) { /* the next minute */ }
+}
+setInterval(drbHiddenLook, 60000);
 // A cash register opening, made here in the browser: the drawer's mechanical clack (a short burst of filtered noise),
 // then the bell's bright "ching" (two high partials, a fast strike and a ring), and a few coins.
 function playKaching(force) {

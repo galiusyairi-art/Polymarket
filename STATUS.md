@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.513. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.514. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.514 (06.12.2026): the cash register with the browser's tab hidden (the owner: "even when I'm not on the tab")
+- On every tab of the page the toast comes with the page's own look (2 s; 30 s in Atlas). With the browser's tab hidden
+  the page doesn't look at all, so `drbHiddenLook` reads `/api/deribit/wins` every minute; the sound plays there, a
+  silent browser notification if allowed, and the toast waits on the page until it is seen. A win missed is toasted on
+  return; the sound only for one under 10 minutes old. A phone's browser in the background is asleep: nothing plays there.
 
 ## 1.513 (06.12.2026): Deribit's money in, a toast with a cash register (the owner switched the 🐸 pilot to real money, 06.12)
 - Each real Deribit position settled at a profit: a toast anywhere on the page, the amount big, the total since it began

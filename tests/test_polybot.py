@@ -17138,11 +17138,14 @@ class PaperTestsTest(unittest.TestCase):
         for x in ('data-tab="deribit"', 'id="tab-deribit"', "function drbRender(", "function drbBars(", '"/api/deribit/set"', "data-drb-live",
                   "📅 גרף יומי", "🗓️ גרף חודשי", "🔬 מחקר: מה לבדוק כדי לשפר",
                   # (1.513: its money in, a toast with a cash register's sound, from anywhere on the page)
-                  "function drbWinToasts(", "function playKaching(", "try { drbWinToasts(s); }", "🐸 דרביט הכניס כסף"):
+                  "function drbWinToasts(", "function playKaching(", "try { drbWinToasts(s); }", "🐸 דרביט הכניס כסף",
+                  # (1.514: with the browser's tab hidden too: its own look every minute)
+                  "async function drbHiddenLook(", "setInterval(drbHiddenLook, 60000)", '"/api/deribit/wins"'):
             self.assertIn(x, page)
         self.assertIn('"drb": self._drb_wins()', open(os.path.join(root, "engine.py"), encoding="utf-8").read())
         web = open(os.path.join(root, "web.py"), encoding="utf-8").read()
         self.assertIn('"/api/deribit"', web)
+        self.assertIn('"/api/deribit/wins"', web)
         self.assertIn('"כסף אמיתי רק באישור"', web)
 
     def test_the_deribit_cards_count_bets_that_settle_together_as_one(self):

@@ -525,6 +525,9 @@ def make_handler(engine, password=None):
             elif self.route == "/api/paper_tests/improve":
                 # (the card "improving the one that runs" in the control centre's research; 27.11.2026)
                 self._send(200, engine.papertests.improve_view())
+            elif self.route == "/api/deribit/wins":
+                # (1.514: the cash register's toast while the page is hidden: just its wins, every minute)
+                self._send(200, engine.papertests.deribit.wins())
             elif self.route == "/api/deribit":
                 # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
                 self._send(200, engine.papertests.deribit.view())
