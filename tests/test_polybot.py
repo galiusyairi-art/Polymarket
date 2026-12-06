@@ -10222,6 +10222,28 @@ def gw_sig(A, text):
     return next(s["id"] for s in A.mentor._state()["signals"].values() if s["text"] == text)
 
 
+class Mentor1516Test(unittest.TestCase):
+    """1.516 (the owner's yes, 06.12.2026): his post announcing a video or a live session is information. "סרטון ממוקד
+    נטו על ביטקוין..." of 06.12 14:03 was "unclear" BITX, and its mail carried "כניסה לונג / כניסה שורט"."""
+
+    REAL = "סרטון ממוקד נטו על ביטקוין והמהלכים שנעקוב אחריהם בשבועות הקרובים\n\nhttps://youtu.be/JyFUzoK_8_k\n\n @everyone"
+
+    def test_video_post_is_information(self):
+        for text in (self.REAL, "לייב על זהב בעוד שעה https://zoom.us/j/1", "זהב: בסרטון החדש",
+                     "נאסדק\nhttps://www.youtube.com/watch?v=8J_EYS_t6W8"):
+            p = _mentor_mod.parse(text)
+            self.assertEqual((p["kind"], p.get("video")), ("info", True), text)
+
+    def test_a_trade_with_a_video_is_still_a_trade(self):
+        p = _mentor_mod.parse("זהב לונג\nכניסה מיידית\nסיכון 0.1 אחוז מהתיק\nSTOP\n4150\nTP\n4300\nhttps://youtu.be/x")
+        self.assertEqual((p["kind"], p["symbol"]), ("enter", "GLD"))
+        self.assertEqual(_mentor_mod.parse("זהב יש לסגור, הסבר בסרטון")["kind"], "exit")
+        self.assertEqual(_mentor_mod.parse("זהב נכנסתי לונג, סרטון בהמשך")["kind"], "enter")
+        self.assertEqual(_mentor_mod.parse("זהב מעל 4200 אכנס, לייב בערב")["trigger"]["price"], 4200.0)
+        self.assertEqual(_mentor_mod.parse("ביטקוין")["kind"], "unclear")  # (no video word: as before)
+        self.assertNotEqual(_mentor_mod.parse("סרטונית ביטקוין").get("video"), True)  # (a word only whole)
+
+
 class Mentor1512Test(unittest.TestCase):
     """1.512 (the owner, 04.12.2026: "100% what the mentor says, as fast as possible"): gold through GLD and NASDAQ through
     TQQQ on their live funds' prices, his stop honoured (IBKR's 5% trailing kept as the net), his stop moved by the

@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.515. The owner is in Vienna. Polymarket pays the
+Last updated 06.12.2026, at version 1.516. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -151,8 +151,10 @@ the session's scratchpad atlas1506/.
   IPs); the sanctioned ways are the Data API (to see a new video) and Gemini given the link (public videos only). Levels
   he points at on the chart are not in the audio; Hebrew captions garble numbers.
 - **A live risk found by it:** 06.12 14:03 "סרטון ממוקד נטו על ביטקוין..." parsed as `unclear` BITX, and its mail
-  carried "כניסה לונג / כניסה שורט" (expired unused). A fix (a video / live post with no template or action word is
-  `info`) is ready to build; it touches the real-money path, so it waits for the owner's yes.
+  carried "כניסה לונג / כניסה שורט" (expired unused). **1.516, the owner's yes (06.12):** a post naming a video or a live
+  session (`mentor.VIDEO`: סרטון, לייב, זום, שידור חי, a YouTube / Zoom link) with no template, no action word, no
+  trigger, size, stop, target or risk is `info` ("video": true). A trade, an exit or an entry word beside a video is
+  read as before.
 - **The verdict:** no transcript or summary ever reaches `parse` / `decide`, the side, the size or Atlas's rules. First a
   check without code (the owner opens 2-3 of the videos, "Show transcript": do Hebrew captions exist, are his numbers
   right, are his levels spoken). Only if it passes: an information card on the mentor tab (each item with its quote and

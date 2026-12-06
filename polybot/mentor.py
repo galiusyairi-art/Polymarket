@@ -134,6 +134,11 @@ TRUNCATED = 495  # (characters: the relay phone's notification may have cut a lo
 RISK_RANGE = (0.05, 0.5)  # (% of the account: a risk he names outside it is taken for a misreading, and waits)
 NO_SYMBOL = "אין סימבול בהודעה: מחכה לתיקון שלו"
 UNSENT = ("queued", "armed", "waiting", "go")  # (a signal not at IBKR yet)
+# (1.516, the owner's yes, 06.12.2026) His post announcing a video or a live session: "סרטון ממוקד נטו על ביטקוין..." of
+# 06.12 14:03 was "unclear" BITX, and its mail carried "כניסה לונג / כניסה שורט". With no template, no action word and no
+# number of a trade it is information. (Read on the raw text: the links are taken out of it before parsing.)
+VIDEO = re.compile(r"youtu\.?be|youtube\.com|zoom\.us|(?<![א-ת])(?:ו|ה|ב|ל|ש)?(?:סרטון|סרטונים|סרטוני|לייב|זום|וובינר|שידור חי)(?![א-ת])",
+                   re.I)
 
 
 def _num(s):
@@ -250,6 +255,10 @@ def parse(text, context=None):
                      else f"סיכון {rp:g}% מחוץ לטווח {RISK_RANGE[0]:g}-{RISK_RANGE[1]:g}%" if rp is not None and not RISK_RANGE[0] <= rp <= RISK_RANGE[1]
                      else None)
     if INFO.search(t) and not out["detailed"]:
+        return out
+    if (VIDEO.search(text or "") and action is None and not out["template"] and not out["detailed"] and not out["trigger"]
+            and out["size"] is None and not any(out[k] for k in ("stop", "stop_pts", "tp", "tp_pts", "risk_pct"))):
+        out["video"] = True  # (1.516: a video / live post with nothing of a trade in it: information, never entry buttons)
         return out
     if not syms and context and action in ("exit", "reduce", "cancel", "stop"):
         syms = [context]
