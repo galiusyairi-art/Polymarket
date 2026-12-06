@@ -943,7 +943,7 @@ def make_handler(engine, password=None):
                 elif self.route == "/api/atlas/mentor/video/check":  # (1.517: the owner's ✓ / ✗ on an item, for the card)
                     ok = body.get("ok")
                     self._send(200, engine.atlas.videos.check(str(body.get("id") or ""), int(body.get("i") or 0),
-                                                              None if ok is None else bool(ok)))
+                                                              None if ok is None else ok in (True, 1, "1", "true")))
                     return
                 elif self.route == "/api/atlas/mentor/decide":
                     self._send(200, engine.atlas.mentor.decide(str(body.get("id") or ""), bool(body.get("yes")), body.get("size"),

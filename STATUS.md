@@ -169,14 +169,18 @@ the session's scratchpad atlas1506/.
   ("50,000", "1 ל-12", "2%"), some levels only pointed at ("לאזורים האלה"). "כן, תבנה את גרסה 1".
 - **What it does:** a YouTube link in his message (`mentor.receive`, after the signal is saved, in a try) queues the
   video. Its own thread (`atlas-mentor-videos`, every minute) reads its Hebrew captions (youtube-transcript-api 1.2.5; at
-  once, then 30 min and 2 h later; refused 3 times: "blocked", and the owner pastes the transcript on the tab). One
-  Claude reading a video (Opus 5.5, ~$0.05-0.15, in the research's cost ledger and its daily cap; no tools, the transcript
-  is data). The code keeps an item only with its quote in the transcript word for word; its level only if that number is
-  in the quote; a level > 10% from the price now marked "suspect"; an item ends at its horizon or 5 trading days.
+  once, then 30 min and 2 h later, each with a 20 s timeout; refused 3 times: "blocked", and the owner pastes the
+  transcript on the tab). One Claude reading a video (Opus 5.5, ~$0.05-0.30; its own cap, $1.5 a day, never Atlas
+  research's budget; no tools, the transcript is data). The code keeps an item only with its quote (3-40 words) in the
+  transcript word for word on word bounds, and its asset named in it or the lines around it; its time is that line's;
+  its level only if that number is in the quote; a level > 10% from the price now marked "suspect"; an item ends at its
+  horizon or 5 trading days. The link is taken in memory after the order's thread has started (the chaos review).
 - **Never:** nothing of it reaches `parse` / `decide` / an order / Atlas (a test reads the module's code for any of it).
-- **The card** (rules of 06.12 above): after 20 videos or 8 weeks: transcripts ≥ 80%, the owner's ✓ / ✗ ≥ 95% right
-  over ≥ 5 videos, his entries' asset and side named by a live item ≥ 15 points above his own last 3 days'. Otherwise
-  closed. Read: `?view=atlas_orders` → `mentor_videos`.
+- **The card** (rules of 06.12 above): after 20 videos or 8 weeks: transcripts ≥ 80% of his own videos, the owner's
+  ✓ / ✗ ≥ 95% right over ≥ 5 videos, his entries' asset and side named by a video ≥ 15 points more often than by his own
+  entries. Made fair before any data (the chaos review): the same 3 days before the entry for both; a video only once
+  read and before the entry; an asset a video names both ways is no hit; the verdict kept as it was when first due.
+  Read: `?view=atlas_orders` → `mentor_videos`.
 - **Open:** whether YouTube refuses Fly's address (the first video will say). If it does: the paste box, or Gemini
   reading the link (a key the owner would set as a Fly secret), the owner's choice.
 

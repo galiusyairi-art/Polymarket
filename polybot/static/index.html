@@ -5971,17 +5971,18 @@ function renderMentorVideos(V) {
     keep: "✅ עבר את הכללים: נשאר (שימוש במסחר: כרטיס חדש ואישור שלך)", close: "❌ לא עבר את הכללים: נסגר" }[C.verdict] || "";
   const head = `<h3 style="margin:0 0 4px">🎬 התוכנית שלו מהסרטונים <small class="muted" style="font-weight:500">מידע בלבד: לא נוגע בפקודות</small></h3>
     <div class="help">${esc(verdict)} · סרטונים ${C.videos || 0} · עם תמליל ${pct(C.cover)} (צריך ${pct(R.cover)}) · נכונים בבדיקה שלך ${pct(C.right)} מ-${C.checked || 0} פריטים ב-${C.checked_videos || 0} סרטונים (צריך ${pct(R.right)} מ-${R.checked_videos}+)`
+    + ` · עלות הקריאות $${Number(C.cost_total || 0).toFixed(2)} (תקרה $${R.day_cap} ליום)${C.frozen ? " · ההחלטה נקבעה" : ""}`
     + ` · הכניסות שלו שהסרטון צפה ${C.entries ? `${C.video_hit}/${C.entries}` : "—"} מול ${C.entries ? `${C.base_hit}/${C.entries}` : "—"} לפי 3 הימים שלפני${C.lift != null ? ` (${C.lift >= 0 ? "+" : ""}${Math.round(C.lift)} נק', צריך +${R.lift})` : ""}</div>`;
   const vids = (V.videos || []).map((r) => {
     const items = (r.items || []).map((it, i) => {
       const [dl, dc] = MV_DIR[it.direction] || ["", ""], ck = (r.checks || {})[i];
       const lv = it.level != null ? `<b>${Number(it.level).toLocaleString("en-US")}</b>${it.flag === "suspect" ? ' <span class="chip losing" title="רחוק מהמחיר עכשיו: אולי מספר ששמע לא נכון">חשוד</span>' : ""}` : it.flag === "level_dropped" ? '<span class="muted" title="המספר לא מופיע במילים שלו: לא מוצג">בלי רמה</span>' : "";
       return `<div class="mn-sig${it.live ? "" : " st-expired"}" style="${it.live ? "" : "opacity:.55"}"><div class="mn-head"><b>${esc(N[it.asset] || it.asset)}</b>${dl ? ` <span class="${dc}">${dl}</span>` : ""} ${lv} <span class="muted">${esc(it.condition || "")}</span>
-        <small class="muted">${it.live ? `עד ${clock(it.until)}` : "פג תוקף"}</small></div>
+        <small class="muted">${it.live ? `עד ${new Date(it.until * 1000).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : "פג תוקף"}</small></div>
         <div class="mn-text" dir="auto">"${esc(it.quote)}" <a href="https://youtu.be/${esc(r.id)}?t=${Math.floor(it.t || 0)}" target="_blank" rel="noopener">▶ ${Math.floor((it.t || 0) / 60)}:${String(Math.floor((it.t || 0) % 60)).padStart(2, "0")}</a></div>
         <div class="mn-acts"><button class="btn small${ck === true ? " primary" : ""}" data-mv-ck="${esc(r.id)}" data-i="${i}" data-ok="1" title="המספר והכיוון נכונים לפי הסרטון">✓ נכון</button><button class="btn small${ck === false ? " primary" : ""}" data-mv-ck="${esc(r.id)}" data-i="${i}" data-ok="0" title="משהו פה לא נכון">✗ שגוי</button></div></div>`;
     }).join("");
-    return `<details class="mn-paste" ${r === (V.videos || [])[0] ? "open" : ""}><summary><b>${clock(r.ts)}</b> · ${esc(MV_ST[r.status] || r.status)} · <a href="https://youtu.be/${esc(r.id)}" target="_blank" rel="noopener">${esc(r.id)}</a>${r.items && r.items.length ? ` · ${r.items.length} פריטים` : ""}</summary>
+    return `<details class="mn-paste" ${r === (V.videos || [])[0] ? "open" : ""}><summary><b>${new Date(r.ts * 1000).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</b> · ${esc(MV_ST[r.status] || r.status)} · <a href="https://youtu.be/${esc(r.id)}" target="_blank" rel="noopener">${esc(r.id)}</a>${r.items && r.items.length ? ` · ${r.items.length} פריטים` : ""}</summary>
       ${r.why ? `<small class="muted">${esc(r.why)}</small>` : ""}${r.summary ? `<p dir="auto" style="margin:6px 0">${esc(r.summary)}</p>` : ""}${items}</details>`;
   }).join("");
   setHtml(el, head + (vids || '<p class="muted">עוד לא הגיע סרטון. כשהוא מפרסם קישור ליוטיוב בדיסקורד, הסרטון נכנס לכאן לבד.</p>')

@@ -520,17 +520,18 @@ class Mentor:
                     self.a._set("mentor_mails", q[-50:])
             except Exception as e:
                 log.warning("mentor mail queue: %s", e)
-        # (1.517, the owner's yes 06.12.2026: a video he links is queued for the tab's "his plan" card: INFORMATION only,
-        #  on its own thread; nothing of it ever comes back into this message's reading or any order)
-        if sig["status"] != "ignored" and getattr(self.a, "videos", None) is not None:
-            try:
-                self.a.videos.add(text, now, msg_id)
-            except Exception as e:
-                log.warning("mentor videos queue: %s", e)
         if sig["status"] not in ("info", "ignored"):
             self.a.note("mentor", f"🎓 המנטור: {sig.get('symbol') or ''}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
         if sig["status"] == "go" and run:
             threading.Thread(target=self.execute, args=(msg_id,), daemon=True, name="mentor-go").start()
+        # (1.517, the owner's yes 06.12.2026: a video he links is kept for the tab's "his plan" card, INFORMATION only:
+        #  after the order's thread is on its way, in memory (its own thread stores it); nothing of it ever comes back
+        #  into a message's reading or any order)
+        if sig["status"] != "ignored" and getattr(self.a, "videos", None) is not None:
+            try:
+                self.a.videos.queue(text, now, msg_id)
+            except Exception as e:
+                log.warning("mentor videos queue: %s", e)
         return sig
 
     NUMBERS = ("stop", "stop_pts", "tp", "tp_pts", "risk_pct")
