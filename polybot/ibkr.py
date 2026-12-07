@@ -672,6 +672,27 @@ class IbGateway:
             return False
         return self.call(go)
 
+    def modify_checked(self, order_id, seconds=3.0, **fields):
+        """(1.522) modify(), then IBKR's answer: False when it no longer rests, or IBKR said no to the change (an error
+        on the order after it, not a 2xxx notice); the order is then as it was."""
+        def go(ib):
+            for t in ib.openTrades():
+                if t.order.orderId == order_id:
+                    n0 = len(getattr(t, "log", None) or [])
+                    for k, v in fields.items():
+                        setattr(t.order, k, round(v, 2) if isinstance(v, float) else v)
+                    ib.placeOrder(t.contract, t.order)
+                    for _ in range(int(seconds / 0.5)):
+                        ib.sleep(0.5)
+                        new = (getattr(t, "log", None) or [])[n0:]
+                        if any(getattr(e, "errorCode", 0) and not 2000 <= e.errorCode < 3000 and e.errorCode != 399 for e in new):
+                            return False
+                        if (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
+                            return False
+                    return True
+            return False
+        return self.call(go)
+
     def cancel(self, order_id):
         def go(ib):
             for t in ib.openTrades():

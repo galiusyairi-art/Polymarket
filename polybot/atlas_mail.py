@@ -632,7 +632,8 @@ class AtlasMail:
     def mentor_mail(self, msgs):
         tz = ZoneInfo(self.n.cfg.timezone)
         ST = {"go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
-              "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה"}
+              "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה",
+              "running": "⚙️ מבוצע אוטומטית"}
         cards = []
         for m in msgs:
             when = dt.datetime.fromtimestamp(m["ts"], tz).strftime("%H:%M")

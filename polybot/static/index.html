@@ -2206,12 +2206,13 @@ html.atlas-on .tk-fab { display: block; }
         </div>
         <div class="fs" style="margin-top:10px" id="mns"><h3>🎓 האיתותים של המנטור (דיסקורד)</h3>
           <span class="seg-radio"><button data-mn-mode="off">כבוי</button><button data-mn-mode="approve">באישור שלי</button><button data-mn-mode="auto">⚡ אוטומטי</button></span>
-          <p class="help" style="margin:8px 0 0">איתות מהיר ("מעל 240 אכנס חצי כמות", "הפחתתי לכמות קטנה") נכנס לפי הסכום לטרייד והפסד מקסימלי לטרייד שלמעלה: "כמות מלאה" היא הסכום לטרייד, "חצי" חצי ממנו, וכן הלאה (עד כפולה). איתות עם "סיכון X% מהתיק": הכמות כך שבסטופ הנגרר מפסידים X% מהתיק. הודעה שלא ברור מה לעשות בה תמיד ממתינה לך.</p>
+          <p class="help" style="margin:8px 0 0">כל עסקה של המנטור היא <b>הסכום לעסקה</b> שלמטה (6,000$), גם כשהוא כותב "סיכון X% מהתיק": "כמות מלאה" היא הסכום, "חצי" חצי ממנו, וכן הלאה (עד כפולה). הודעה שלא ברור מה לעשות בה תמיד ממתינה לך. הזזת סטופ ברורה שלו ("סטופ לכניסה", "20 נקודות מעל מחיר הכניסה") נעשית לבד, גם באינטראקטיב, רק אם היא מקרבת את הסטופ: סטופ נגרר שכבר עבר את הרמה שלו (מעליה בלונג, מתחתיה בשורט) נשאר.</p>
           <p class="help" style="margin:6px 0 0"><b>🛡️ הסטופ תמיד נגרר</b> (סטופ נגרר של אינטראקטיב עצמה, עם לימיט 1% מעבר לו, פעיל גם בפרה-מרקט ואחרי הסגירה): הוא מתחיל בדיוק בסטופ שלו (בנקודות, במחיר או באחוזים) ונגרר במרחק שלו. בלי סטופ שלו: נגרר <span id="mns-trail-pct">5</span>%. מרחק מתחת ל-0.3% או מעל 25% ממתין לאישור שלך. אם המחיר עבר את הסטופ ואת הלימיט שלו ונשאר שם 2 דקות, המערכת יוצאת בעצמה ומודיעה.</p>
-          <p class="help" style="margin:6px 0 0"><b>🔁 דרך ETF</b> (לונג וגם שורט, בשורט מוכרים את ה-ETF עצמו): <span id="mns-proxies">זהב → GDX · ביטקוין → BITX · אתריום → ETHU · כסף → AGQ</span>. המחירים שהוא נותן הם של הנכס עצמו: הכניסה בטריגר לפי המחיר שלו, והיעד מתורגם למחיר ה-ETF לפי הבטא (60 ימי מסחר). חוזים אחרים (S&P, דאו, ראסל, נפט) ושורט במניות: עדיין לא נכנסים לבד.</p>
+          <p class="help" style="margin:6px 0 0"><b>🔁 דרך ETF</b> (לונג וגם שורט, בשורט מוכרים את ה-ETF עצמו): <span id="mns-proxies">זהב → GDX · ביטקוין → BITX · אתריום → ETHU · כסף → AGQ</span>. המחירים שהוא נותן הם של הנכס עצמו: הכניסה בטריגר לפי המחיר שלו, והיעד מתורגם למחיר ה-ETF לפי הבטא (60 ימי מסחר). שורט על מניה רגילה: עדיין לא נכנסים לבד.</p>
           <p class="help" style="margin:6px 0 0"><b>🕓 שעות</b> (ניו יורק): במסחר הרגיל במחיר שוק; בפרה-מרקט (04:00) ואחרי הסגירה (עד 20:00) בלימיט קצת מעבר למחיר (0.5%); בלילה, בסוף שבוע ובחג האיתות נכנס לתור ונשלח לבד כשהפרה-מרקט נפתח (עד 72 שעות; אם המחיר זז יותר מ-3% מאז ההודעה, לא נכנסים). ביום מסחר מקוצר הערב נגמר ב-17:00. יציאה מחוץ לשעות המסחר לא מורידה את הסטופ עד שהיא מתמלאת.</p>
           <div class="limits mn-fields" style="margin-top:10px">
-            <label class="field">סטופ נגרר (%)<input type="number" id="mns-stop" min="1" max="30" step="0.5"><span class="help">מתחת למחיר בלונג, מעליו בשורט. לפי זה, וההפסד המקסימלי לטרייד, נקבעת גם הכמות.</span></label>
+            <label class="field">סטופ נגרר (%)<input type="number" id="mns-stop" min="1" max="30" step="0.5"><span class="help">רק כשהוא לא נותן סטופ: מתחת למחיר בלונג, מעליו בשורט.</span></label>
+            <label class="field">סכום לעסקה ($)<input type="number" id="mns-size" min="100" max="50000" step="100"><span class="help">כל עסקה של המנטור בסכום הזה ("חצי" חצי ממנו).</span></label>
             <label class="field">ההודעות של<input id="mns-author" dir="auto"><span class="help">רק הודעות ששם השולח שלהן מכיל את זה נחשבות.</span></label></div>
           <div class="eq-actions"><button class="btn primary" id="mns-save">שמור</button></div>
           <p class="help" id="mns-state" style="margin:6px 0 0"></p></div>
@@ -6039,6 +6040,7 @@ function renderMentorSettings(A) {
   if (Object.keys(PX).length) setHtml($("mns-proxies"), Object.values(PX).map((x) => `${esc(x.name)} → <b dir="ltr">${esc(x.etf)}</b>${BT[x.etf] ? ` <small class="muted">(בטא ${Number(BT[x.etf].beta).toFixed(2)}${BT[x.etf].source === "fallback" ? ", ברירת מחדל" : ""})</small>` : ""}`).join(" · "));
   if (mnsDirty) return;
   $("mns-stop").value = S.mentor_trail_pct || 5;
+  $("mns-size").value = S.mentor_size || 6000;
   $("mns-author").value = S.mentor_author || "";
 }
 document.addEventListener("input", (e) => { if (e.target.closest(".mn-fields")) mnsDirty = true; });
@@ -6052,7 +6054,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (!e.target.closest("#mns-save")) return;
-  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_author: $("mns-author").value };
+  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_size: Number($("mns-size").value), mentor_author: $("mns-author").value };
   if (await post("/api/atlas/settings", { changes })) { mnsDirty = false; toast("✓ הגדרות המנטור נשמרו"); loadAtlas(); }
 });
 // (each order of the owner's on its way: when it is resolved at IBKR, a toast with how; 11.11.2026)

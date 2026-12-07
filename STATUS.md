@@ -1,8 +1,23 @@
 # Polybot: where things stand
 
-Last updated 06.12.2026, at version 1.521. The owner is in Vienna. Polymarket pays the
+Last updated 07.12.2026, at version 1.522. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.522 (07.12.2026): the mentor, the owner's answers of 06.12 (real money)
+- Every trade of his is `mentor_size` ($6,000, a field on the mentor's settings; "חצי" half of it). His "סיכון X%" no
+  longer sizes it (shown only). The add cap (his lots in one fund together over 0.5% of the account) still waits for
+  the owner: at ~$133k net liq, two $6k lots at a 5% trail go, a third waits (at TQQQ's ~7%, the second waits).
+- S&P → SPXL, Dow → UDOW, Russell → TNA (3x), oil → USO (1x), long and short as the others (the team's mapping), live
+  through SPY / DIA / IWM / USO. Oil's "points" wait for the owner (dollars or cents). A stock's short stays unsupported,
+  and its "כניסה שורט" button is gone (it had no borrow or price check).
+- His clear stop moves are automatic, at IBKR too: to his entry, or points with their side said right after them. A
+  question, a "not", "מי שרוצה", an asset only assumed, points with no side, his "first N / last" that aren't all ours,
+  a level already past the price: wait for the owner. IBKR's trailing stop moves only closer than where it may be now
+  (the best price seen since the entry, at its percent: ib_async never refreshes a trail's stop), keeps its percent, and
+  IBKR's answer is checked (`modify_checked`). Chaos review: 10 findings, fixed or listed here.
+- Open: the maker's cards "ממתין לדקה הבאה" are mostly markets we no longer quote in but hold shares of (14 of 23 on
+  07.12 00:06 UTC, ~$137): a label to fix if the owner wants; only 6 markets quote at a time (the pilot).
 
 ## 1.520 (06.12.2026): the mentor by his exact signal; his stop, trailing (the owner's words, 06.12), real money
 - His stop, in points, a price or now a percent ("סטופ 7%", "7 אחוז", "1,5%"; before, "7%" was read as a price of 7), is

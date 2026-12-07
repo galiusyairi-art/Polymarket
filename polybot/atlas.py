@@ -61,6 +61,8 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             # (1.493; the owner, 01.12.2026: "always an IBKR trailing stop of 5%, whatever stop he gives": every mentor
             #  trade's stop, long or short; mentor_stop_pct / mentor_trail above are no longer read)
             "mentor_trail_pct": 5.0,
+            # (1.522, the owner, 06.12.2026: "the trade's size is always $6,000": a full one of his; "חצי" half of it)
+            "mentor_size": 6000.0,
             # (1.510, the chaos review of 04.12.2026: only his full template (an entry now or at a price, a STOP, a risk)
             #  goes by itself; his quick line ("IONQ כמות מלאה") waits for the owner unless this is on. His risk in one
             #  instrument, its lots together, at the trailing stop's distance, at most this percent of the account)
@@ -363,6 +365,11 @@ class Atlas:
                 v = float(v)
                 if not 1 <= v <= 30:
                     raise ValueError("הסטופ הנגרר של המנטור: בין 1% ל-30%")
+                s[k] = v
+            elif k == "mentor_size":
+                v = float(v)
+                if not 100 <= v <= 50_000:
+                    raise ValueError("הסכום לעסקה של המנטור: בין $100 ל-$50,000")
                 s[k] = v
             elif k == "mentor_max_risk_pct":
                 v = float(v)
