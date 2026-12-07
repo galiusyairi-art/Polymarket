@@ -6392,6 +6392,24 @@ class AtlasToIbkrPaperTest(unittest.TestCase):
             A2.set_settings({"live_max_open": 25})  # (his to change again, and it stays)
             self.assertEqual(atlas.Atlas(eq).settings()["live_max_open"], 25)
 
+    def test_the_mentors_cap_raised_to_10_once(self):
+        # (1.523, the owner, 07.12.2026: "make the cap 10%", and a field of its own in the mentor's settings)
+        from polybot import atlas
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            self.assertEqual(A.settings()["mentor_max_risk_pct"], 10.0)  # (a new install: the default)
+            A._set("mentor_cap_10", False)
+            A.set_settings({"mentor_max_risk_pct": 0.5})  # (his old one, before the version)
+            A2 = atlas.Atlas(eq)
+            self.assertEqual(A2.settings()["mentor_max_risk_pct"], 10.0)
+            A2.set_settings({"mentor_max_risk_pct": 4})  # (his to change, and it stays)
+            self.assertEqual(atlas.Atlas(eq).settings()["mentor_max_risk_pct"], 4)
+            with self.assertRaises(ValueError):
+                A2.set_settings({"mentor_max_risk_pct": 11})
+            page = open(os.path.join(os.path.dirname(atlas.__file__), "static", "index.html"), encoding="utf-8").read()
+            self.assertIn('id="mns-cap"', page)
+            self.assertIn('mentor_max_risk_pct: Number($("mns-cap").value)', page)
+
     def test_a_gone_trade_without_a_sale_closes_at_its_stop(self):
         from polybot import equity
         from zoneinfo import ZoneInfo
@@ -10143,6 +10161,7 @@ class MentorRealDaysTest(unittest.TestCase):
             A, gw, t0 = self._setup(tmp)
             self._proxy_prices(A, {"GC=F": 3662.6}, beta=1.678, now=t0)
             gw.prices["GLD"] = 78.33
+            A.set_settings({"mentor_max_risk_pct": 0.5})  # (1.523: the default is 10% now; the cap itself, at 0.5%)
             big = "זהב שורט, מוסיף\nסיכון 0.3 אחוז מהתיק\nכניסה מיידית\nSTOP\n3736\nטייק פרופיט\n3504 #{}"
             s = A.mentor.receive(big.format(1), "Raz Gamliel", now=t0, run=False)
             self.assertEqual(A.mentor.execute(s["id"], t0)["status"], "done")
@@ -18647,6 +18666,13 @@ class RealTrialTest(unittest.TestCase):
             self.assertGreater(a["share"], 0)
             self.assertAlmostEqual(a["per_day"], a["share"] * 144.0, places=2)  # (at this rate, by our own count)
             self.assertEqual((a["minutes"], a["paid"], a["pos"], a["fills"]), (1, 0.0, None, 0))
+            self.assertTrue(a["picked"])  # (1.523: one of the markets it quotes in now)
+            T.live_pick = [c for c in T.live_pick if c != "c1"]
+            self.assertFalse({m["cid"]: m for m in T.live_markets(key, now)}["c1"]["picked"])
+            T.live_pick = list(T.live_pick) + ["c1"]
+            page = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "static", "index.html"), encoding="utf-8").read()
+            self.assertIn("📦 מחזיקים מניות · לא מציעים כאן", page)  # (1.523: never "ממתין לדקה הבאה" on one not quoted in)
+            self.assertIn("לא מציעים בהם עכשיו", page)
             w = T.view(now)["winners"][key]
             self.assertEqual((len(w["mkts"]), w["cool"], w["now"]), (2, 600, now))
             self.assertAlmostEqual(w["per_day"], sum(m["per_day"] for m in w["mkts"]), places=2)

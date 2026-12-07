@@ -1291,7 +1291,7 @@ class Mentor:
         #  his risk's percent no longer sizes it)
         size = float(S.get("mentor_size") or 6000.0)
         qty = int(size * add // price)
-        cap = float(S.get("mentor_max_risk_pct") or 0.5)
+        cap = float(S.get("mentor_max_risk_pct") or 10.0)
         if sig.get("add") and not sig.get("owner_ok") and qty >= 1:  # (his lots in it together, at the trailing stop's distance)
             worth = (a.status.get("ibkr_acct") or {}).get("net_liq") or 0
             held = sum((o.get("filled") or o.get("qty") or 0) * (o.get("entry") or o.get("ref") or price) * max(o.get("trail_pct") or base_pct, base_pct) / 100 for o in mine)

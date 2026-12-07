@@ -961,6 +961,7 @@ ol.steps li:first-child { border-top: 0; }
 .mk-m.quoting { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
 .mk-m h3 { margin: 6px 0 2px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
 .mk-st { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--chip); }
+.mk-st.out { background: var(--surface-2, rgba(127,127,127,.12)); color: var(--muted, #888); } .mk-out-h { margin: 16px 0 8px; font-size: 15px; }
 .mk-st.quoting { background: var(--good-bg); color: var(--good); } .mk-st.aside, .mk-st.moved, .mk-st.waiting { background: var(--warn-bg); color: var(--warn); }
 .mk-st.held, .mk-st.last_day { background: var(--bad-bg); color: var(--bad); }
 .mk-why { font-size: 13px; color: var(--muted); margin: 4px 0 0; line-height: 1.45; }
@@ -2213,6 +2214,7 @@ html.atlas-on .tk-fab { display: block; }
           <div class="limits mn-fields" style="margin-top:10px">
             <label class="field">סטופ נגרר (%)<input type="number" id="mns-stop" min="1" max="30" step="0.5"><span class="help">רק כשהוא לא נותן סטופ: מתחת למחיר בלונג, מעליו בשורט.</span></label>
             <label class="field">סכום לעסקה ($)<input type="number" id="mns-size" min="100" max="50000" step="100"><span class="help">כל עסקה של המנטור בסכום הזה ("חצי" חצי ממנו).</span></label>
+            <label class="field">תקרת סיכון לנכס (% מהתיק)<input type="number" id="mns-cap" min="0.05" max="10" step="0.5"><span class="help">הוספה לנכס שכבר מחזיקים בו: כל העסקאות שלו בו יחד, בהפסד עד הסטופ הנגרר. מעל התקרה ההוספה מחכה לאישור שלך.</span></label>
             <label class="field">ההודעות של<input id="mns-author" dir="auto"><span class="help">רק הודעות ששם השולח שלהן מכיל את זה נחשבות.</span></label></div>
           <div class="eq-actions"><button class="btn primary" id="mns-save">שמור</button></div>
           <p class="help" id="mns-state" style="margin:6px 0 0"></p></div>
@@ -6041,6 +6043,7 @@ function renderMentorSettings(A) {
   if (mnsDirty) return;
   $("mns-stop").value = S.mentor_trail_pct || 5;
   $("mns-size").value = S.mentor_size || 6000;
+  $("mns-cap").value = S.mentor_max_risk_pct || 10;
   $("mns-author").value = S.mentor_author || "";
 }
 document.addEventListener("input", (e) => { if (e.target.closest(".mn-fields")) mnsDirty = true; });
@@ -6054,7 +6057,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (!e.target.closest("#mns-save")) return;
-  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_size: Number($("mns-size").value), mentor_author: $("mns-author").value };
+  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_size: Number($("mns-size").value), mentor_max_risk_pct: Number($("mns-cap").value), mentor_author: $("mns-author").value };
   if (await post("/api/atlas/settings", { changes })) { mnsDirty = false; toast("✓ הגדרות המנטור נשמרו"); loadAtlas(); }
 });
 // (each order of the owner's on its way: when it is resolved at IBKR, a toast with how; 11.11.2026)
@@ -7975,12 +7978,12 @@ function makerRender() {
   const mcard = (m) => {
     const end = m.end_ts ? m.end_ts - now : null, R = m.per_day;
     return `<div class="mk-m ${m.state}">
-      <div class="mk-top"><span class="mk-st ${m.state}">${ST[m.state] || m.state}${m.state === "aside" && m.back_in != null ? ` · חוזרים בעוד ${cd(m.back_at, "short")}` : m.paused_until ? ` · חוזרים בעוד ${cd(m.paused_until, "short")}` : ""}</span>
+      <div class="mk-top"><span class="mk-st ${outOf(m) ? "out" : m.state}">${outOf(m) ? outChip(m) : (ST[m.state] || m.state) + (m.state === "aside" && m.back_in != null ? ` · חוזרים בעוד ${cd(m.back_at, "short")}` : m.paused_until ? ` · חוזרים בעוד ${cd(m.paused_until, "short")}` : "")}</span>
         ${m.state === "ended" ? `<span class="mk-end over"><span class="mk-clock">הוכרע: ${m.outcome >= 0.5 ? "כן" : "לא"}</span></span>` : end == null ? "" : `<span class="mk-end ${end < 2 * 86400 ? "soon" : ""}" title="השוק נסגר ב-${when(m.end_ts)}. מפסיקים להציע יממה לפני.">⏱ נסגר בעוד ${cd(m.end_ts)}</span>`}</div>
       <h3 dir="auto">${esc(m.q)}</h3>
       ${m.state === "ended" || end == null ? "" : `${bar(1 - Math.min(1, end / (30 * 86400)), end < 2 * 86400 ? "warn" : "")}
         <div class="mk-why" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:3px"><span>נסגר ב-${when(m.end_ts)}</span><span>מפסיקים להציע בעוד ${cd(m.pull_ts)}</span></div>`}
-      ${m.state === "quoting" ? "" : `<p class="mk-why"><b>${stWhy(m)}</b></p>`}
+      ${m.state === "quoting" ? "" : `<p class="mk-why"><b>${outOf(m) ? `השוק הזה לא בין השווקים שהאסטרטגיה מציעה בהם עכשיו, ולכן אין בו הוראות ואין תגמול. ${heldIn(m) ? "נשארו לנו בו מניות ממילויים קודמים: הן מחכות להכרעה (או למכירה לפי הכללים)." : "היו בו עסקאות קודמות."}` : stWhy(m)}</b></p>`}
       ${m.state === "aside" && m.back_in != null ? bar(1 - m.back_in / (m.cool || 600), "warn") : ""}
       ${m.state === "ended" ? "" : `<div class="mk-sec"><div class="t">ההוראות שלנו בשוק הזה</div>${sideRow(m, "yes")}${sideRow(m, "no")}</div>
       <div class="mk-sec"><div class="t">איפה הן עומדות מול המחיר</div>${track(m)}</div>`}
@@ -8004,12 +8007,17 @@ function makerRender() {
   //  m.today is our count of the reward its orders earned since then (live_rew, today's day).
   // (the small card's chip, shorter where the full card's is a sentence)
   const STS = { no_reward: "⏸ בלי תגמול: יצאנו", canary: "🐤 הקנרית: יצאנו", family: "👪 שוק אח זז", jump: "⏸ קפיצה", unscored: "🎯 לא מזכה: יצאנו" };
+  // (1.523, the owner, 07.12.2026: "ממתין לדקה הבאה" on a market we no longer quote in, only hold shares of, misled)
+  const outOf = (m) => m.picked === false && !["ended", "last_day", "off", "held"].includes(m.state);
+  const heldIn = (m) => Math.abs(((m.pos || {}).net) || 0) > 0.5;
+  const outChip = (m) => heldIn(m) ? "📦 מחזיקים מניות · לא מציעים כאן" : "💤 לא מציעים כאן";
   const mmini = (m) => {
     const end = m.end_ts ? m.end_ts - now : null, R = m.per_day;
-    const back = m.state === "aside" && m.back_in != null ? ` · חוזרים בעוד ${cd(m.back_at, "short")}` : m.paused_until ? ` · חוזרים בעוד ${cd(m.paused_until, "short")}` : "";
+    if (outOf(m)) m = Object.assign({}, m, { chip: outChip(m) });
+    const back = m.chip ? "" : m.state === "aside" && m.back_in != null ? ` · חוזרים בעוד ${cd(m.back_at, "short")}` : m.paused_until ? ` · חוזרים בעוד ${cd(m.paused_until, "short")}` : "";
     const tbar = m.state === "ended" ? bar(1) : end == null ? bar(0) : bar(1 - Math.min(1, end / (30 * 86400)), end < 2 * 86400 ? "warn" : "");
     return `<div class="mk-c ${m.state}" role="button" tabindex="0" aria-haspopup="dialog" data-mk-mkt="${esc(m.cid)}" aria-label="${esc(m.q)}: פתח את כל הפרטים">
-      <span class="mk-st ${m.state}" title="${esc(ST[m.state] || m.state)}">${STS[m.state] || ST[m.state] || m.state}${back}</span>
+      <span class="mk-st ${m.chip ? "out" : m.state}" title="${esc(m.chip || ST[m.state] || m.state)}">${m.chip || STS[m.state] || ST[m.state] || m.state}${back}</span>
       <h3 dir="auto" title="${esc(m.q)}">${esc(m.q)}</h3>
       <div title="${m.state === "ended" ? "השוק הוכרע" : end == null ? "" : `השוק נסגר ב-${when(m.end_ts)}`}">${tbar}</div>
       <div class="mk-c-kv"><div><span class="k">בקצב הזה</span><span class="x"><b>${R == null ? "–" : usd(R)}</b>${R == null ? "" : " <small>ליום</small>"}</span></div>
@@ -8092,8 +8100,8 @@ function makerRender() {
         <span>כבר בכיס: <b class="${cls(sure)}">${signedUsd(sure)}</b> · ביחד: <b class="${cls(B.net)}">${signedUsd(B.net || 0)}</b></span>
       </div>
     </div>
-    <div class="card"><h2>השווקים שלנו <span class="muted" style="font-size:13px;font-weight:500">${M.length} שווקים · ${Q} עם הוראות בספר עכשיו · לחיצה על שוק פותחת את כל הפרטים</span></h2>
-      ${M.length ? `<div class="mk-mkts">${M.map(mmini).join("")}</div>` : `<p class="muted">${live ? "השווקים נבחרים בדקה הבאה: אלה שבהם הכלל צבר הכי הרבה תגמול על הנייר בימים האחרונים." : "אין שווקים: האסטרטגיה כבויה ולא נקנה כלום."}</p>`}
+    <div class="card"><h2>השווקים שלנו <span class="muted" style="font-size:13px;font-weight:500">${M.filter((m) => !outOf(m)).length} שווקים שבחרנו · ${Q} עם הוראות בספר עכשיו · לחיצה על שוק פותחת את כל הפרטים</span></h2>
+      ${M.length ? `<div class="mk-mkts">${M.filter((m) => !outOf(m)).map(mmini).join("")}</div>${M.some(outOf) ? `<h3 class="mk-out-h">לא מציעים בהם עכשיו <span class="muted" style="font-size:13px;font-weight:500">${M.filter(outOf).length} שווקים · נשארו בהם מניות (${M.filter((m) => outOf(m) && heldIn(m)).length}) או עסקאות קודמות. הם מחכים להכרעה, או שהאסטרטגיה תבחר בהם שוב.</span></h3><div class="mk-mkts">${M.filter(outOf).map(mmini).join("")}</div>` : ""}` : `<p class="muted">${live ? "השווקים נבחרים בדקה הבאה: אלה שבהם הכלל צבר הכי הרבה תגמול על הנייר בימים האחרונים." : "אין שווקים: האסטרטגיה כבויה ולא נקנה כלום."}</p>`}
     </div>
     <div class="card">
       <div class="mk-head"><h2>🧪 ${esc(w.name)}</h2></div>

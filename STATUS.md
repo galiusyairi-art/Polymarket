@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 07.12.2026, at version 1.522. The owner is in Vienna. Polymarket pays the
+Last updated 07.12.2026, at version 1.523. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.523 (07.12.2026): the mentor's add cap at 10%; the maker's cards split (the owner's words, 07.12)
+- The owner: "I trust my mentor with my eyes closed: make the cap 10%". `mentor_max_risk_pct` (his lots in one
+  instrument together, the loss to the trailing stop, as % of net liq) is now 10%, set once on the stored settings
+  (flag `mentor_cap_10`), allowed 0.05-10%. Its own field now: מסחר אמיתי → 🎓 האיתותים של המנטור → "תקרת סיכון לנכס".
+  At $6k lots and a 5% trail a lot risks ~$300, so 10% (~$13k) practically never binds; the open-lots cap (MAX_LOTS)
+  still holds.
+- The maker's page: markets not in the 6 quoted now (`picked` false) are under their own heading "לא מציעים בהם עכשיו",
+  labelled "💤 לא מציעים כאן" or "📦 מחזיקים מניות · לא מציעים כאן" instead of "ממתין לדקה הבאה". Display only.
 
 ## 1.522 (07.12.2026): the mentor, the owner's answers of 06.12 (real money)
 - Every trade of his is `mentor_size` ($6,000, a field on the mentor's settings; "חצי" half of it). His "סיכון X%" no
@@ -16,8 +25,9 @@ portfolio value until then.
   a level already past the price: wait for the owner. IBKR's trailing stop moves only closer than where it may be now
   (the best price seen since the entry, at its percent: ib_async never refreshes a trail's stop), keeps its percent, and
   IBKR's answer is checked (`modify_checked`). Chaos review: 10 findings, fixed or listed here.
-- Open: the maker's cards "ממתין לדקה הבאה" are mostly markets we no longer quote in but hold shares of (14 of 23 on
-  07.12 00:06 UTC, ~$137): a label to fix if the owner wants; only 6 markets quote at a time (the pilot).
+- The maker's cards "ממתין לדקה הבאה" were mostly markets we no longer quote in but hold shares of (14 of 23 on
+  07.12 00:06 UTC, ~$137): relabelled and split in 1.523. Only 6 markets quote at a time (the pilot); widening it
+  needs the team's review and the owner's yes.
 
 ## 1.520 (06.12.2026): the mentor by his exact signal; his stop, trailing (the owner's words, 06.12), real money
 - His stop, in points, a price or now a percent ("סטופ 7%", "7 אחוז", "1,5%"; before, "7%" was read as a price of 7), is

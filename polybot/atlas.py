@@ -66,7 +66,7 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             # (1.510, the chaos review of 04.12.2026: only his full template (an entry now or at a price, a STOP, a risk)
             #  goes by itself; his quick line ("IONQ כמות מלאה") waits for the owner unless this is on. His risk in one
             #  instrument, its lots together, at the trailing stop's distance, at most this percent of the account)
-            "mentor_quick_auto": False, "mentor_max_risk_pct": 0.5,
+            "mentor_quick_auto": False, "mentor_max_risk_pct": 10.0,
             # The live lab (livelab.py, the owner 28.10.2026): experiment 1 every day in real time on the whole
             # market (each variant's simulation); the ones the owner moves to real money trade there (lanes).
             "livelab_on": True,
@@ -179,6 +179,14 @@ class Atlas:
             S["live_max_open"] = 30
             self._set("settings", S)
             self._set("live_max_open_30", True)
+        if not self._get("mentor_cap_10") and self._get("settings") is not None:
+            # (1.523, the owner, 07.12.2026: "I trust my mentor with my eyes closed: make the cap 10%". Once, his own
+            # setting; he can change it in the mentor's settings, "תקרת סיכון לנכס")
+            S = self._get("settings")
+            S["mentor_max_risk_pct"] = 10.0
+            self._set("settings", S)
+        if not self._get("mentor_cap_10"):
+            self._set("mentor_cap_10", True)
         self._focus_once()
         self._regime_once()
         self._burst_shadow_once()
@@ -373,8 +381,8 @@ class Atlas:
                 s[k] = v
             elif k == "mentor_max_risk_pct":
                 v = float(v)
-                if not 0.05 <= v <= 2.0:
-                    raise ValueError("הסיכון המקסימלי של המנטור בנכס אחד: בין 0.05% ל-2% מהתיק")
+                if not 0.05 <= v <= 10.0:
+                    raise ValueError("תקרת הסיכון של המנטור בנכס אחד: בין 0.05% ל-10% מהתיק")
                 s[k] = v
             elif k in ("lanes", "lanes_since"):
                 continue  # (set_lane only)

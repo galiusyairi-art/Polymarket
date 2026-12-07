@@ -2677,7 +2677,10 @@ class PaperTests:
             r = rew.get(cid) or {}
             share = self._live_shares.get(cid) if state == "quoting" else None
             P = pos.get(cid)
-            out.append({"cid": cid, "q": q, "cat": cat, "state": state, "end_ts": end_ts, "pull_ts": (end_ts or 0) - pull_s,
+            # (1.523, the owner, 07.12.2026: "picked": one of the markets it quotes in now; the rest are here only for the
+            #  shares (or the trades) left in them)
+            out.append({"cid": cid, "q": q, "cat": cat, "state": state, "picked": live and cid in self.live_pick,
+                        "end_ts": end_ts, "pull_ts": (end_ts or 0) - pull_s,
                         "paused_until": paused if paused > now else None, "why_out": (self.__dict__.get("_brain_why") or {}).get(cid),
                         "outcome": outcome, "mid": mid, "bb": st.get("bb"), "ba": st.get("ba"), "band": v, "min_size": min_size,
                         "back_in": round(cool - (now - last)) if away else None, "back_at": last + cool if away else None, "cool": cool,
