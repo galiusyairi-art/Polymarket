@@ -819,7 +819,7 @@ class Atlas:
                       f"{equity.STRATEGIES.get(t['strategy'], {}).get('name', t['strategy'])} · {label}"
                       + (f" · {t['r']:+.2f}R" if t.get("r") is not None else ""), "good" if pnl > 0 else "bad", now)
         keep = ("id", "strategy", "symbol", "day", "in", "out", "entry", "exit", "stop", "stop0", "target", "shares",
-                "risk_usd", "pnl", "r", "why", "days")
+                "risk_usd", "pnl", "r", "why", "days", "side", "mentor_text", "mentor_of")  # (1.524: the side was dropped here)
         with self._mail_lock:  # (the minute's loop adds, the mail loop takes: one at a time, nothing lost)
             q = self._get("mail_queue", [])
             for kind, rows in (("open", opened), ("close", closed)):
@@ -1599,6 +1599,16 @@ class Atlas:
         t = {"id": o["key"], "strategy": o["strategy"], "symbol": o["symbol"], "day": o.get("entry_day"), "in": o.get("entry_day"),
              "entry": o.get("entry"), "stop": o["stop"], "stop0": o.get("stop0", o["stop"]), "target": o.get("target"),
              "shares": o.get("filled") or o["qty"], "risk_usd": o.get("risk_usd"), "side": o.get("side") or "long"}
+        if kind == "open" and o.get("signal") and (o.get("manual") == "mentor" or o.get("strategy") == "mentor"):
+            # (1.524, the owner, 08.12.2026: "write in the mail whether it's a long or a short, and his full message under
+            #  it, so I can check everything is right")
+            st = self._get("mentor", {}) or {}
+            m = next((x for x in reversed(st.get("msgs") or []) if x.get("id") == o["signal"]), None)
+            text = (m or {}).get("text") or ((st.get("signals") or {}).get(o["signal"]) or {}).get("text")
+            if text:
+                t["mentor_text"] = text
+            if o.get("proxy"):
+                t["mentor_of"] = o["proxy"].get("of")
         if kind == "open":
             self.queue_mails("live", [t], [], now)
         else:

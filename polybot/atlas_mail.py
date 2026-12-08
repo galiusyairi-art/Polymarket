@@ -138,15 +138,24 @@ def card_html(t, account, cid=None, mode="sim"):
                f"{_ltr(_pct(win / account))} מהתיק" if win is not None else "הסטופ עולה עם המחיר", GOOD, "#f0fdf4")),
     ]
     rr = f"1 : {win / loss:.1f}" if win is not None and loss > 0 else "–"
+    show = t.get("strategy") == "mentor" or k < 0  # (1.524: the mentor's entries say their side; Atlas's are all longs)
+    side = (badge("⬇️ שורט", "#fee2e2", "#991b1b") if k < 0 else badge("⬆️ לונג", "#dcfce7", "#166534")) if show else ""
+    of = f'<div style="font-size:13px;color:{MUTED};margin-top:2px">דרך {html.escape(t["symbol"])} על {html.escape(str(t["mentor_of"]))}</div>' if t.get("mentor_of") else ""
+    said = (f'<div style="background:#fff;border:1px solid {LINE};border-radius:14px;padding:12px 14px;margin-top:10px">'
+            f'<div style="font-size:14px;font-weight:700;margin-bottom:6px">💬 ההודעה המלאה של המנטור</div>'
+            f'<div dir="auto" style="white-space:pre-wrap;font-size:14px;line-height:1.5;color:#16181d">{html.escape(t["mentor_text"])}</div></div>'
+            if t.get("mentor_text") else "")
+    after = ("הסטופ יורד עם המחיר ולא עולה אף פעם." if k < 0 else "הסטופ עולה עם המחיר ולא יורד אף פעם.")
     return f"""<div style="background:#fff;border:1px solid {LINE};border-radius:16px;padding:16px;margin-bottom:10px">
-<div style="font-size:30px;font-weight:800;letter-spacing:.5px">📈 {html.escape(t["symbol"])}</div>
-<div style="margin-top:8px">{badge("💵 כסף אמיתי", "#dcfce7", "#166534") if real else badge("🧪 סימולציה", "#f1f5f9", "#475569")}{badge("🧭 " + html.escape(strategy_name(t["strategy"])), "#eef2ff", "#3730a3")}{badge("⚖️ סיכון / סיכוי " + rr, "#fef9c3", "#854d0e")}</div>
+<div style="font-size:30px;font-weight:800;letter-spacing:.5px">{"📉" if k < 0 else "📈"} {html.escape(t["symbol"])}{(" · שורט" if k < 0 else " · לונג") if show else ""}</div>{of}
+<div style="margin-top:8px">{side}{badge("💵 כסף אמיתי", "#dcfce7", "#166534") if real else badge("🧪 סימולציה", "#f1f5f9", "#475569")}{badge("🧭 " + html.escape(strategy_name(t["strategy"])), "#eef2ff", "#3730a3")}{badge("⚖️ סיכון / סיכוי " + rr, "#fef9c3", "#854d0e")}</div>
 {f'<div style="font-size:13px;color:{MUTED};margin-top:2px">{html.escape(S["rule"])}</div>' if S.get("rule") else ""}
 {_ladder(stop, entry, target)}</div>
 <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:0 -5px">{"".join(f"<tr>{a}{b}</tr>" for a, b in rows)}</table>
 {img}
 <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:12px 14px;margin-top:10px;font-size:13px;color:#1e3a8a">
-🔒 <b>מה קורה מעכשיו:</b> הסטופ עולה עם המחיר ולא יורד אף פעם. כשהרווח מגיע לגובה הסיכון, הסטופ עובר לנקודת הכניסה, ומשם הטרייד כבר לא יכול להפסיד.</div>"""
+🔒 <b>מה קורה מעכשיו:</b> {after} כשהרווח מגיע לגובה הסיכון, הסטופ עובר לנקודת הכניסה, ומשם הטרייד כבר לא יכול להפסיד.</div>
+{said}"""
 
 
 class AtlasMail:
@@ -405,7 +414,11 @@ class AtlasMail:
         for t, card, imgs in parts:
             loss = (t["entry"] - (t.get("stop") or t["stop0"])) * t["shares"] * (-1 if t.get("side") == "short" else 1)
             preheader = f"{label} · {strategy_name(t['strategy'])} · נכנס ב-{_money(t['entry'])} · {_money(loss)} בסיכון"
-            self.n._safe_send(f"📈 {t['symbol']}{_real(mode)}", shell(f"נכנס טרייד · {label}", card, self.n.url, preheader), imgs)
+            short = t.get("side") == "short"
+            side = (" · שורט" if short else " · לונג") if short or t.get("strategy") == "mentor" else ""
+            preheader = (side[3:] + " · " if side else "") + preheader
+            self.n._safe_send(f"{'📉' if short else '📈'} {t['symbol']}{side}{_real(mode)}",
+                              shell(f"נכנס טרייד · {label}", card, self.n.url, preheader), imgs)
 
     def mail_closed(self, trades, mode):
         total = sum(t["pnl"] for t in trades)
@@ -445,7 +458,7 @@ class AtlasMail:
         td = f'style="padding:7px 4px;border-top:1px solid {LINE}"'
         closed_rows = "".join(f'<tr><td {td}><b>{html.escape(t["symbol"])}</b> · {html.escape(strategy_name(t["strategy"]))}</td><td {td}>{WHY.get(t.get("why"), "")}</td>'
                               f'<td {td}><b style="color:{GOOD if t["pnl"] > 0 else BAD}">{_ltr(_money(t["pnl"], signed=True))}</b></td></tr>' for t in closed)
-        opened_rows = "".join(f'<tr><td {td}><b>{html.escape(t["symbol"])}</b> · {html.escape(strategy_name(t["strategy"]))}</td>'
+        opened_rows = "".join(f'<tr><td {td}><b>{html.escape(t["symbol"])}</b>{(" · שורט" if t.get("side") == "short" else " · לונג") if t.get("strategy") == "mentor" or t.get("side") == "short" else ""} · {html.escape(strategy_name(t["strategy"]))}</td>'
                               f'<td {td}>{_ltr(_money(t["entry"]))}</td><td {td}>סטופ {_ltr(_money(t.get("stop") or t.get("stop0")))}</td></tr>' for t in opened)
         body = f"""<div style="background:#fff;border:1px solid {LINE};border-radius:14px;padding:20px;text-align:center">
 <div style="color:{MUTED};font-size:14px">בשעות השקטות · {label}</div>

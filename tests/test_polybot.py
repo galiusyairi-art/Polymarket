@@ -8577,6 +8577,33 @@ class AtlasWhyQuietTest(unittest.TestCase):
 class AtlasMailsByModeTest(unittest.TestCase):
     """Real money and the simulation, each its own mail settings and quiet hours (the owner, 28.10.2026)."""
 
+    def test_a_mentor_entry_mail_says_its_side_and_his_full_message(self):
+        # (1.524, the owner, 08.12.2026: "write whether it's a long or a short, and his full message under it")
+        with tempfile.TemporaryDirectory() as tmp:
+            T = AtlasMailsTest()
+            A, M, sent, engine = T._setup(tmp)
+            now = time.time()
+            text = "זהב שורט\nכניסה מיידית\nSTOP\n3736\nטייק פרופיט\n3504 <b>"
+            A._set("mentor", {"msgs": [{"id": "m1", "ts": now, "text": text}], "signals": {"m1": {"text": text[:10]}}})
+            o = {"key": "mentor:GLD:m1", "strategy": "mentor", "manual": "mentor", "symbol": "GLD", "mode": "live", "entry": 80.0,
+                 "stop": 82.0, "stop0": 82.0, "target": 74.3, "qty": 75, "filled": 75, "side": "short", "signal": "m1",
+                 "entry_day": "2026-12-08", "proxy": {"of": "GOLD"}}
+            A._live_mail(o, "open", now)
+            M.tick(now + 120, True)
+            subj, body = sent[-1][:2]
+            self.assertEqual(subj, "📉 GLD · שורט · כסף אמיתי")
+            self.assertIn("⬇️ שורט", body)
+            self.assertIn("ההודעה המלאה של המנטור", body)
+            self.assertIn("טייק פרופיט\n3504 &lt;b&gt;", body)  # (all of it, as he wrote it, escaped)
+            self.assertIn("דרך GLD על GOLD", body)
+            self.assertIn("הסטופ יורד עם המחיר", body)
+            A._live_mail(dict(o, key="mentor:TQQQ:m2", symbol="TQQQ", side="long", stop=70.0, stop0=70.0, target=None,
+                              signal="m2", proxy=None), "open", now + 200)
+            M.tick(now + 400, True)
+            subj, body = sent[-1][:2]
+            self.assertEqual(subj, "📈 TQQQ · לונג · כסף אמיתי")
+            self.assertNotIn("ההודעה המלאה", body)  # (no message of his found: nothing made up)
+
     def test_quiet_hours_hold_only_their_own_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             T = AtlasMailsTest()

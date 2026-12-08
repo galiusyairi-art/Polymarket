@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 08.12.2026, at version 1.524. The owner is in Vienna. Polymarket pays the
+Last updated 08.12.2026, at version 1.525. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.525 (08.12.2026): the mentor's entry mail says long or short, and his full message (the owner's ask, 08.12)
+- Subject "📉 GLD · שורט · כסף אמיתי" / "📈 TQQQ · לונג …", a side badge, "through GLD on GOLD" for a fund, and his
+  message as he wrote it (from the mentor's stored messages, by the order's signal id; none found: nothing shown).
+- A bug fixed with it: the mail queue dropped the trade's side, so a short's mail showed its stop and target amounts with
+  the long's signs and "the stop rises with the price". Atlas's own entries keep their subject as before.
 
 ## 1.524 (08.12.2026): the maker, scale up or stop? The team's verdict and its rule (the owner's yes, 07.12)
 - The owner, 07.12: "the rewards are tiny". Facts: our share of each pool is ~1-4% (others keep ~360x our min size in the
