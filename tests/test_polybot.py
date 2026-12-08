@@ -20199,7 +20199,8 @@ class LivingBrainTest(unittest.TestCase):
                              {"theme": "testing", "unload": "testing", "nvda": "testing", "catalyst": "testing", "fill_rank": "testing",
                               "cap_rest": "testing", "theme_jump": "testing", "pol_deadline": "testing", "ornn_fv": "testing",
                               "nvda_fv": "testing", "unload_pass": "testing", "ornn_drift": "testing", "ornn_stale": "testing",
-                              "ornn_brier": "testing", "flat_exit": "testing", "select": "testing", "skew": "testing", "guard": "testing"})
+                              "ornn_brier": "testing", "flat_exit": "testing", "select": "testing", "skew": "testing", "guard": "testing",
+                              "pilot14": "testing"})
             # three days on, too few blocked episodes to decide: the theme cap's default, at the looser cap
             later = T.rs_view(self.T0 + 3 * 86400 + 60)
             theme = next(c for c in later["cards"] if c["key"] == "theme")
@@ -20296,6 +20297,56 @@ class LivingBrainTest(unittest.TestCase):
             card = next(c for c in T.rs_view(later)["cards"] if c["key"] == "cap_rest")
             self.assertEqual(card["verdict"], "HOLD")
             self._settle()
+
+    def test_the_pilot_card_keeps_scales_or_stops_by_its_rule(self):
+        # (1.524; the owner, 07.12.2026: "check scaling up and stopping"; the team: keep the pilot, decide by a rule set now.
+        #  It measures real money and changes nothing)
+        def run(tmp, per_day, fill, days, trip=False):
+            P, T = self._brain(tmp, ("c1",), n=1)
+            key = T._improve_key()
+            t0 = P.PILOT_START
+            for i in range(days):
+                T.db.execute("INSERT INTO live_rew (test, cid, day, minutes, predicted, paid) VALUES (?,?,?,?,?,?)",
+                             (key, "c1", P._day(t0 + i * 86400), 1440, per_day, per_day))
+            T._live_trade(t0 + 3600, key, "c1", {"side": "buy", "price": 0.5, "shares": 100.0}, 50.0, "filled")
+            i = T.db.execute("SELECT MAX(id) FROM live_trades").fetchone()[0]
+            T.db.execute("INSERT INTO live_marks VALUES (?,?,?)", (i, t0 + 86400 + 3600, 0.5 + fill / 100))
+            T._live_trade(t0 - 3600, key, "c1", {"side": "buy", "price": 0.5, "shares": 100.0}, 50.0, "filled")  # (before: out)
+            if trip:
+                T._brain_event(t0 + 5 * 86400, None, "step_trip2", {"net": -70})
+            T.db.commit()
+            card = lambda now: next(c for c in T.rs_view(now)["cards"] if c["key"] == "pilot14")
+            return P, T, card
+
+        with tempfile.TemporaryDirectory() as tmp:  # ($10 a day paid, one fill -$5: $135 over 14 days)
+            P, T, card = run(tmp, 10.0, -5.0, 14)
+            c = card(P.PILOT_START + 10 * 86400)
+            self.assertEqual((c["verdict"], c["facts"]["fills"], c["facts"]["worst"]), ("testing", 1, -5.0))
+            c = card(P.PILOT_START + 15 * 86400 + 60)
+            self.assertEqual((c["verdict"], c["facts"]["q"], c["facts"]["ratio"]), ("SCALE", 135.0, 1.0))
+            self.assertNotIn("pilot14", [t["key"] for t in T.brain_view(P.PILOT_START + 15 * 86400 + 60)["todo"]])
+            self._settle()
+        with tempfile.TemporaryDirectory() as tmp:  # (a fill of -$30: never scale, even when Q is high)
+            P, T, card = run(tmp, 10.0, -30.0, 14)
+            c = card(P.PILOT_START + 15 * 86400 + 60)
+            self.assertEqual((c["verdict"], c["facts"]["phase"]), ("testing", 28))  # ($110: neither, on to 28 days)
+            self.assertEqual(c["facts"]["first"]["q"], 110.0)
+            self.assertEqual(card(P.PILOT_START + 29 * 86400 + 60)["verdict"], "KEEP")  # ($110 of 28 days: between $56 and $168)
+            self._settle()
+        with tempfile.TemporaryDirectory() as tmp:  # ($1 a day and a -$30 fill: -$16, stop)
+            P, T, card = run(tmp, 1.0, -30.0, 14)
+            self.assertEqual(card(P.PILOT_START + 15 * 86400 + 60)["verdict"], "STOP")
+            self._settle()
+        with tempfile.TemporaryDirectory() as tmp:  # (the step guard's second level: stop at once)
+            P, T, card = run(tmp, 10.0, -5.0, 6, trip=True)
+            self.assertEqual(card(P.PILOT_START + 6 * 86400)["verdict"], "STOP")
+            self._settle()
+        from polybot import papertests as P
+        th = lambda q: next((k for k, r in P.BRAIN_THEME_RE if r.search(q)), None)
+        for q in ("Cloudflare warning revealed as an elliptic-curve weakness by March 31?", "Will P vs BQP be solved by December 31, 2027?",
+                  "Bitcoin quantum-resistant upgrade activated by June 30, 2027?", "Cloudflare warning revealed as an RSA weakness by March 31?"):
+            self.assertEqual(th(q), "quantum", q)
+        self.assertEqual(th("Will Bitcoin hit $150k?"), "crypto")
 
     def test_the_second_cards_fair_values_and_shadow_guards(self):
         # (the owner, 29.11.2026: "I want our strategy to become the professionals, the ones who know something before

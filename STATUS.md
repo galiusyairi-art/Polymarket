@@ -1,8 +1,30 @@
 # Polybot: where things stand
 
-Last updated 07.12.2026, at version 1.523. The owner is in Vienna. Polymarket pays the
+Last updated 08.12.2026, at version 1.524. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.524 (08.12.2026): the maker, scale up or stop? The team's verdict and its rule (the owner's yes, 07.12)
+- The owner, 07.12: "the rewards are tiny". Facts: our share of each pool is ~1-4% (others keep ~360x our min size in the
+  band); 12.5 days paid $91.4, fills -$116.9 marked, net -$25.5. A team of four checked scaling and stopping (read only;
+  reports in the session's scratchpad scale/reports/: rewards, fills, net, chaos). All four: **keep the pilot as is**.
+  - Scaling: reward x1.9 / x4.4 / x7.9 at 2x / 5x / 10x the order, more markets add little (40 markets ~ x2), but the
+    fill loss grows about with the size (x2 / x4.9 / x9.2: the deep sweeps are the toxic ones); a bad week at 10x is
+    -$500 to -$2,000. The $-guards (step trips -$40/-$65, $40 a market, $400 held, PILOT_STOP) are tuned for $100 and
+    must be rebuilt first. Never 5x/10x on this evidence.
+  - Stopping: removes almost none of the daily risk (the ~$328 of held shares swing ~$25 a day, kept by the owner's
+    word) and forgoes $7.5-10 a day of reward. Since step (04.12 18:43 UTC) the quoting itself made ~+$9.8 a day, on
+    2.25 days and 29 small fills: too few.
+  - Also found: cash ~$174 against the pilot's ~$600 (151 of 266 order attempts refused for balance, the chaos review's
+    count, unverified); 83% of the held value resolves in 2027-28.
+- Built, on the owner's "yes": the `pilot14` card (research section, measures real money, changes nothing; rule set
+  beforehand, `PILOT_*` in papertests.py): from 08.12, Q = rewards paid + every real fill at its middle a day on. On
+  23.12 (14 days and a day): SCALE (a 2x shadow first; real money only with his yes) if Q >= $84, no fill <= -$25 and
+  paid/predicted >= 0.9; STOP (his yes) if Q <= -$14; else on to 28 days (decided 06.01): >= $168 SCALE, < $56 STOP, else
+  KEEP. The step guard's second level is STOP at any time.
+- A "quantum" theme (Cloudflare, elliptic curve, RSA, BQP, qubit, quantum): at most 2 markets of it, and the $120 theme
+  cap counts it. On 08.12 the pick held 2 of it, so nothing left the pick.
+- Nothing was sold; the owner wants the held shares kept for now.
 
 ## 1.523 (07.12.2026): the mentor's add cap at 10%; the maker's cards split (the owner's words, 07.12)
 - The owner: "I trust my mentor with my eyes closed: make the cap 10%". `mentor_max_risk_pct` (his lots in one

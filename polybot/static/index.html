@@ -7195,7 +7195,8 @@ function brainCard(V, now) {
 // The research card of 29.11.2026: five guards in the shadow, each decided by its rule set beforehand
 const RS_V = { testing: ["run", "🔬 בבדיקה"], PUSH: ["ok", "✅ הוכח: לדחוף"], "DEFAULT-PUSH": ["ok", "✅ לדחוף (ברירת מחדל)"],
   HOLD: ["bad", "✗ לא לדחוף"], "DEFAULT-HOLD": ["", "⏸ לא לדחוף (ברירת מחדל)"],
-  KEEP: ["ok", "✅ עובד: נשאר כמו שהוא"], ESCALATE: ["bad", "⚠️ לא מספיק: עוברים לבדיקה הבאה"] };
+  KEEP: ["ok", "✅ עובד: נשאר כמו שהוא"], ESCALATE: ["bad", "⚠️ לא מספיק: עוברים לבדיקה הבאה"],
+  SCALE: ["ok", "📈 לבדוק הגדלה פי 2 (בצל קודם)"], STOP: ["bad", "🛑 לעצור (באישורך)"] };
 function rsFacts(c) {
   const F = c.facts || {};
   if (c.key === "theme") return `${F.episodes} כניסות שהשומר היה חוסם, ${F.hours} שעות בשווקים האלה. התגמול שהיו מכניסות: בתקרה של $120: ${usd((F.cost || {})["120.0"] || 0)}, בתקרה של $150: ${usd((F.cost || {})["150.0"] || 0)}, מול ${usd(F.paid || 0)} תגמול בסך הכול. ${F.sample ? "יש מספיק נתונים." : "עוד אין מספיק נתונים (צריך 4 כניסות, 24 שעות, ביומיים שונים)."}`;
@@ -7226,6 +7227,10 @@ function rsFacts(c) {
   if (c.key === "guard") return (F.flagged ? `${(F.flagged * 100).toFixed(1)}% מהזמן מסומן, ובו ${(F.loss_share * 100).toFixed(1)}% מההפסד של המילויים במעבדה${F.ratio != null ? ` (פי ${F.ratio})` : ""} · הפסד שהיה נחסך ${signedUsd(F.avoided)} מול תגמול שהיה הולך ${usd(F.reward_lost)} · ${F.fills_in || 0} מילויים מסומנים מתוך ${F.fills || 0}` : "עוד לא היה זמן מסומן")
     + ` · שטיפות ${F.sweeps || 0}, תזוזות של 5¢ ${F.moves || 0}. נשמר אם פי 3 ומעלה, פחות מ-10% מהזמן, והתגמול שהולך פחות מחצי מההפסד שנחסך; צריך ${F.min_fills || 15} מילויים מסומנים.`;
   if (c.key === "unload_pass") return `${F.fills || 0} מכירות של שלב הפריקה · המלאי עכשיו ${F.held == null ? "–" : usd(F.held)}, הכי נמוך ${F.low == null ? "–" : usd(F.low)}. עובד אם לפחות 3 מכירות והמלאי ירד מתחת ל-${usd(F.off || 350)}.`;
+  if (c.key === "pilot14") { const fq = F.first;
+    return `${F.trip ? "⚠️ ההגנה השנייה של חצי האזור נדלקה: לפי הכלל עוצרים (באישורך). " : ""}עד עכשיו: <b class="${cls(F.q)}">${signedUsd(F.q || 0)}</b> (${signedUsd(F.per_day || 0)} ליום) · תגמול ששולם ${usd(F.paid || 0)}${F.ratio != null ? ` (${Math.round(F.ratio * 100)}% מהצפוי)` : ""} · ${F.fills || 0} מילויים ${signedUsd(F.fills_usd || 0)}${F.young ? ` (${F.young} מהם עוד לא בני יום)` : ""}${F.worst != null ? ` · הגרוע ${signedUsd(F.worst)}` : ""}.`
+      + (fq ? ` ב-14 הימים הראשונים: ${signedUsd(fq.q)}, ממשיכים ל-28.` : "")
+      + ` ביום ${F.phase}: להגדלה צריך ${usd(F.scale)} ומעלה, שום מילוי עד ${signedUsd(F.worst_rule)}, ותשלום ${Math.round(F.paid_rule * 100)}% מהצפוי; ${F.phase === 14 ? `${signedUsd(F.stop)} ומטה: לעצור` : `מתחת ל-${usd(F.stop)}: לעצור`}.`; }
   if (c.key === "fill_rank") return F.days ? `${F.won} ימים מתוך ${F.days} הדירוג החדש ניצח${F.mean != null ? `, בממוצע ${signedUsd(F.mean)} ליום` : ""}. נכנס אם ינצח 5 מתוך 7 וגם בממוצע.` : "היום הראשון נספר בחצות הקרובה.";
   return "";
 }
@@ -7243,7 +7248,7 @@ document.addEventListener("toggle", (e) => {
 }, true);
 const rzFoldOpen = () => { try { return localStorage.getItem("rzOpen") === "1"; } catch (e) { return false; } };
 // every verdict, the shadow's, the brain's and the safe way's, as one of a few findings
-const RZ_KIND = { PUSH: "push", "DEFAULT-PUSH": "push", proven: "push", HOLD: "hold", "DEFAULT-HOLD": "hold", failed: "hold", KEEP: "keep", ESCALATE: "esc", unclear: "unclear" };
+const RZ_KIND = { PUSH: "push", "DEFAULT-PUSH": "push", proven: "push", HOLD: "hold", "DEFAULT-HOLD": "hold", failed: "hold", KEEP: "keep", ESCALATE: "esc", unclear: "unclear", SCALE: "push", STOP: "esc" };
 const RZ_FOUND = { push: ["ok", "✅ לדחוף"], keep: ["ok", "✅ עובד"], hold: ["bad", "✗ לא לדחוף"], esc: ["bad", "⚠️ לא מספיק"], unclear: ["", "🤷 לא הוכרע"] };
 const rzTone = (k) => k === "push" || k === "keep" ? "good" : k === "hold" || k === "esc" ? "bad" : "";
 const RZ_ORDER = ["push", "keep", "hold", "esc", "unclear"];
@@ -7274,7 +7279,7 @@ function rzItems(w, now) {
     out.push({ id: "rs:" + c.key, src: "🧪 בצל", name: c.name, what: c.what, chip: `<span class="rc-chip ${v[0]}">${v[1]}</span>`, decided: done, kind: RZ_KIND[c.verdict] || "",
       progress: done ? 1 : c.progress, tone: rzTone(RZ_KIND[c.verdict]), ends: c.ends,
       step: done || c.progress >= 1 ? "הוכרע" : `יום ${Math.min(c.need, Math.floor(c.days) + 1)} מתוך ${c.need}`, live: !!c.live, find: rsFacts(c), facts: rsFacts(c),
-      tag: `<span class="rc-chip ${c.live ? "live" : ""}">${c.live ? `💵 פועל בכסף האמיתי${c.key === "theme" ? ` · $${c.live}` : ""}` : c.key === "unload_pass" ? "📤 בודק את מה שכבר פועל" : "🔬 רק בצל"}</span>` });
+      tag: `<span class="rc-chip ${c.live ? "live" : ""}">${c.live ? `💵 פועל בכסף האמיתי${c.key === "theme" ? ` · $${c.live}` : ""}` : c.key === "unload_pass" ? "📤 בודק את מה שכבר פועל" : c.key === "pilot14" ? "📏 מודד את הכסף האמיתי, לא משנה כלום" : "🔬 רק בצל"}</span>` });
   });
   if (S) {
     const K = S.compare || {}, d = K.days || 0, Wy = K.ways || {}, a = Wy.safe || {}, b = Wy.step || {};

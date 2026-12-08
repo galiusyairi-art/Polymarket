@@ -265,6 +265,9 @@ BRAIN_THEMES = (("nvidia", r"nvidia|jensen|huang|\bh[12]00\b|blackwell|ornn"),
                 ("millennium", r"millennium prize|riemann|navier|yang.?mills|hodge conjecture|birch|poincar|p ?vs\.? ?np"),
                 ("iran", r"\biran"), ("israel", r"israel|netanyahu|knesset"), ("ai_labs", r"openai|anthropic|\bxai\b|deepmind|\bgpt"),
                 ("russia", r"ukrain|russia|putin|zelensk"), ("fed", r"\bfed\b|fomc|interest rate|rate cut"),
+                # (1.524; the team's chaos review of 07.12.2026 and the owner's yes: four quantum / security markets were in
+                #  one pick, two Cloudflare, P vs BQP and Bitcoin's quantum-resistant upgrade, with no theme of their own)
+                ("quantum", r"quantum|qubit|cloudflare|elliptic.?curve|\brsa\b|\bbqp\b"),
                 ("crypto", r"bitcoin|\bbtc\b|ethereum|\beth\b|solana|crypto"))
 BRAIN_THEME_RE = tuple((k, re.compile(p, re.I)) for k, p in BRAIN_THEMES)
 BRAIN_SMOOTH = 30  # minutes: the score's half-life
@@ -401,7 +404,18 @@ RS_MIN_FLAGGED = 10
 RS_TJ_COOL = 600
 RS_POL_DAYS = 14
 RS_SHADOW_ONLY = ("theme_jump", "pol_deadline", "ornn_fv", "nvda_fv", "unload_pass", "ornn_drift", "ornn_stale", "ornn_brier",
-                  "flat_exit", "select", "skew", "guard")
+                  "flat_exit", "select", "skew", "guard", "pilot14")
+# pilot14 (1.524; the owner, 07.12.2026: "small rewards: check scaling up and stopping", a team of four, its verdict: keep the
+# pilot as it is, 6 markets at half the band, and decide by a rule set now). It only measures real money as it runs and
+# changes nothing: any move is the owner's. Q = the rewards Polymarket paid for the window's days plus every real fill in it
+# (sells of held shares too) at its market's middle a day on (live_marks). At PILOT_DAYS (its fills a day old): SCALE (a
+# 2x shadow first, real money only with the owner's yes) if Q >= PILOT_SCALE a day, no fill at or under PILOT_WORST and
+# paid/predicted >= PILOT_PAID; STOP if Q <= PILOT_STOP_14; else on to PILOT_DAYS_2, where Q under PILOT_STOP_28 is STOP,
+# the scale rule again is SCALE, and the rest is KEEP. The step guard's second level (step_trip2) is STOP at any time.
+PILOT_START = 1796688000.0  # (08.12.2026 00:00 UTC)
+PILOT_DAYS, PILOT_DAYS_2 = 14, 28
+PILOT_SCALE, PILOT_WORST, PILOT_PAID = 6.0, -25.0, 0.9
+PILOT_STOP_14, PILOT_STOP_28 = -14.0, 56.0
 # flat_exit (1.489; the owner, 30.11.2026: "a mechanism where we are never invested, the money never stuck", the panel's
 # design, his "yes, build the shadow card"): each of the lab's "near" fills from FLAT_START, its shares at a real order's
 # size, sold back as a maker in the shadow: E6 / E24 join the best price on the other side FLAT_ARMS hours after the fill
@@ -540,6 +554,7 @@ RS_GUARDS = (("theme", "תקרה בדולרים לכל נושא", "לכל היו
              ("flat_exit", "יציאה מהחזקות", "כל מילוי של המעבדה נמכר בצל בהוראה שמחכה בספר, במחיר הטוב ביותר, 6 או 24 שעות אחרי המילוי, מול החזקה כמו היום. השאלה: כמה עולה לא להיות תקועים, וכמה מהר הכסף חוזר."),
              ("select", "בחירת שווקים לפי ציון", "כל 5 דקות בוחרים בצל אותו מספר שווקים לפי התגמול הצפוי פחות העלות הצפויה של המילויים, בלי פוליטיקה, ספורט, מזג אוויר ומחירי קריפטו ורק במחיר 10¢–40¢ או 60¢–90¢, ומשווים לשווקים שנבחרו באמת."),
              ("skew", "הטיה לפי המלאי", "גרסת מעבדה שעל כל $15 שמחזיקים בשוק מרחיקה בשורה את הצד שמוסיף למלאי, ומעל $40 (או כשהמילויים צפויים לעלות יותר משני שלישים מהתגמול) מציעה רק בצד שסוגר."),
+             ("pilot14", "הפיילוט האמיתי: להמשיך, להגדיל או לעצור", "מודד את הכסף האמיתי מ-8.12, בלי לשנות כלום: התגמול ששולם ועוד כל מילוי לפי המחיר יום אחריו. אחרי 14 יום (8.12–21.12, הכרעה ב-23.12): לפחות $84, שום מילוי שהפסיד $25 ומעלה, ותשלום של 90% מהצפוי לפחות: לבדוק הגדלה פי 2 בצל קודם. $14- ומטה: לעצור. אחרת ממשיכים ל-28 יום (עד 4.1, הכרעה ב-6.1): לפחות $168 ושאר התנאים: להגדיל בצל; מתחת ל-$56: לעצור; ביניהם: להמשיך. אם ההגנה השנייה של חצי האזור נדלקת: לעצור. כל צעד בכסף אמיתי רק באישורך."),
              ("guard", "דגל דקות מסוכנות", "דגל אחד לכל שוק שמאחד את כל השומרים, ועוד כלל חדש: אחרי עסקה ששטפה שתי שורות מחיר או תזוזה של 5¢, הצד הזה והנושא שלו מסומנים ל-10 דקות."))  # (the holdings cap, once on, goes off only under this: it binds on what is held, not on the prices' noise)
 MENTIONS = re.compile(r"\b(say|says|said|mention|mentions|mentioned)\b", re.I)
 PAID_EVERY = 600  # and of what it paid (an hour it was; the owner, 25.11.2026, wants each rise of it told as it comes)
@@ -5204,6 +5219,7 @@ class PaperTests:
                                 "net": round(rew2 + marked, 2), "sample": sample2}})
         cards += self._rs2_cards(now, n)
         cards += self._p2_cards(now, n)
+        cards.append(self._pilot_card(now, key))
         names = {k: (nm, what) for k, nm, what in RS_GUARDS}
         for c in cards:
             c["name"], c["what"] = names[c["key"]]
@@ -5212,6 +5228,65 @@ class PaperTests:
             c["ends"] = c.get("start", start) + c["need"] * 86400
         return {"start": start, "now": now, "cards": cards, "nvda_now": bool(self._rs.get("nvda")),
                 "catalysts": self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]}
+
+    def _pilot_q(self, key, t0, t1, now):
+        """pilot14's Q over [t0, t1): the paid rewards of those days and the fills, each at its middle a day on."""
+        days = [_day(t0 + i * 86400) for i in range(int(round((t1 - t0) / 86400)))]
+        paid, pred = 0.0, 0.0
+        if key and days:
+            for p, q in self.db.execute(f"SELECT paid, predicted FROM live_rew WHERE test=? AND paid IS NOT NULL AND day IN "
+                                        f"({','.join('?' * len(days))})", (key, *days)).fetchall():
+                paid, pred = paid + (p or 0.0), pred + (q or 0.0)
+        mids = {r[0]: (r[1] if r[2] is None else r[2]) for r in self.db.execute("SELECT cid, mid, outcome FROM mm_markets").fetchall()}
+        fills, worst, nf, young = 0.0, None, 0, 0
+        for ts, cid, d, mk in (self.db.execute("SELECT t.ts, t.key, t.detail, k.mid FROM live_trades t LEFT JOIN live_marks k ON k.id=t.id "
+                                               "WHERE t.test=? AND t.status='filled' AND t.ts>=? AND t.ts<?", (key, t0, t1)).fetchall()
+                               if key else ()):
+            x = json.loads(d or "{}")
+            sh, px = float(x.get("shares") or 0), x.get("price")
+            if px is None or sh <= 0:
+                continue
+            if mk is None:  # (younger than a day, or not marked yet: the middle now, counted apart)
+                mk = (self.mm.get(cid) or {}).get("mid")
+                mk = mids.get(cid) if mk is None else mk
+                young += 1
+            if mk is None:
+                continue
+            v = fill_pnl(x.get("side"), float(px), sh, mk)
+            fills, nf = fills + v, nf + 1
+            worst = v if worst is None else min(worst, v)
+        return {"q": round(paid + fills, 2), "paid": round(paid, 2), "ratio": round(paid / pred, 3) if pred else None,
+                "fills_usd": round(fills, 2), "fills": nf, "young": young, "worst": None if worst is None else round(worst, 2)}
+
+    def _pilot_card(self, now, key):
+        """pilot14: keep, scale or stop the real pilot, by the rule set on 07.12.2026 (see PILOT_START)."""
+        days = max(0.0, (now - PILOT_START) / 86400)
+        trip = self.db.execute("SELECT MIN(ts) FROM brain_events WHERE kind='step_trip2' AND ts>=?", (PILOT_START,)).fetchone()[0]
+
+        def judge(phase, Q):
+            if Q["q"] >= PILOT_SCALE * phase and (Q["worst"] is None or Q["worst"] > PILOT_WORST) \
+                    and Q["ratio"] is not None and Q["ratio"] >= PILOT_PAID:
+                return "SCALE"
+            if Q["q"] <= PILOT_STOP_14 if phase == PILOT_DAYS else Q["q"] < PILOT_STOP_28:
+                return "STOP"
+            return "KEEP" if phase == PILOT_DAYS_2 else "testing"
+
+        phase, first = PILOT_DAYS, None
+        Q = self._pilot_q(key, PILOT_START, min(PILOT_START + PILOT_DAYS * 86400, now), now)
+        verdict = "testing"
+        if days >= PILOT_DAYS + 1:  # (a day on: the last fills marked a day after, the last day's reward paid)
+            verdict = judge(PILOT_DAYS, Q)
+            if verdict == "testing":  # (neither: on to PILOT_DAYS_2)
+                phase, first = PILOT_DAYS_2, Q
+                Q = self._pilot_q(key, PILOT_START, min(PILOT_START + PILOT_DAYS_2 * 86400, now), now)
+                if days >= PILOT_DAYS_2 + 1:
+                    verdict = judge(PILOT_DAYS_2, Q)
+        if trip:
+            verdict = "STOP"
+        return {"key": "pilot14", "verdict": verdict, "days": round(days, 2), "need": phase + 1, "start": PILOT_START,
+                "facts": dict(Q, phase=phase, per_day=round(Q["q"] / max(1.0, min(days, phase)), 2), trip=trip,
+                              first=first, scale=PILOT_SCALE * phase, stop=PILOT_STOP_14 if phase == PILOT_DAYS else PILOT_STOP_28,
+                              worst_rule=PILOT_WORST, paid_rule=PILOT_PAID)}
 
     def rs_catalyst_add(self, q, when, what="", pre=6, post=2):
         """The owner's dated event for the catalyst guard: an expression of the markets' question, a UTC time."""
