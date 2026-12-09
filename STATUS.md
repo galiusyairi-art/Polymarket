@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.528. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.529. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.529 (09.12.2026): his template with his own plan words enters (the owner's yes, 09.12, real money)
+- His real message of 09.12 21:17 ("זהב שורט לימיט לכניסה ... לימיט 3748, STOP 3786, טייק פרופיט 3220 ... נממש
+  בדרך") was read as not understood (1.527's B2, for "נממש"). Now, in a full template, his plan words in the future
+  ("נממש", "נסגור", "נצמצם", "נקבע רווח") and his reports in the past ("מימשנו", "סגרתי", "סגרנו") are left out and the
+  template enters; an order word ("יש לסגור", "סוגרים", "ממשים", "החוצה", "לצמצם") there still makes it not
+  understood (mail only). That message now arms a sell limit at his 3748 (his gold basis), stop 3786, target 3220,
+  never at the market (a replay test). B (more parse fixes), C (the multi-instrument splitter, shadow) and D (the
+  mail's outcome) follow as 1.530.
 
 ## 1.528 (09.12.2026): a mentor message not understood is only mailed (the owner's yes, 09.12, real money)
 - The owner: "כן, להסיר את הידוק הסטופ ורק לשלוח מייל". A message not understood (two instruments each with an

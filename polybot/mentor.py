@@ -294,6 +294,9 @@ NOT_CAUGHT = re.compile(r"לא\s+(?:נתפס|נתפסה|התמלא|התמלאה|
 # (1.527, the chaos review: "אם הסטופ נתפס, נכנס שוב", "לבטל אם לא נתפס": a condition, never a fact of now)
 COND = re.compile(r"(?<![א-ת])(?:ו?אם|במידה\s*ו|במקרה\s*ש|ברגע\s*ש|כשה?(?:סטופ|STOP))", re.I)
 COND_LINE = re.compile(r"[^\n]*(?<![א-ת])(?:ו?אם|במידה\s*ו|במקרה\s*ש)\s[^\n]*")
+# (1.529, the owner's yes: his template's plan / report words ("נממש בדרך", "ביעד הראשון נממש חצי", "מימשנו", "סגרתי")
+#  never make it not understood: the template enters. First person's future ("נ...") and past ("...תי" / "...נו"))
+PLAN_W = re.compile(r"^[וש]?(?:נ(?:ממש|סגור|צמצם|קבע|חתוך|יקח|צא|וריד|פחית|קטין)|(?:מימש|סגר|יצא|צמצמ|הפחת|הקטנ|חתכ|לקח|קיבע|הורד)(?:נו|תי))")
 ALL_SAID = re.compile(r"(?<![א-ת])(?:ב|ל|את\s+)?(?:(?:כל|שתי|שלוש)\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)|כולן|כולם|שתיהן|שלושתן)(?![א-ת])")
 STOPPED = re.compile(r"(?:ה)?(?:סטופ|STOP)\S*\s+(?:שלנו\s+|שלי\s+)?(?:נתפס|נלקח|הופעל)|נתפסנו בסטופ|יצאנו בסטופ|חטפנו סטופ|"
                      r"נסגר(?:ה|ו)? ב(?:ה)?סטופ|נעצר(?:ה)? ב(?:ה)?סטופ", re.I)
@@ -508,7 +511,16 @@ def parse(text, context=None):
     out["template"] = bool(("כניסה" in t or out["trigger"]) and has_stop and out["risk_pct"])
     out["full"] = bool(out["side_said"] and has_stop and (re.search(r"כניסה|טריגר|לימיט", t) or out["trigger"]))
     verb_at = 0
-    close, part_v = CLOSE_W.search(tn), PART_W.search(tn)
+    closes, parts_ = list(CLOSE_W.finditer(tn)), list(PART_W.finditer(tn))
+    live = [m for m in closes + parts_ if not PLAN_W.match(m.group(0))]
+    close, part_v = (closes or [None])[0], (parts_ or [None])[0]
+    if out["full"]:
+        # (1.529, the owner's yes: in his template, his plan ("נממש בדרך") / his report ("מימשנו") are left out: it enters;
+        #  "יש לסגור", "סוגרים", "ממשים", "החוצה" there still make it not understood)
+        if closes + parts_ and not live:
+            out["plan_words"] = True
+        close = next((m for m in closes if not PLAN_W.match(m.group(0))), None)
+        part_v = next((m for m in parts_ if not PLAN_W.match(m.group(0))), None)
     # (1.527, the chaos review: a template's "לבטל אם לא נתפס עד הערב" is his order's end, never a cancel of now)
     tc = COND_LINE.sub(" ", tn) if out["full"] else tn
     cancel = CANCEL_W.search(tc) and not CANCEL_LEG.search(tc) and not TP_OFF.search(tc)

@@ -21614,19 +21614,54 @@ class Mentor1527ChaosTest(unittest.TestCase):
     def test_b2_his_template_with_an_exits_words_is_not_understood(self):
         from polybot.mentor import parse
         T = "\nסיכון 0.2 אחוז מהתיק\nכניסה מיידית\nSTOP\n3712\nטייק פרופיט\n3900"
-        for head in ("זהב לונג, ביעד הראשון נממש חצי", "זהב לונג, אחרי שמימשנו חצי בבוקר", "זהב שורט, את הלונג סגרתי",
-                     "זהב שורט, יש לסגור את הלונגים לפני", "זהב שורט, הוספה. נקבע רווח ב 3500", "זהב לונג, סגרנו את השורט ועוברים צד"):
+        for head in ("זהב שורט, יש לסגור את הלונגים לפני", "זהב לונג, סוגרים חצי", "זהב לונג, ממשים חצי", "זהב לונג, השורט החוצה",
+                     "זהב לונג, לצמצם את השורט"):
             p = parse(head + T)
             self.assertEqual((p["kind"], p.get("exitish")), ("unclear", True), head)
+        # (1.529, the owner's yes: his plan ("נ...") / his report ("...נו", "...תי") in a template: the template enters)
+        for head in ("זהב לונג, ביעד הראשון נממש חצי", "זהב לונג, אחרי שמימשנו חצי בבוקר", "זהב שורט, את הלונג סגרתי",
+                     "זהב שורט, הוספה. נקבע רווח ב 3500", "זהב לונג, סגרנו את השורט ועוברים צד"):
+            p = parse(head + T)
+            self.assertEqual((p["kind"], p.get("plan_words")), ("enter", True), head)
         # (the safer of the two: not understood (tighten only), never the entry beside it: an entry would add a lot
         #  while his words close / reduce one; read as an exit it closed one he keeps)
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._world(tmp)
             n = self._two(A, gw, t0)
-            s = self._run(A, "זהב לונג, ביעד הראשון נממש חצי\nכניסה מיידית\nSTOP\n3700\nטייק פרופיט\n3900", t0 + 200)
+            s = self._run(A, "זהב לונג, ביעד הראשון ממשים חצי\nכניסה מיידית\nSTOP\n3700\nטייק פרופיט\n3900", t0 + 200)
             self.assertEqual(s["status"], "unclear")
             self.assertFalse(s.get("tighten"))  # (1.528: only mailed)
             self._quiet(A, gw, n)  # (was: half of GLD sold)
+
+    def test_1529_his_short_limit_with_a_plan_word_arms_on_his_basis(self):
+        # (1.529, his real message of 08.12 21:17, read as not understood in 1.527 for its "נממש בדרך": his sell limit at his
+        #  3748, armed on his basis while his gold is at 3721, never at the market; filled only once his price is there)
+        from polybot.mentor import CARRY, parse
+        b = ("זהב שורט לימיט לכניסה\n\nסיכון 0.25 אחוז מהתיק\n\nלימיט sell LIMIT \n3748\n\nSTOP\n3786\n\nטייק פרופיט\n3220\n\n"
+             "טייק פרופיט מאוד רחוק. נממש בדרך.\n\n@everyone")
+        p = parse(b)
+        self.assertEqual((p["kind"], p["side"], p["symbol"], p["stop"], p["tp"], p["risk_pct"], p["plan_words"]),
+                         ("enter", "short", "GLD", 3786.0, 3220.0, 0.25, True))
+        self.assertEqual(p["trigger"], {"dir": "above", "price": 3748.0, "via": "limit"})
+        c = CARRY["GC=F"]
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            A.mentor.fetch = lambda sym: {"price": 3721 * (1 + c), "ts": t0}
+            s = A.mentor.receive(b, "Raz Gamliel", now=t0, run=False)
+            self.assertEqual((s["status"], s["ref"]["basis"]), ("armed", "his"))
+            self.assertEqual((gw.mentor_orders, gw.markets, gw.limits), ([], [], []))
+            with mock.patch.object(type(A.mentor), "session", classmethod(lambda cls, now: "open")):
+                A.mentor.uq["GC=F"] = {"price": 3740 * (1 + c), "ts": t0 + 60, "read": t0 + 60}
+                self.assertEqual(A.mentor.tick(t0 + 60), [])  # (his 3740: under his 3748)
+                self.assertEqual((gw.mentor_orders, gw.markets), ([], []))
+                A.mentor.uq["GC=F"] = {"price": 3749 * (1 + c), "ts": t0 + 120, "read": t0 + 120}
+                A.mentor.fetch = lambda sym: {"price": 3749 * (1 + c), "ts": t0 + 120}
+                self.assertEqual(A.mentor.tick(t0 + 120), [s["id"]])
+            o, = gw.mentor_orders
+            self.assertEqual((o["symbol"], o["action"], o["entry"][0]), ("GLD", "SELL", "limit"))  # (a limit, never a market)
+            self.assertEqual(gw.markets, [])
+            self.assertGreater(o["stop"], 346.0)
+            self.assertLess(o["tp"], 346.0)
 
     def test_b3_his_stop_hit_only_as_he_says_it(self):
         from polybot.mentor import parse
