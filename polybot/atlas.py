@@ -67,6 +67,9 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             #  goes by itself; his quick line ("IONQ כמות מלאה") waits for the owner unless this is on. His risk in one
             #  instrument, its lots together, at the trailing stop's distance, at most this percent of the account)
             "mentor_quick_auto": False, "mentor_max_risk_pct": 10.0,
+            # (1.531, the owner's yes 09.12.2026: the relay's watch, its heartbeat and canary, in Israel's hours, Sunday to
+            #  Friday (Saturday when relay_sat); detection only)
+            "relay_watch_on": True, "relay_from": "07:00", "relay_to": "24:00", "relay_sat": False,
             # The live lab (livelab.py, the owner 28.10.2026): experiment 1 every day in real time on the whole
             # market (each variant's simulation); the ones the owner moves to real money trade there (lanes).
             "livelab_on": True,
@@ -397,6 +400,11 @@ class Atlas:
                 continue  # (gone: no paper account in Atlas, the owner 29.10.2026)
             elif k == "mentor_author":
                 s[k] = str(v or "").strip()[:60]
+            elif k in ("relay_watch_on", "relay_sat"):
+                s[k] = bool(v)
+            elif k in ("relay_from", "relay_to"):
+                from .mentor_relay import valid_hm
+                s[k] = valid_hm(v, end=k == "relay_to")
             elif k == "live_size":
                 v = float(v)
                 if not 10 <= v <= LIVE_SIZE_MAX:

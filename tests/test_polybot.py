@@ -10503,7 +10503,7 @@ class MentorVideoTest(unittest.TestCase):
                   "מידע בלבד: לא נוגע בפקודות"):
             self.assertIn(s, page)
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
-        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi')", web)
+        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay')", web)
 
     def test_a_mail_with_each_video_read(self):
         """1.519 (the owner, 06.12.2026: "a mail with our summary of his videos", whichever way it was read)."""
@@ -22218,3 +22218,275 @@ class Mentor1530Test(unittest.TestCase):
             M._tick_mentor(t0 + 30, True, {"mentor_msgs": True})
             self.assertEqual(len(got[0]), 1)
             self.assertTrue(got[0][0]["choices"])
+
+
+class MentorRelayTest(unittest.TestCase):
+    """1.531 (the owner's yes, 09.12.2026): the relay's heartbeat and canary. Detection only: nothing here trades."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+
+    @staticmethod
+    def at(y, mo, d, h, mi=0):
+        from zoneinfo import ZoneInfo
+        return dt.datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("Asia/Jerusalem")).timestamp()
+
+    def _relay_mails(self, A):
+        return [m for m in (A._get("mentor_mails") or []) if m.get("relay")]
+
+    def test_heartbeat_silent_one_mail_then_back(self):
+        from polybot.mentor_relay import GRACE, HEARTBEAT_MAX
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            t = self.at(2026, 12, 8, 10, 0)  # (a Tuesday, 10:00 in Israel)
+            self.assertEqual(R.beat({"battery": "80"}, t - 3600)["ok"], True)  # (its last beat an hour before the start)
+            R.watch(t)  # (the server's start: the grace from here)
+            R.watch(t + GRACE - 60)  # (silent, but in the grace: nothing)
+            self.assertEqual(self._relay_mails(A), [])
+            R.watch(t + GRACE + 60)
+            m, = self._relay_mails(A)
+            self.assertEqual((m["relay"], m["urgent"]), ("📵 הממסר שותק", True))
+            self.assertIn("להדביק", m["text"])
+            self.assertIn("אין פוזיציות פתוחות של המנטור", m["text"])
+            R.watch(t + GRACE + 600)
+            self.assertEqual(len(self._relay_mails(A)), 1)  # (one mail per outage)
+            R.beat({}, t + GRACE + 700)
+            self.assertEqual(self._relay_mails(A)[-1]["relay"], "✅ הממסר חזר")
+            v = R.view(t + GRACE + 701)
+            self.assertEqual((v["silent"], v["battery"], v["beats_today"]), (False, "80", 2))
+            self.assertEqual(HEARTBEAT_MAX, 40 * 60)
+            self.assertIsNotNone(A._get("mentor_relay")["beat"]["last"])  # (persisted)
+
+    def test_heartbeat_not_judged_outside_the_hours_or_before_a_first_beat(self):
+        from polybot.mentor_relay import GRACE
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            sat = self.at(2026, 12, 12, 10, 0)  # (a Saturday)
+            R.watch(sat - GRACE - 60)
+            R.beat({}, sat - 7200)
+            R.watch(sat)
+            self.assertEqual(self._relay_mails(A), [])
+            night = self.at(2026, 12, 15, 3, 0)  # (a Tuesday, 03:00, before 07:00)
+            R.watch(night)
+            self.assertEqual(self._relay_mails(A), [])
+            A.set_settings({"relay_from": "02:00"})
+            R.watch(night + 60)
+            self.assertEqual(len(self._relay_mails(A)), 1)
+            with self.assertRaises(ValueError):
+                A.set_settings({"relay_to": "25:00"})
+            A.set_settings({"relay_watch_on": False})
+            self.assertFalse(R.active(night + 120))
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            t = self.at(2026, 12, 8, 10, 0)
+            R.watch(t)
+            R.watch(t + 10 * GRACE)  # (the phone never beat: not set up yet, nothing judged)
+            self.assertEqual(self._relay_mails(A), [])
+
+    def test_a_dozing_phone_never_flaps(self):
+        # (the chaos review of 1.531: beats every 16 minutes (Android's Doze) mailed 📵 / ✅ pairs, ~127 a day)
+        from polybot.mentor_relay import HEARTBEAT_MAX, MAIL_CAP
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            t0 = self.at(2026, 12, 10, 7, 0)
+            R.first = t0 - 3600
+            R.beat({}, t0)
+            for s in range(0, 17 * 3600, 30):
+                if s and s % (16 * 60) == 0:
+                    R.beat({}, t0 + s)
+                R.watch(t0 + s)
+            self.assertEqual(self._relay_mails(A), [])
+            # (beats every 45 minutes: each silence mailed, its "✅" too, but at most MAIL_CAP a day; then one note)
+            A._set("mentor_mails", [])
+            t1 = self.at(2026, 12, 14, 7, 0)
+            R.beat({}, t1)
+            for s in range(0, 17 * 3600, 60):
+                if s and s % (45 * 60) == 0:
+                    R.beat({}, t1 + s)
+                R.watch(t1 + s)
+            self.assertEqual(len(self._relay_mails(A)), MAIL_CAP)
+            self.assertEqual(len([x for x in A._get("notes") if "תקרת המיילים" in x.get("title", "")]), 1)
+            v = R.view(t1 + 16 * 3600)
+            self.assertEqual((v["mails_today"], v["capped"]), (MAIL_CAP, True))
+            self.assertGreater(HEARTBEAT_MAX, 16 * 60)
+
+    def test_back_only_for_a_long_mailed_outage_and_folded_outside_the_hours(self):
+        from polybot.mentor_relay import GRACE, HEARTBEAT_MAX
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            t = self.at(2026, 12, 8, 22, 0)  # (a Tuesday, 22:00)
+            R.first = t - GRACE
+            R.beat({}, t - HEARTBEAT_MAX - 60)
+            R.watch(t)
+            self.assertEqual(self._relay_mails(A)[-1]["relay"], "📵 הממסר שותק")
+            # (it comes back at 00:30, outside the hours: no "✅" alone; folded into the next relay mail)
+            R.beat({}, self.at(2026, 12, 9, 0, 30))
+            self.assertEqual(len(self._relay_mails(A)), 1)
+            R._mail("📵 הממסר שותק", "שוב", self.at(2026, 12, 9, 9, 0))
+            self.assertIn("✅ הממסר חזר", self._relay_mails(A)[-1]["text"])
+            self.assertIn("מחוץ לשעות", self._relay_mails(A)[-1]["text"])
+            # (an outage never mailed (in the grace): no "✅" when it ends)
+            R2 = type(R)(A.mentor)
+            A._set("mentor_mails", [])
+            A._set("mentor_relay", {})
+            t2 = self.at(2026, 12, 10, 10, 0)
+            R2.beat({}, t2 - 3 * 3600)
+            R2.watch(t2)
+            R2.beat({}, t2 + 60)
+            self.assertEqual(self._relay_mails(A), [])
+            # (any authenticated inbox POST is a beat: his message too)
+            A.mentor.receive("זהב מחזיקים", "Raz Gamliel", "inbox", now=t2 + 100, run=False)
+            self.assertLess(t2 + 60, A._get("mentor_relay")["beat"]["last"] + 1)
+
+    def test_the_canary(self):
+        from polybot.mentor_relay import CANARY_EVERY, CANARY_WAIT, GRACE
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            posts = []
+            R.post = lambda url, payload: (posts.append((url, payload)), 204)[1]
+            t = self.at(2026, 12, 8, 10, 0)
+            R.watch(t)
+            self.assertEqual(posts, [])  # (no secret: off)
+            self.assertFalse(R.view(t)["canary_on"])
+            with mock.patch.dict(os.environ, {"CANARY_WEBHOOK_URL": "https://discord.example/api/webhooks/x/y"}):
+                t1 = t + GRACE
+                R.beat({}, t1)
+                R.watch(t1)
+                for _ in range(100):
+                    if posts:
+                        break
+                    time.sleep(0.01)
+                (url, body), = posts
+                self.assertEqual(body["username"], "Atlas canary")
+                self.assertNotIn("Raz", body["username"])
+                cid = A._get("mentor_relay")["canary"]["pending"]
+                self.assertIn(cid, body["content"])
+                # (back through the inbox, in the phone's words: recorded, never his message, never mailed or traded)
+                n_msgs = len(A.mentor._state()["msgs"])
+                out = A.mentor.receive(f"Atlas canary: {body['content']}", "בדיקות של אטלס", "inbox", now=t1 + 40, run=False)
+                self.assertTrue(out["canary"])
+                out = A.mentor.receive(body["content"], "Raz Gamliel", "inbox", now=t1 + 41, run=False)
+                self.assertTrue(out["canary"])
+                self.assertEqual(len(A.mentor._state()["msgs"]), n_msgs)
+                self.assertEqual([m for m in A._get("mentor_mails") or [] if not m.get("relay")], [])
+                self.assertEqual((gw.mentor_orders, gw.markets), ([], []))
+                v = R.view(t1 + 42)
+                self.assertEqual((v["delay"], v["canary_out"]), (41.0, False))  # (its second copy: the later)
+                # (the next one not back in 5 minutes: one urgent mail; the heartbeat alive, said)
+                t2 = t1 + CANARY_EVERY
+                R.beat({}, t2)
+                R.watch(t2)
+                time.sleep(0.05)
+                self.assertEqual(len(posts), 2)
+                R.watch(t2 + CANARY_WAIT + 1)
+                m, = self._relay_mails(A)
+                self.assertEqual(m["relay"], "🐤 ההתראות מדיסקורד לא מגיעות לממסר")
+                self.assertIn("דיסקורד פתוח על הטלפון", m["text"])
+                # (a second missed, the heartbeat alive: Discord doesn't push)
+                t3 = t2 + CANARY_EVERY
+                R.beat({}, t3)
+                R.watch(t3)
+                time.sleep(0.05)
+                R.beat({}, t3 + 200)
+                R.watch(t3 + CANARY_WAIT + 1)
+                self.assertEqual(self._relay_mails(A)[-1]["relay"], "🐤 הטלפון חי אבל דיסקורד לא מקפיץ התראות")
+                n = len(self._relay_mails(A))
+                # (back: the "✅")
+                cid = A._get("mentor_relay")["canary"]["last_sent"] and list(A._get("mentor_relay")["canary"]["sent"])[-1]
+                R.seen(f"🐤 בדיקת ממסר {cid}", t3 + CANARY_WAIT + 100)
+                self.assertEqual(self._relay_mails(A)[-1]["relay"], "✅ ההתראות מדיסקורד מגיעות שוב")
+                self.assertEqual(len(self._relay_mails(A)), n + 1)
+
+    def test_a_webhook_error_never_crashes(self):
+        from polybot.mentor_relay import CANARY_EVERY, CANARY_WAIT, GRACE
+        import urllib.error
+
+        def bad(url, payload):
+            raise urllib.error.URLError("timed out")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            R.post = bad
+            t = self.at(2026, 12, 8, 10, 0)
+            with mock.patch.dict(os.environ, {"CANARY_WEBHOOK_URL": "https://discord.example/api/webhooks/x/y"}):
+                R.watch(t)
+                for _ in range(100):
+                    if A._get("mentor_relay")["canary"].get("error"):
+                        break
+                    time.sleep(0.01)
+                c = A._get("mentor_relay")["canary"]
+                self.assertEqual((c["error"], c["pending"]), ("URLError", None))  # (not sent: never counted as missed)
+                R.watch(t + GRACE + CANARY_WAIT)
+                self.assertEqual(self._relay_mails(A), [])
+                self.assertEqual(R.view(t)["error"], "URLError")
+                notes = [x for x in A._get("notes") if "בדיקת הממסר" in x.get("title", "")]
+                self.assertEqual(len(notes), 1)
+                self.assertNotIn("discord.example", json.dumps(A._get("notes"), ensure_ascii=False))
+                R.watch(t + CANARY_EVERY)  # (the next at its time; still one note)
+                time.sleep(0.05)
+                self.assertEqual(len([x for x in A._get("notes") if "בדיקת הממסר" in x.get("title", "")]), 1)
+
+    def test_the_route_and_the_mail(self):
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from polybot.web import make_handler
+        from polybot.atlas_mail import AtlasMail
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(types.SimpleNamespace(atlas=A), "pw-1"))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                def post(path, body, token):
+                    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
+                                                 headers={"X-Mentor-Token": token, "Content-Type": "application/json"})
+                    return urllib.request.urlopen(req, timeout=10)
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("MENTOR_INBOX_TOKEN", None)
+                    with self.assertRaises(urllib.error.HTTPError) as e:
+                        post("/api/atlas/mentor/heartbeat", {}, "x")
+                    self.assertEqual(e.exception.code, 503)
+                with mock.patch.dict(os.environ, {"MENTOR_INBOX_TOKEN": "k-1"}):
+                    with self.assertRaises(urllib.error.HTTPError) as e:
+                        post("/api/atlas/mentor/heartbeat", {}, "wrong")
+                    self.assertEqual(e.exception.code, 401)
+                    with post("/api/atlas/mentor/heartbeat", {"battery": "55", "last_discord": "21:40"}, "k-1") as r:
+                        self.assertEqual(json.loads(r.read())["ok"], True)
+                    self.assertEqual(A._get("mentor_relay")["beat"]["battery"], "55")
+                    A._set("mentor_relay", {})
+                    with post("/api/atlas/mentor/inbox", {"text": "🐤 בדיקת ממסר abc123", "author": "Atlas canary"}, "k-1") as r:
+                        self.assertEqual(json.loads(r.read()), {"ok": True, "canary": True})
+                    self.assertEqual(A._get("mentor_relay")["beat"]["source"], "inbox")  # (an inbox POST: a beat too)
+                    # (a negative Content-Length: read as nothing, never an error of the server)
+                    for path in ("/api/atlas/mentor/heartbeat", "/api/atlas/mentor/inbox"):
+                        req = urllib.request.Request(base + path, data=b"", method="POST",
+                                                     headers={"X-Mentor-Token": "k-1", "Content-Length": "-5"})
+                        try:
+                            with urllib.request.urlopen(req, timeout=10) as r:
+                                self.assertEqual(r.status, 200)
+                        except urllib.error.HTTPError as e:
+                            self.assertEqual(e.code, 400, path)  # (the inbox: an empty message)
+                    self.assertEqual(A.mentor._state()["msgs"], [])
+            finally:
+                server.shutdown()
+                server.server_close()
+            # (its mail: one of its own, at once, quiet hours and the mentor's mails off)
+            R = A.mentor.relay
+            R._mail("📵 הממסר שותק", "x", time.time())
+            M = AtlasMail.__new__(AtlasMail)
+            M.atlas = A
+            sent = []
+            M.n = types.SimpleNamespace(_attempt=lambda f, what: (f(), (True, None))[1], send=lambda *a: sent.append(a),
+                                        cfg=types.SimpleNamespace(timezone="Asia/Jerusalem"), url="")
+            M.quiet_now = lambda *a: True
+            M._tick_mentor(time.time(), True, {"mentor_msgs": False})
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0][0], "📵 הממסר שותק")

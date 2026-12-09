@@ -248,7 +248,7 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
@@ -264,6 +264,7 @@ def make_handler(engine, password=None):
                                      # (1.527: the mirror book in the shadow, and what wasn't understood)
                                      "mentor_book": kv.get("mentor_book") or {}, "mentor_unclear": kv.get("mentor_unclear") or [],
                                      "mentor_multi": kv.get("mentor_multi") or {},  # (1.530: the splitter, in the shadow)
+                                     "mentor_relay": kv.get("mentor_relay") or {},  # (1.531: the relay's beat and canary)
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
@@ -360,17 +361,15 @@ def make_handler(engine, password=None):
             """The mentor's messages from a relay (the owner's phone or computer): the key in MENTOR_INBOX_TOKEN
             (a secret the owner sets on the server), in the X-Mentor-Token header or ?token=. The body: JSON
             {"text", "author" / "title", "id"}, or the message itself as plain text (?author=)."""
-            key = os.environ.get("MENTOR_INBOX_TOKEN") or ""
-            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            given = self.headers.get("X-Mentor-Token") or (q.get("token") or [""])[0]
-            if not key:
-                self._send(503, {"error": "MENTOR_INBOX_TOKEN not set on the server"})
+            q = self._relay_key()
+            if q is None:
                 return
-            if not hmac.compare_digest(given.encode(), key.encode()):
-                self._send(401, {"error": "bad token"})
-                return
-            length = min(int(self.headers.get("Content-Length") or 0), 20000)
-            raw = self.rfile.read(length).decode("utf-8", "replace")
+            try:  # (1.531, the chaos review: any authenticated POST of the relay is its beat too)
+                engine.atlas.mentor.relay.beat({}, source="inbox")
+            except Exception as e:
+                log.warning("relay beat from the inbox: %s", e)
+            length = max(0, min(int(self.headers.get("Content-Length") or 0), 20000))
+            raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
             try:
                 body = json.loads(raw)
                 if not isinstance(body, dict):
@@ -381,9 +380,38 @@ def make_handler(engine, password=None):
             try:
                 out = engine.atlas.mentor.receive(str(body.get("text") or ""), author and str(author)[:200], "inbox",
                                                   body.get("id") and str(body["id"])[:64])
+                if out.get("canary"):  # (1.531: the relay's check, recorded: nothing else)
+                    self._send(200, {"ok": True, "canary": True})
+                    return
                 self._send(200, {"ok": True, "status": out.get("status"), "what": out.get("what")})
             except ValueError as e:
                 self._send(400, {"error": str(e)})
+
+        def _relay_key(self):
+            """The relay's key (MENTOR_INBOX_TOKEN), in X-Mentor-Token or ?token=: the query, or None (answered: 503 unset,
+            401 wrong)."""
+            key = os.environ.get("MENTOR_INBOX_TOKEN") or ""
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            given = self.headers.get("X-Mentor-Token") or (q.get("token") or [""])[0]
+            if not key:
+                self._send(503, {"error": "MENTOR_INBOX_TOKEN not set on the server"})
+                return None
+            if not hmac.compare_digest(given.encode(), key.encode()):
+                self._send(401, {"error": "bad token"})
+                return None
+            return q
+
+        def _mentor_heartbeat(self):
+            """(1.531) The relay phone's heartbeat: {"battery", "last_discord", "note"}, all optional; the inbox's key."""
+            if self._relay_key() is None:
+                return
+            length = max(0, min(int(self.headers.get("Content-Length") or 0), 4000))
+            raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+            try:
+                body = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                body = {"note": raw}
+            self._send(200, engine.atlas.mentor.relay.beat(body if isinstance(body, dict) else {}))
 
         def _redirect(self, location, headers=()):
             self._send(303, b"", "text/plain", headers=(("Location", location), *headers))
@@ -620,6 +648,9 @@ def make_handler(engine, password=None):
                 return
             if self.route == "/api/atlas/mentor/inbox":  # (a relay's, with its own key: no sign-in)
                 self._mentor_inbox()
+                return
+            if self.route == "/api/atlas/mentor/heartbeat":  # (1.531: the relay phone's beat, with the inbox's key)
+                self._mentor_heartbeat()
                 return
             if self.route == "/m/act":  # (1.512: a mentor mail's button, by its own signed token: no sign-in)
                 self._mentor_act()

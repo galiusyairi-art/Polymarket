@@ -956,6 +956,8 @@ class Mentor:
         self.book = Book(self)  # (1.527, stage 2: his mirror book, in the shadow: never an order)
         from .mentor_multi import Shadow
         self.multi = Shadow(atlas)  # (1.530: the multi-instrument splitter, in the shadow: never an order)
+        from .mentor_relay import Relay
+        self.relay = Relay(self)  # (1.531: the relay's heartbeat and canary: detection only, never a trade)
 
     def _state(self):
         return self.a._get("mentor", {"msgs": [], "signals": {}})
@@ -993,6 +995,10 @@ class Mentor:
         text = (text or "").strip()
         if not text:
             raise ValueError("הודעה ריקה")
+        # (1.531: the relay's canary, back from the owner's own Discord server: recorded with its delay, and nothing else:
+        #  never his message, never mailed, never traded, whoever its author)
+        if self.relay.seen(text, now):
+            return {"canary": True, "status": "canary", "what": None, "id": None}
         S = self.a.settings()
         who = (S.get("mentor_author") or "").strip()
         # (1.498; the owner's relay phone, 03.12.2026: on Android, Discord's notification of a server's message may carry the
@@ -2629,6 +2635,10 @@ class Mentor:
         if now - self.polled < self.POLL_EVERY:
             return []
         self.polled = now
+        try:  # (1.531: the relay's heartbeat and canary; detection only)
+            self.relay.watch(now)
+        except Exception as e:
+            log.warning("Mentor relay: %s", e)
         sess = self.session(now)
         sigs = [s for s in self._state()["signals"].values() if s["status"] in ("armed", "queued", "waiting", "go", "running")]
         self._fill_refs(sigs, now)
@@ -2947,7 +2957,15 @@ class Mentor:
                 "trail_pct": self.trail_pct(), "beta": self.a._get("mentor_beta", {}) or {},
                 "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()},
                 "videos": self._videos_view(), "book": self._book_view(), "multi": self._multi_view(),
+                "relay": self._relay_view(now=None),
                 "unclear": list(reversed((self.a._get("mentor_unclear", []) or [])[-20:]))}
+
+    def _relay_view(self, now=None):
+        try:
+            return self.relay.view(now)
+        except Exception as e:
+            log.warning("mentor relay view: %s", e)
+            return None
 
     def _multi_view(self):
         try:

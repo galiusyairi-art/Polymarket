@@ -322,7 +322,17 @@ class AtlasMail:
             q = [m for m in q if m.get("choices") or m.get("urgent")]
         if not (q and can):
             return
-        self.n._attempt(lambda: self.n.send(*self.mentor_mail(q)), "atlas mentor")
+        relay, q = [m for m in q if m.get("relay")], [m for m in q if not m.get("relay")]
+        for m in relay:  # (1.531: the relay's alarm, a mail of its own)
+            self.n._attempt(lambda m=m: self.n.send(*self.relay_mail(m)), "atlas relay")
+        if q:
+            self.n._attempt(lambda: self.n.send(*self.mentor_mail(q)), "atlas mentor")
+
+    def relay_mail(self, m):
+        """(1.531) The relay's heartbeat / canary alarm (or its "✅"): what happened, his open positions, what to do."""
+        body = (f'<div style="background:#fff;border:1px solid {LINE};border-radius:12px;padding:14px 16px">'
+                f'<div style="font-size:15px;line-height:1.7" dir="auto">{html.escape(m.get("text") or "").replace(chr(10), "<br>")}</div></div>')
+        return m["relay"], shell(m["relay"], body, self.n.url, re.sub(r"\s+", " ", m.get("text") or "")[:120])
 
     MENTOR_SETTLE = 90  # (1.530, item D) seconds a message being done waits for its outcome before its mail goes anyway
 
@@ -723,7 +733,7 @@ class AtlasMail:
         tz = ZoneInfo(self.n.cfg.timezone)
         ST = {"unclear": "❓ לא הובן", "go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
               "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה",
-              "running": "⚙️ מבוצע אוטומטית", "skipped": "⏭️ לא בוצע", "queued": "🌙 בתור לפתיחת המסחר", "expired": "⌛ פג תוקף",
+              "running": "⚙️ מבוצע אוטומטית", "relay": "", "skipped": "⏭️ לא בוצע", "queued": "🌙 בתור לפתיחת המסחר", "expired": "⌛ פג תוקף",
               "sent": "📤 נשלח לביצוע"}
         cards = []
         for m in msgs:

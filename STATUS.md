@@ -1,8 +1,39 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.530. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.531. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.531 (09.12.2026): the relay's heartbeat and canary (the owner's yes, 09.12; detection only, never trades)
+- Why: his messages reach us only through the owner's phone (MacroDroid). On 09.12 they were missed twice (the phone
+  offline 01:41-21:03; Discord open on the phone 21:17-21:46, so no notification) and the server never knew.
+- Heartbeat: POST /api/atlas/mentor/heartbeat, the inbox's key (X-Mentor-Token or ?token=; 503 unset, 401 wrong), body
+  {"battery", "last_discord", "note"} all optional, kept in atlas_kv `mentor_relay`. In the active hours, no beat for
+  40 minutes (below): one urgent mail "📵 הממסר שותק" (his open positions, paste his messages in the page's box meanwhile); one
+  "✅ הממסר חזר" when beats come back. Judged only after the phone's first beat ever, and 15 minutes after the server's
+  start.
+- Canary: with the Fly secret CANARY_WEBHOOK_URL (never printed or logged; unset: off, the page says "לא מוגדר"), every
+  30 minutes in the active hours the server posts "🐤 בדיקת ממסר <id>" to the owner's own Discord server (username
+  "Atlas canary"), in its own thread, 10 s timeout. Back through the inbox: recorded with its delay, never his message,
+  never mailed or traded (whatever its author). Not back in 5 minutes: one urgent mail with the possible reasons; a
+  second missed in a row with the phone beating: "🐤 הטלפון חי אבל דיסקורד לא מקפיץ התראות"; back: a "✅" mail. A
+  webhook error: one note, never counted as missed, the next at its time.
+- The chaos review of 1.531 (a dozing phone, beats stretched to 9-15+ minutes, mailed ~127 📵/✅ a day): any authenticated
+  inbox POST (his message, any notification, the canary) is a beat too; silent means 40 minutes; a "✅" only for an
+  outage that was mailed and lasted 30 minutes or more, and outside the active hours never alone (folded into the next
+  relay mail); at most 6 relay mails a day (the count kept), then the page only and one note. A negative
+  Content-Length is read as nothing (heartbeat and inbox).
+- Settings (the mentor's settings popup): relay_watch_on (on), relay_from 07:00, relay_to 24:00 (Israel), Sunday to
+  Friday (relay_sat: Saturday too, off). The relay's mails are urgent: at once, quiet hours and mails off or not.
+- The page: a line on the mentor's card ("📱 ממסר: דופק לפני X דק' · 🐤 קנרית: חזרה לפני Y דק' (עיכוב Z שנ')", red when
+  out); the research route's atlas_orders view exports `mentor_relay`.
+- The owner's steps (open until done):
+  1. A Discord server of his own, a channel, a webhook (Integrations → Webhooks → copy URL).
+  2. The URL as the Fly secret CANARY_WEBHOOK_URL (never in chat).
+  3. On the relay phone, that server's notifications: All messages.
+  4. MacroDroid, a heartbeat macro: Regular Interval 5 min → HTTP POST to /api/atlas/mentor/heartbeat, the same header
+     as the inbox macro, body {"battery": "[battery]"}.
+  5. In the inbox macro, after the POST: Clear Notification (Discord).
 
 ## 1.530 (09.12.2026): the mentor, items B, C, D (the owner's yes, 09.12)
 - B (live, real money; each only mailed, nothing done): an exit / a reduce with "?" or "האם"; naming both sides; with

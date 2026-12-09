@@ -2001,6 +2001,7 @@ html.atlas-on .tk-fab { display: block; }
            their status and the information") -->
       <div class="card section hidden" id="ad-mentor-card"><div class="mn-bar"><h2 style="margin:0">🎓 האיתותים של המנטור <small class="muted" id="ad-mentor-n" style="font-weight:500;font-size:13px"></small></h2>
         <span id="ad-mentor-wait"></span><button class="btn" id="mn-open">📋 פתח פירוט מלא</button></div>
+       <div id="ad-mrelay" class="help" style="margin:4px 0 0"></div>
        <div class="modal hidden" id="mn-pop" role="dialog" aria-modal="true" aria-label="האיתותים של המנטור"><div class="modal-card mn-pop-card">
         <div class="mn-bar" style="margin-bottom:10px"><h2 style="margin:0">🎓 האיתותים של המנטור</h2><button class="btn" id="mn-close" aria-label="סגור">✕ סגור</button></div>
         <div id="ad-mentor"></div>
@@ -2218,7 +2219,10 @@ html.atlas-on .tk-fab { display: block; }
             <label class="field">סטופ נגרר (%)<input type="number" id="mns-stop" min="1" max="30" step="0.5"><span class="help">רק כשהוא לא נותן סטופ: מתחת למחיר בלונג, מעליו בשורט.</span></label>
             <label class="field">סכום לעסקה ($)<input type="number" id="mns-size" min="100" max="50000" step="100"><span class="help">כל עסקה של המנטור בסכום הזה ("חצי" חצי ממנו).</span></label>
             <label class="field">תקרת סיכון לנכס (% מהתיק)<input type="number" id="mns-cap" min="0.05" max="10" step="0.5"><span class="help">הוספה לנכס שכבר מחזיקים בו: כל העסקאות שלו בו יחד, בהפסד עד הסטופ הנגרר. מעל התקרה ההוספה מחכה לאישור שלך.</span></label>
-            <label class="field">ההודעות של<input id="mns-author" dir="auto"><span class="help">רק הודעות ששם השולח שלהן מכיל את זה נחשבות.</span></label></div>
+            <label class="field">ההודעות של<input id="mns-author" dir="auto"><span class="help">רק הודעות ששם השולח שלהן מכיל את זה נחשבות.</span></label>
+            <label class="field">📱 שמירה על הממסר<span style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mns-relay-on"> פעיל
+              <input id="mns-relay-from" dir="ltr" maxlength="5" style="width:70px" placeholder="07:00">–<input id="mns-relay-to" dir="ltr" maxlength="5" style="width:70px" placeholder="24:00">
+              <input type="checkbox" id="mns-relay-sat"> גם בשבת</span><span class="help">שעון ישראל. בשעות האלה: טלפון שלא דיווח 15 דקות, או בדיקה מהדיסקורד שלא חזרה תוך 5 דקות: מייל דחוף.</span></label></div>
           <div class="eq-actions"><button class="btn primary" id="mns-save">שמור</button></div>
           <p class="help" id="mns-state" style="margin:6px 0 0"></p></div>
         <div class="fs" style="margin-top:10px"><h3>נתוני שוק</h3><p class="help" id="ibs-data" style="margin:0"></p></div>
@@ -5950,6 +5954,7 @@ function renderMentor(A) {
   const nWait = sigs.filter((x) => x.status === "waiting").length;
   // (1.527: what wasn't understood today, said on the title too: never opened, mailed at once)
   const nUnc = sigs.filter((x) => x.status === "unclear" && Date.now() / 1000 - x.ts < 86400).length;
+  renderMentorRelay(M.relay);
   setHtml($("ad-mentor-wait"), (nWait ? `<span class="chip promising">🟡 ${nWait} ממתינים להחלטה שלך</span>` : "")
     + (nUnc ? ` <span class="chip losing">❓ ${nUnc} לא הובנו היום</span>` : ""));
   const S = A.settings || {};
@@ -5983,6 +5988,21 @@ function renderMentor(A) {
   renderMentorVideos(M.videos);
   renderMentorBook(M.book, M.unclear);
   renderMentorMulti(M.multi);
+}
+// (1.531) The relay's state, on the mentor's card: the phone's last beat, the canary's last return and its delay; red when
+// either is out. Detection only: nothing here trades.
+function renderMentorRelay(R) {
+  const el = $("ad-mrelay"); if (!el) return;
+  if (!R) { setHtml(el, ""); return; }
+  const ago = (ts) => ts ? `לפני ${Math.max(0, Math.round((R.now - ts) / 60))} דק'` : "עוד לא";
+  const beat = R.silent ? `<b class="neg">📱 ממסר: שותק (דופק אחרון ${ago(R.beat)})</b>`
+    : R.beat ? `📱 ממסר: דופק ${ago(R.beat)}${R.battery ? ` · סוללה ${esc(R.battery)}` : ""}` : '<span class="muted">📱 ממסר: עוד לא הגיע דופק (המאקרו של הדופק בטלפון)</span>';
+  const can = !R.canary_on ? '<span class="muted">🐤 קנרית: לא מוגדר (CANARY_WEBHOOK_URL)</span>'
+    : R.canary_out ? `<b class="neg">🐤 קנרית: לא חוזרת (${R.missed} ברצף)</b>`
+    : R.canary_back ? `🐤 קנרית: חזרה ${ago(R.canary_back)}${R.delay != null ? ` (עיכוב ${Math.round(R.delay)} שנ')` : ""}` : "🐤 קנרית: עוד לא חזרה";
+  const err = R.error ? ` · <span class="neg">שגיאת דיסקורד: ${esc(R.error)}</span>` : "";
+  const off = !R.watch_on ? ' · <span class="muted">השמירה כבויה</span>' : !R.active ? ` · <span class="muted">מחוץ לשעות (${esc(R.from)}–${esc(R.to)})</span>` : "";
+  setHtml(el, `${beat} · ${can}${err}${off}`);
 }
 // (1.530) The multi-instrument splitter (mentor_multi.py), in the shadow: a message naming two instruments or more that
 // wasn't understood, and what the splitter WOULD do with it, for the owner's label. Nothing here reaches an order.
@@ -6101,6 +6121,10 @@ function renderMentorSettings(A) {
   $("mns-size").value = S.mentor_size || 6000;
   $("mns-cap").value = S.mentor_max_risk_pct || 10;
   $("mns-author").value = S.mentor_author || "";
+  $("mns-relay-on").checked = S.relay_watch_on !== false;
+  $("mns-relay-from").value = S.relay_from || "07:00";
+  $("mns-relay-to").value = S.relay_to || "24:00";
+  $("mns-relay-sat").checked = !!S.relay_sat;
 }
 document.addEventListener("input", (e) => { if (e.target.closest(".mn-fields")) mnsDirty = true; });
 document.addEventListener("click", async (e) => {
@@ -6113,7 +6137,8 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (!e.target.closest("#mns-save")) return;
-  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_size: Number($("mns-size").value), mentor_max_risk_pct: Number($("mns-cap").value), mentor_author: $("mns-author").value };
+  const changes = { mentor_trail_pct: Number($("mns-stop").value), mentor_size: Number($("mns-size").value), mentor_max_risk_pct: Number($("mns-cap").value), mentor_author: $("mns-author").value,
+    relay_watch_on: $("mns-relay-on").checked, relay_from: $("mns-relay-from").value.trim(), relay_to: $("mns-relay-to").value.trim(), relay_sat: $("mns-relay-sat").checked };
   if (await post("/api/atlas/settings", { changes })) { mnsDirty = false; toast("✓ הגדרות המנטור נשמרו"); loadAtlas(); }
 });
 // (each order of the owner's on its way: when it is resolved at IBKR, a toast with how; 11.11.2026)
