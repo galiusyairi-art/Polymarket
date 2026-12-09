@@ -103,7 +103,7 @@ class Book:
     def _lot_new(self, st, sig, now, side, trigger=None):
         lot = {"id": sig["id"], "inst": self.inst(sig), "symbol": sig.get("symbol"), "asset": sig.get("asset"),
                "under_symbol": sig.get("under_symbol"), "side": side, "ts": sig.get("ts") or now,
-               "status": "pending" if trigger else "open", "left": 1.0, "via_trigger": bool(trigger),
+               "status": "pending" if trigger else "open", "left": 1.0, "via_trigger": bool(trigger), "add": bool(sig.get("add")),
                "level": trigger and trigger["price"], "dir": trigger and trigger["dir"], "candle": trigger and trigger.get("candle"),
                "expires": self.m.day_end(sig.get("ts") or now) if trigger else None,
                "entry": (trigger["price"] if trigger else under0(sig.get("ref"), sig.get("under_symbol"))),
@@ -112,15 +112,11 @@ class Book:
         return lot
 
     def _pick(self, st, sig, now):
-        sc = sig.get("scope") or {"which": "all"}
+        """His lots his exit / reduce names (the live path's own rules, mentor._select: 1.532); None: not read exactly
+        (nothing done)."""
+        sc = dict(sig.get("scope") or {"which": "all"})
         side = sc.get("side") or (sig.get("side") if sig.get("side_said") else None)
         lots = self._open(st, self.inst(sig), side)
-        if sc.get("via_trigger"):
-            lots = [x for x in lots if x["via_trigger"]]
-        if sc.get("yesterday"):
-            lots = [x for x in lots if self.m._ny_day(x["ts"]) < self.m._ny_day(now)]
-        if sc.get("before_week"):
-            lots = [x for x in lots if self.m._his_week(x["ts"]) < self.m._his_week(now)]
         if sc.get("in_profit") or sc.get("losers"):
             keep = []
             for x in lots:
@@ -131,10 +127,10 @@ class Book:
                 if ((p - e) * k > 0) == bool(sc.get("in_profit")):
                     keep.append(x)
             lots = keep
-        w, n = sc.get("which") or "all", int(sc.get("n") or 1)
         if sig.get("stopped"):
-            w = "last"
-        return lots[-1:] if w == "last" else lots[:n] if w == "first" else lots[-n:] if w == "count" else lots
+            sc["which"] = "last"
+        lots, why = self.m._select(lots, sc, now, lambda x: x.get("via_trigger"), lambda x: x.get("add"))
+        return None if why else lots
 
     def _ours(self, lot_ids):
         """Our records of his lots (in, or on their way in), by his message's id: {key: record}."""
@@ -185,13 +181,17 @@ class Book:
             w["said"] = f"{len(pend)} ממתינות שלו בוטלו" if pend else "אין ממתינה שלו לבטל"
         elif k == "stop" and inst:
             mv = sig.get("move") or {}
-            side = (sig.get("scope") or {}).get("side") or (sig.get("side") if sig.get("side_said") else None)
-            lots = self._open(st, inst, side)
-            which = mv.get("which")
-            if which == "last":
-                lots = lots[-1:]
-            elif isinstance(which, (list, tuple)):
-                lots = lots[:int(which[1])]
+            sc = dict(sig.get("scope") or {})
+            side = sc.get("side") or (sig.get("side") if sig.get("side_said") else None)
+            if mv.get("which") == "last" and (sc.get("which") or "all") == "all":
+                sc["which"] = "last"
+            # (1.532: his lots it names by the live path's own rules, mentor._select)
+            lots, why = self.m._select(self._open(st, inst, side), sc, now, lambda x: x.get("via_trigger"),
+                                       lambda x: x.get("add"))
+            if why:
+                w.update(unclear=True, said="לא ברור באילו עסקאות שלו: לא נעשה כלום")
+                return w
+            w["stop_his"] = [x["id"] for x in lots]
             for x in lots:
                 kk = -1 if x["side"] == "short" else 1
                 if mv.get("level"):
@@ -226,6 +226,9 @@ class Book:
 
     def _exit(self, st, sig, now, w):
         lots = self._pick(st, sig, now)
+        if lots is None:  # (1.532: which of his lots, not read exactly: nothing done, as the live path)
+            w.update(unclear=True, said="לא ברור לאילו עסקאות שלו: לא נעשה כלום")
+            return
         part = sig.get("part") if sig.get("kind") == "reduce" else None
         if sig.get("kind") == "reduce" and not part:
             part = 0.5 if sig.get("size") is None else max(0.0, 1 - float(sig["size"]))  # (a quick line's "down to")

@@ -34,6 +34,9 @@ MAIL_CAP = 6  # (the relay's mails a day, the count kept; past it: the page and 
 GRACE = 15 * 60  # seconds after the server's start before anything is judged
 CANARY_EVERY = 30 * 60
 CANARY_WAIT = 5 * 60
+INBOX_KEEP = 200  # (1.532: the inbox's authenticated requests kept, the last of them)
+INBOX_KEY = "mentor_inbox_log"  # (their own atlas_kv key, never mentor_relay's: the chaos review of 1.532)
+BAD_EVERY = 60  # seconds: a wrong key's count written at most this often
 CANARY_RX = re.compile(r"🐤\s*בדיקת\s+ממסר\s+([0-9a-f]{6,16})")
 USERNAME = "Atlas canary"
 DAYS = (6, 0, 1, 2, 3, 4)  # (Python's weekday: Sunday to Friday; Saturday off)
@@ -59,6 +62,8 @@ class Relay:
         self.m = mentor
         self.a = mentor.a
         self.lock = threading.Lock()
+        self.log_lock = threading.Lock()  # (1.532: the inbox's log; never self.lock)
+        self.bad, self.bad_saved = None, 0.0
         self.first = None  # (the first watch after the server's start: the grace counts from it)
         self.sending = False
         self.post = self._post  # (tests put their own)
@@ -133,6 +138,75 @@ class Relay:
             st = self._state()
             st["fold"] = [x for x in (st.get("fold") or []) if now - x["ts"] < 86400][-5:] + [{"ts": now, "text": f"{title}: {text}"}]
             self._save(st)
+
+    # ---------- the inbox's log (1.532) ----------
+    # (the chaos review of 1.532: its own key and its own lock, never mentor_relay's under self.lock (watch() in the
+    #  mentor's loop takes it); a request with a wrong / no key keeps nothing of what it carried: a count in memory, its
+    #  last time and code, written at most once a minute)
+    def _inbox(self):
+        L = self.a._get(INBOX_KEY, None)
+        L = L if isinstance(L, dict) else {}
+        L.setdefault("log", [])
+        return L
+
+    def log_inbox(self, code, out=None, author=None, text=None, error=None, now=None):
+        """(1.532; 09.12.2026, his messages missed again and nothing on the server to say whether the relay even tried)
+        Every authenticated request to the inbox, kept (atlas_kv INBOX_KEY, the last INBOX_KEEP): its time, the HTTP
+        answer (200 / 400 / 500), what became of it (canary / duplicate / the signal's status), the author's first 40
+        characters, the text's first 60, the error's kind; the day's requests and failures counted. Never the key: never
+        read here, and cut out of what is kept if it was in the text."""
+        now = now or time.time()
+        out = out if isinstance(out, dict) else {}
+        result = "canary" if out.get("canary") else "duplicate" if out.get("duplicate") else out.get("status")
+        key = os.environ.get("MENTOR_INBOX_TOKEN") or ""
+
+        def cut(v, n):
+            v = " ".join(str(v).split()) if v not in (None, "") else ""
+            if key and len(key) >= 4:
+                v = v.replace(key, "***")
+            return v[:n] or None
+        e = {"ts": round(now, 1), "code": int(code), "result": result and str(result)[:20], "author": cut(author, 40),
+             "text": cut(text, 60), "error": cut(error, 80)}
+        day = dt.datetime.fromtimestamp(now, IL).date().isoformat()
+        with self.log_lock:
+            L = self._inbox()
+            L["log"] = L["log"][-(INBOX_KEEP - 1):] + [e]
+            d = L.get("day") if (L.get("day") or {}).get("day") == day else {"day": day, "n": 0, "fail": 0}
+            d["n"] = d.get("n", 0) + 1
+            if int(code) != 200:
+                d["fail"] = d.get("fail", 0) + 1
+            L["day"] = d
+            self.a._set(INBOX_KEY, L)
+        return e
+
+    def bad_key(self, code, now=None):
+        """A request to the inbox with a wrong key (401) or none set on the server (503): counted in memory (the day's,
+        its last time and code), nothing of what it carried kept; written at most once a minute (BAD_EVERY)."""
+        now = now or time.time()
+        day = dt.datetime.fromtimestamp(now, IL).date().isoformat()
+        with self.log_lock:
+            b = self.bad
+            if b is None:  # (the day's count across a restart)
+                b = dict((self._inbox().get("bad") or {}))
+            if b.get("day") != day:
+                b = {"day": day, "n": 0}
+            b.update(n=b.get("n", 0) + 1, last=round(now, 1), code=int(code))
+            self.bad = b
+            if now - self.bad_saved >= BAD_EVERY:
+                self.bad_saved = now
+                L = self._inbox()
+                L["bad"] = dict(b)
+                self.a._set(INBOX_KEY, L)
+
+    def inbox_view(self, now):
+        today = dt.datetime.fromtimestamp(now, IL).date().isoformat()
+        L = self._inbox()
+        d = L.get("day") if (L.get("day") or {}).get("day") == today else {}
+        b = self.bad if self.bad is not None else (L.get("bad") or {})
+        b = b if b.get("day") == today else {}
+        return {"inbox_log": list(reversed(L["log"][-10:])), "inbox_today": d.get("n", 0),
+                "inbox_fail_today": d.get("fail", 0) + b.get("n", 0), "inbox_bad_today": b.get("n", 0),
+                "inbox_bad_last": b.get("last"), "inbox_bad_code": b.get("code")}
 
     # ---------- the canary ----------
     def seen(self, text, now=None):
@@ -311,7 +385,8 @@ class Relay:
         st = self._state()
         b, c = st["beat"], st["canary"]
         S = self.a.settings()
-        return {"beat": b.get("last"), "battery": b.get("battery"), "beats_today": b.get("today"),
+        return {**self.inbox_view(now),
+                "beat": b.get("last"), "battery": b.get("battery"), "beats_today": b.get("today"),
                 "last_discord": b.get("last_discord"), "silent": bool(st["out"].get("beat")),
                 "canary_on": bool(os.environ.get("CANARY_WEBHOOK_URL")), "canary_back": c.get("last_back"),
                 "canary_sent": c.get("last_sent"), "delay": c.get("delay"), "missed": c.get("missed") or 0,

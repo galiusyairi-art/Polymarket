@@ -1,0 +1,819 @@
+{
+"note": "1.532, the owner: 'the system must count and know which of his orders or entries he means'. His lot references in his style, each labelled with the exact lots of his it means against this book of his gold lots (New York times, now Tue 27.10.2026 11:00, gold 3810): L1 long Tue 20.10 10:00 immediate (last week; ours); L2 long Mon 26.10 10:30 immediate (yesterday; ours); L3 long Mon 26.10 13:00 on a trigger at 3850 (yesterday; ours); L4 long Tue 27.10 09:40 an add (this morning; ours); L5 long Tue 27.10 10:00 (never ours: the mentor's trading off); L6 short Tue 27.10 10:15 (never ours: skipped, our long held). In profit now: L1 L2 L4 L6; at a loss: L3 L5. kind 'unclear': not read exactly, mailed only, nothing done. The live pick, the mirror book's and our lots sold (ours of the lots named, never one of a lot he keeps) must all match. Rows 0-86 written first; 87-111 a second round written after the first fixes, to test them blind; 112-115 after the chaos review of 1.532 (N lots said with no first / last and more open: his newest N, as 1.531 read his real #39; fewer open, or a filter beside it: not understood).",
+"cases": [
+{
+"text": "זהב יש לסגור את העסקה האחרונה",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב עסקה אחרונה יש לסגור @everyone",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב עסקה אחרונה י ש לסגור @everyone",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את האחרונה",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב האחרונה החוצה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את הלונג האחרון",
+"kind": "exit",
+"lots": [
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור עסקה לונג אחרונה @everyone",
+"kind": "exit",
+"lots": [
+"L5"
+]
+},
+{
+"text": "זהב עסקה אחרונה שורט יש לסגור @everyone",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את השורט האחרון",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את הכניסה האחרונה",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה הראשונה",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את הראשונה",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את הראשונה ששלחתי",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את הלונג הראשון",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את 2 העסקאות הראשונות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2"
+]
+},
+{
+"text": "זהב 2 עסקאות ראשונות יש לסגור",
+"kind": "exit",
+"lots": [
+"L1",
+"L2"
+]
+},
+{
+"text": "זהב יש לסגור את שתי העסקאות הראשונות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2"
+]
+},
+{
+"text": "זהב יש לסגור את 3 הכניסות הראשונות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את 2 העסקאות האחרונות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את 2 האחרונות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את שתי האחרונות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את שתי העסקאות האחרונות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את 2 הלונגים האחרונים",
+"kind": "exit",
+"lots": [
+"L4",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה שנכנסה בטריגר",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב עסקת לוונג שנכנסה בטריגר יש לסגור (סביב כניסה).",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את עסקת הטריגר",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את ההוספה",
+"kind": "exit",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב יש לסגור את ההוספה האחרונה",
+"kind": "exit",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב יש לסגור את העסקאות של אתמול",
+"kind": "exit",
+"lots": [
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את העסקאות מאתמול",
+"kind": "exit",
+"lots": [
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה של אתמול",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה הראשונה של אתמול",
+"kind": "exit",
+"lots": [
+"L2"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה האחרונה מאתמול",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את העסקאות משבוע שעבר",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה משבוע שעבר",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את הלונג משבוע שעבר",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה מהבוקר",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקאות של היום",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את כל העסקאות שברווח",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L4",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את העסקאות שבהפסד",
+"kind": "exit",
+"lots": [
+"L3",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור את הלונגים שבהפסד",
+"kind": "exit",
+"lots": [
+"L3",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור עסקה אחת",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור שתי עסקאות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור 2 עסקאות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור 3 עסקאות",
+"kind": "exit",
+"lots": [
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור 6 עסקאות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "שורט זהב 1 עסקה יש לסגור",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "שורט זהב 2 עסקאות יש לסגור @everyone",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב 5 עסקאות לונג יש לסגור",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור את כל העסקאות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את הלונגים",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור את השורט",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את כל העסקאות חוץ מהאחרונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור הכל חוץ מההוספה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את כל העסקאות בלי האחרונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את כל הלונגים מלבד הראשון",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את המקורית",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה המקורית",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה הלפני אחרונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה השנייה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את הישנות",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה הקודמת",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה האחרונה ואת הראשונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לממש חצי מהעסקה האחרונה",
+"kind": "reduce",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור חצי מהעסקה האחרונה",
+"kind": "reduce",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לממש חצי מהאחרונה",
+"kind": "reduce",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לממש חצי מכל עסקה",
+"kind": "reduce",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לממש חצי מהעסקה הראשונה",
+"kind": "reduce",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לממש חצי מהראשונה",
+"kind": "reduce",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לממש חצי מ-2 העסקאות האחרונות",
+"kind": "reduce",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב יש לממש חצי מהלונג האחרון",
+"kind": "reduce",
+"lots": [
+"L5"
+]
+},
+{
+"text": "זהב יש לממש חצי מעסקת הטריגר",
+"kind": "reduce",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב יש לממש חצי מההוספה",
+"kind": "reduce",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב יש לצמצם חצי מהעסקאות של אתמול",
+"kind": "reduce",
+"lots": [
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב כדי לייצר איזון.\n\nיש לממש חצי מכל עסקה שבתוך הכסף משבוע שעבר.\n\n@everyone",
+"kind": "reduce",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לממש חצי מכל העסקאות חוץ מהאחרונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לממש חצי מעסקה אחת",
+"kind": "reduce",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב 2 עסקאות ראשונות \n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.",
+"kind": "stop",
+"lots": [
+"L1",
+"L2"
+]
+},
+{
+"text": "זהב עסקה אחרונה סטופ לכניסה",
+"kind": "stop",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב סטופ לכניסה בעסקה האחרונה",
+"kind": "stop",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב STOPים לכניסה",
+"kind": "stop",
+"lots": [
+"L1",
+"L2",
+"L3",
+"L4",
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב סטופ לכניסה בעסקת הטריגר",
+"kind": "stop",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב סטופ לכניסה בעסקאות של אתמול",
+"kind": "stop",
+"lots": [
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב סטופ לכניסה בלונג הראשון",
+"kind": "stop",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב סטופ לכניסה בעסקה השנייה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב סטופ לכניסה בכל העסקאות חוץ מהאחרונה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב לסגור את העסקה האחרונה",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב העסקה האחרונה החוצה",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לצמצם את העסקה האחרונה בחצי",
+"kind": "reduce",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה הראשונה ואת השנייה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את שלוש העסקאות הראשונות",
+"kind": "exit",
+"lots": [
+"L1",
+"L2",
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את העסקאות הראשונות",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקאות האחרונות",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את הלונגים הראשונים",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את 2 השורטים האחרונים",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את 8 העסקאות הראשונות",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה שנכנסה אתמול",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקה שנכנסה בטריגר אתמול",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב סוגרים את ההוספה",
+"kind": "exit",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב סוגרים את ההוספות",
+"kind": "exit",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב יש לסגור עסקה לונג ראשונה",
+"kind": "exit",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב יש לסגור את העסקה האחרונה של אתמול",
+"kind": "exit",
+"lots": [
+"L3"
+]
+},
+{
+"text": "זהב יש לסגור את השורט מהבוקר",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את כל השורטים",
+"kind": "exit",
+"lots": [
+"L6"
+]
+},
+{
+"text": "זהב יש לסגור את 2 העסקאות",
+"kind": "exit",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב ממשים חצי מהלונג הראשון",
+"kind": "reduce",
+"lots": [
+"L1"
+]
+},
+{
+"text": "זהב סטופ לכניסה ב-2 העסקאות האחרונות",
+"kind": "stop",
+"lots": [
+"L5",
+"L6"
+]
+},
+{
+"text": "זהב סטופ לכניסה בהוספה",
+"kind": "stop",
+"lots": [
+"L4"
+]
+},
+{
+"text": "זהב סטופ לכניסה בשתי העסקאות הראשונות",
+"kind": "stop",
+"lots": [
+"L1",
+"L2"
+]
+},
+{
+"text": "זהב סטופ לכניסה בעסקה של אתמול",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור את העסקאות משבוע שעבר ואת ההוספה",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור 2 עסקאות משבוע שעבר",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב יש לסגור 1 עסקה שנכנסה אתמול",
+"kind": "unclear",
+"lots": null
+},
+{
+"text": "זהב 4 עסקאות לונג יש לסגור",
+"kind": "exit",
+"lots": [
+"L2",
+"L3",
+"L4",
+"L5"
+]
+},
+{
+"text": "זהב יש לסגור 7 עסקאות",
+"kind": "unclear",
+"lots": null
+}
+]
+}

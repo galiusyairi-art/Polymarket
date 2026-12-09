@@ -314,6 +314,9 @@ KEEP_W = re.compile(HB + r"ו?(?:נשאר|נשארים|נשארת|נשארות|�
 BOTH_W = re.compile(r"(?<![א-ת])גם\s+\S*(?:לונג|שורט)\S*\s+ו?גם\s+\S*(?:לונג|שורט)|(?<![א-ת])(?:ב|את\s+)?שני\s+ה?(?:צדדים|כיוונים)")
 COND_FREE = re.compile(r"(?:לא\s+ברור|לא\s+ידוע|לא\s+יודע(?:ים)?|לא\s+בטוח(?:ים)?|השאלה|תלוי)\s*$")
 COND_OPT = re.compile(r"^\s*(?:ו?אם|במידה\s*ו?)\s+(?:תרצו|תרצה|רוצים|בא\s+לכם|מתאים\s+לכם|אתם\s+רוצים)")
+# (1.532: "זהב יש לסגור, מפרסם טריגר לכניסה לשורט": the side of an entry he announces, never the exit's)
+ENTRY_CL = re.compile(HB + r"[ול]?(?:כניסה|לכניסה|טריגר|טריגרים|מפרסם|מפרסמים|נפרסם|אפרסם|יפורסם|נכנסים|ניכנס|נכנס|אכנס|"
+                      r"להיכנס|לימיט|מחפש|מחפשים|נחפש|נחפש|סטאפ|נבנה|בונים|הזדמנות|לפתוח|נפתח|פותחים)" + HE)
 CLAUSE_END = re.compile(r"\n|(?<!\d)[.,;!?:]|[.,;!?:](?!\d)")
 SENT_END = re.compile(r"\n|(?<!\d)[.;!?]|[.;!?](?!\d)")
 ALL_SAID = re.compile(r"(?<![א-ת])(?:ב|ל|את\s+)?(?:(?:כל|שתי|שלוש)\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)|כולן|כולם|שתיהן|שלושתן)(?![א-ת])")
@@ -326,10 +329,37 @@ PASSIVE = re.compile(r"(?<![א-ת])ו?(?:מחזיקים|מחזיק את|נשאר
 NEG_ANY = re.compile(r"(?<![א-ת])ו?(?:לא|אל|אין)\s+(?:צורך\s+)?(?:עדיין\s+)?(?:כרגע\s+)?")
 SIDE_ANY_S = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}שורט(?:ים)?(?![א-ת])")
 SIDE_ANY_L = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}לונג(?:ים)?(?![א-ת])")
-LAST_S = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?אחרונה|(?<![א-ת])את ההוספה(?![א-ת])|"
-                    r"(?<![א-ת])(?:ה)?(?:לונג|שורט)\s+(?:ה)?אחרון(?![א-ת])")  # (1.530: "שורט אחרון")
-FIRST_S = re.compile(r"(?:(\d+)\s+)?(?:ה)?(?:עסקאות|עסקה|עסקת|כניסות|כניסה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?ראשונ(?:ות|ה)")
-COUNT_S = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)(?!\s+(?:ה)?ראשונ)")
+LAST_S = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|תוספת|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?אחרונה|"
+                    r"(?<![א-ת])(?:את\s+|מ)ה?אחרונה(?![א-ת])|"  # (1.532: "חצי מהעסקה האחרונה", "חצי מהאחרונה", "את האחרונה")
+                    r"(?<![א-ת])(?:מ|ב|את\s+)?(?:ה)?(?:לונג|שורט)\s+(?:ה)?אחרון(?![א-ת])")  # (1.530: "שורט אחרון")
+# (1.532, the owner: "the system must count and know which of his orders he means". His first N: "2 העסקאות הראשונות",
+#  "הלונג הראשון", "את הראשונה (ששלחתי)", "מהראשונה"; his last N: "2 העסקאות האחרונות", "2 האחרונות", "2 הלונגים
+#  האחרונים"; N lots said with no first / last: exactly that many open, else not understood; a number in words as digits)
+FIRST_S = re.compile(r"(?:(\d+)\s+)?(?:ה)?(?:עסקאות|עסקה|עסקת|כניסות|כניסה|פוזיציות|פוזיציה|לונגים|שורטים|לונג|שורט)\s+"
+                     r"(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?(?:ראשונות|ראשונה|ראשונים|ראשון)(?![א-ת])|"
+                     r"(?<![א-ת])(?:(\d+)\s+|את\s+|מ)הראשונ(?:ה|ות)(?![א-ת])")
+LASTN_S = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:(?:ה)?(?:עסקאות|כניסות|פוזיציות|לונגים|שורטים)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?)?"
+                     r"(?:ה)?אחרונ(?:ות|ים)(?![א-ת])")
+COUNT_S = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)(?!\s+(?:ה)?ראשונ)|"
+                     r"(?<![\d.,])(1)\s+(?:ה)?(?:עסקה|כניסה|פוזיציה)(?![א-ת])|"
+                     r"(?<![א-ת])(?:מ|ב)?(?:ה)?(?:עסקה|כניסה|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(אחת)(?![א-ת])")
+NUM_W = (("שתי|שתיים|שני|שניים", "2"), ("שלוש|שלושה", "3"), ("ארבע|ארבעה", "4"), ("חמש|חמישה", "5"))
+NUM_AT = r"(?=\s+(?:ה)?(?:עסקאות|כניסות|פוזיציות|לונגים|שורטים|אחרונות|ראשונות|אחרונים|ראשונים)(?![א-ת]))"
+ADDS = re.compile(r"(?<![א-ת])(?:ו?את\s+|ו?מ)?ה(?:הוספה|תוספת|הוספות|תוספות)(?![א-ת])|(?<![א-ת])ב(?:הוספה|תוספת)(?![א-ת])|"
+                  r"(?<![א-ת])(?:ה)?(?:הוספה|תוספת)\s+(?:ה)?אחרונה")
+ONE_W = re.compile(r"(?<![א-ת])(?:ה|את ה|מה|מ|ב|בה)?(?:עסקה|עסקת|כניסה|פוזיציה|הוספה|תוספת)(?![א-ת])")
+MANY_W = re.compile(r"עסקאות|כניסות|פוזיציות|הוספות|תוספות|לונגים|שורטים|(?<![א-ת])[במלו]?(?:כל|כולן|כולם|הכל)(?![א-ת])")
+# (1.532: a lot named in a way not read: "הלפני אחרונה", "השנייה", "המקורית", "הקודמת", "הישנות", "של הבוקר / היום":
+#  not understood, mailed only, never a guess)
+LOT_NOUN = r"(?:[בלמוש])?(?:ה)?(?:עסקה|עסקת|עסקאות|כניסה|כניסות|פוזיציה|פוזיציות|לונג|שורט|לונגים|שורטים|הוספה|תוספת)"
+UNSURE_LOT = re.compile(r"(?:(?<![א-ת])" + LOT_NOUN + r"\s+(?:ה)?|(?<![א-ת])(?:ו?את\s+|ו?מ|ו?ב)ה)"
+                        r"(?:לפני\s*(?:ה)?אחרונ\S*|שנייה|שניה|שני|שלישית|שלישי|רביעית|אמצעית|מקורית|מקורי|ישנה|ישנות|ישנים|"
+                        r"ותיקה|ותיקות|קודמת|קודמות|קודם)(?![א-ת])|לפני\s*(?:ה)?אחרונ|"
+                        r"(?<![א-ת])" + LOT_NOUN + r"\s+(?:של\s+|מ)?ה?(?:בוקר|היום|ערב|הערב|לילה|הלילה)(?![א-ת])")
+ORDINAL = re.compile(r"(?<![א-ת])(?:את\s+|מ|ב)?(?:ה)?(?:אחרונה|אחרונות|אחרונים|אחרון|ראשונה|ראשונות|ראשונים|ראשון)(?![א-ת])")
+ORD_FREE = re.compile(r"(?:יעד|ביעד|היעד|טייק|נר|הנר|בנר|שבוע|בשבוע|השבוע|יום|ביום|היום|שעה|בשעה|השעה|דקה|בדקה|פעם|בפעם|הפעם|"
+                      r"סשן|בסשן|הסשן|חודש|בחודש|ההודעה|בהודעה|הודעה|משפט|תקופה|בתקופה|זמן|בזמן|ימים|בימים|הימים|שבועות|"
+                      r"בשבועות|דקות|בדקות|שעות|בשעות|ירידה|העלייה|עלייה|הירידה|גל|הגל|טריגר|הטריגר)\s+$")
 IN_PROFIT = re.compile(r"בתוך הכסף|שבתוך הכסף|שברווח|עמוק בכסף|שנמצאות ברווח|שבכסף(?![א-ת])")
 LOSERS = re.compile(r"שבהפסד|המפסידות|המפסידים|שנמצאות בהפסד|ה?רווחיות נשארות")
 BEFORE_WEEK = re.compile(r"מ?(?:ה)?שבוע שעבר|מלפני השבוע")
@@ -409,17 +439,23 @@ def _exit_side(t, verbs):
     for at, side in marks:
         cs, ce = _span(CLAUSE_END, t, at)
         keeps = [k.start() for k in KEEP_W.finditer(t, cs, ce)]
+        ins = [k.start() for k in ENTRY_CL.finditer(t, cs, ce)]
         near = [v for v in verbs if cs <= v < ce]
-        if near:  # (its verb's clause: kept when a keep word stands between the verb and it)
+        if near:  # (its verb's clause: kept / an entry's when such a word stands between the verb and it)
             v = min(near, key=lambda x: abs(x - at))
             keep = any(min(v, at) < k < max(v, at) for k in keeps)
-        else:  # (a clause of its own: kept when it says so)
-            keep = bool(keeps)
+            entry = any(min(v, at) < k < max(v, at) for k in ins)
+        else:  # (a clause of its own: kept / an entry's when it says so)
+            keep, entry = bool(keeps), bool(ins)
+        if entry:
+            continue  # (1.532: "מפרסם טריגר לכניסה לשורט": his next entry's side, never the exit's)
         (kept if keep else live).add(side)
     if len(live) == 1:
         return live.pop(), None
     if live:
         return None, "יציאה עם שני הכיוונים (לונג ושורט)"
+    if not kept:
+        return None, None
     return None, "רק צד שנשאר נאמר: לא ברור מה לסגור"
 
 
@@ -448,7 +484,11 @@ def _report_day(t):
 
 
 def _scope(tn, t, side=False):
-    """Which of his lots an exit / a reduce / a stop is about (1.527). side: the exit's own (1.530), else by its words."""
+    """Which of his lots an exit / a reduce / a stop is about (1.527). side: the exit's own (1.530), else by its words.
+    (1.532) "which": all / last / first (n) / lastn (n: his last n) / count (n said with no first / last: exactly n open,
+    else not understood) / one (one lot named by a filter: the trigger's, the add, yesterday's: exactly one, else not
+    understood); "adds": his adds only."""
+    t = _num_words(t)
     sc = {}
     s, l = bool(SIDE_ANY_S.search(NEG_SAID.sub(" ", t))), bool(SIDE_ANY_L.search(NEG_SAID.sub(" ", t)))
     if side is not False:
@@ -456,19 +496,59 @@ def _scope(tn, t, side=False):
             sc["side"] = side
     elif s != l:
         sc["side"] = "short" if s else "long"
-    if LAST_S.search(t):
+    if LASTN_S.search(t):
+        sc["which"], sc["n"] = "lastn", int(LASTN_S.search(t).group(1))
+    elif LAST_S.search(t):
         sc["which"] = "last"
     elif FIRST_S.search(t):
-        sc["which"], sc["n"] = "first", int(FIRST_S.search(t).group(1) or 1)
+        m_ = FIRST_S.search(t)
+        sc["which"], sc["n"] = "first", int(m_.group(1) or m_.group(2) or 1)
     elif COUNT_S.search(t):
-        sc["which"], sc["n"] = "count", int(COUNT_S.search(t).group(1))
+        m_ = COUNT_S.search(t)
+        sc["which"], sc["n"] = "count", int(m_.group(1) or m_.group(2) or 1)
     else:
         sc["which"] = "all"
     for k, rx in (("losers", LOSERS), ("in_profit", IN_PROFIT), ("before_week", BEFORE_WEEK), ("yesterday", YESTERDAY),
-                  ("via_trigger", VIA_TRIG)):
+                  ("via_trigger", VIA_TRIG), ("adds", ADDS)):
         if rx.search(t) and not (k == "in_profit" and sc.get("losers")):
             sc[k] = True
+    if (sc["which"] == "all" and any(sc.get(k) for k in ("via_trigger", "yesterday", "before_week", "adds"))
+            and ONE_W.search(t) and not MANY_W.search(t)):
+        sc["which"] = "one"  # ("העסקה של אתמול", "ההוספה", "עסקת הטריגר": one lot of his, exactly)
     return sc
+
+
+def _num_words(t):
+    """(1.532) "שתי העסקאות", "בשתי העסקאות", "שלוש הראשונות": the number as digits, before a lot's word."""
+    for w_, d_ in NUM_W:
+        t = re.sub(r"(?<![א-ת])([במלו]?)(?:" + w_ + r")" + NUM_AT, r"\g<1>" + d_ + " ", t)
+    return t
+
+
+SELECTORS = (LASTN_S, LAST_S, FIRST_S, COUNT_S, VIA_TRIG, ADDS, YESTERDAY, BEFORE_WEEK, IN_PROFIT, LOSERS)
+
+
+def _lot_unsure(t):
+    """(1.532) His lots named in a way not read exactly: why (not understood, mailed only), else None. A word of a lot's
+    place ("הלפני אחרונה", "השנייה", "המקורית", "של הבוקר"); his last and his first both; an ordinal ("אחרונה",
+    "ראשון") the scope's own patterns didn't take, unless of a time or a target ("בשעה האחרונה", "ביעד הראשון")."""
+    t = _num_words(t)
+    m = UNSURE_LOT.search(t)
+    if m:
+        return f"לא ברור לאיזו עסקה שלו הוא מתכוון ({m.group(0).strip()}): לא נעשה כלום"
+    if (LAST_S.search(t) or LASTN_S.search(t)) and FIRST_S.search(t):
+        return "גם העסקה האחרונה וגם הראשונה באותה הודעה: לא ברור לאילו הוא מתכוון"
+    f = FIRST_S.search(t)
+    if f and not (f.group(1) or f.group(2)) and re.search(r"(?:ות|ים)$", f.group(0)):
+        return "העסקאות הראשונות בלי מספר: לא ברור כמה, לא נעשה כלום"
+    if sum(1 for rx in SELECTORS if rx.search(t)) >= 2 and re.search(r"(?<![א-ת])(?:ואת|וגם|וכן)(?![א-ת])", t):
+        return "כמה עסקאות שונות שלו באותה הודעה (ו'את'): לא ברור לאילו הוא מתכוון, לא נעשה כלום"
+    taken = [m.span() for rx in (LASTN_S, LAST_S, FIRST_S, ADDS) for m in rx.finditer(t)]
+    for m in ORDINAL.finditer(t):
+        if any(a <= m.start() < b for a, b in taken) or ORD_FREE.search(t[max(0, m.start() - 14):m.start()]):
+            continue
+        return f"לא ברור לאיזו עסקה שלו הוא מתכוון ({m.group(0).strip()}): לא נעשה כלום"
+    return None
 
 
 def _part(t, verb_at):
@@ -712,6 +792,15 @@ def parse(text, context=None):
             action, out["part"] = "reduce", part
         elif action == "exit" and re.search(r"(?<![א-ת])(?:חלק|קצת)(?![א-ת])", t):
             action = "reduce"
+    if action in ("exit", "reduce", "stop"):
+        # (1.532: which of his lots, read exactly or not at all; a stop's "חוץ מ" as an exit's)
+        why = _lot_unsure(t) or ("הזזת סטופ עם 'חוץ מ' / 'מלבד': לא ברור באילו עסקאות" if action == "stop" and EXCLUDE.search(t)
+                                 else None)
+        if why:
+            out["review"] = why
+            if action != "stop":
+                out["exitish"] = True
+            action = "unclear"
     if action in ("exit", "reduce", "stop", "cancel", "tp"):
         sc = _scope(tn, t, exit_side if action in ("exit", "reduce") else False)
         out["scope"] = sc
@@ -723,7 +812,7 @@ def parse(text, context=None):
             out["last"] = True
         elif action == "exit" and sc["which"] == "first":
             out["first"] = sc["n"]
-        elif action == "exit" and sc["which"] == "count":
+        elif action == "exit" and sc["which"] in ("count", "lastn"):
             out["count"] = sc["n"]
     if action == "stop":
         mv = out.get("move") or {}
@@ -742,6 +831,7 @@ def parse(text, context=None):
         if mv:
             sc = out["scope"]
             mv.setdefault("which", ("first", sc["n"]) if sc["which"] == "first" else "last" if sc["which"] == "last" else "all")
+            # (1.532: his lots it names are picked by the scope itself, as an exit's: _named_lots)
             out["move"] = mv
         else:
             action, out["review"] = "unclear", "מילים של סטופ בלי רמה ברורה"
@@ -831,7 +921,7 @@ def describe(p):
     sc = p.get("scope") or {}
     whose = ("" if not sc else " (" + ", ".join(x for x in (
         "השורטים" if sc.get("side") == "short" else "הלונגים" if sc.get("side") == "long" else "",
-        "שנכנסה בטריגר" if sc.get("via_trigger") else "", "מאתמול" if sc.get("yesterday") else "",
+        "שנכנסה בטריגר" if sc.get("via_trigger") else "", "ההוספות" if sc.get("adds") else "", "מאתמול" if sc.get("yesterday") else "",
         "משבוע שעבר" if sc.get("before_week") else "", "שברווח" if sc.get("in_profit") else "",
         "שבהפסד" if sc.get("losers") else "") if x) + ")")
     whose = "" if whose == " ()" else whose
@@ -846,7 +936,11 @@ def describe(p):
     if p["kind"] == "exit" and p.get("stopped"):
         return f"הסטופ שלו נתפס בעסקה האחרונה ב-{sym}: יוצאים ממנה{said}"
     if p["kind"] == "exit" and p.get("count"):
-        return f"סגירת {p['count']} עסקאות שלו ב-{sym}{whose}{said}"
+        if sc.get("which") == "lastn":
+            return f"סגירת {p['count']} העסקאות האחרונות שלו ב-{sym}{whose}{said}"
+        return f"סגירת {p['count']} עסקאות שלו ב-{sym} (החדשות שבהן; פחות פתוחות: לא נעשה כלום){whose}{said}"
+    if p["kind"] == "exit" and sc.get("which") == "one":
+        return f"סגירת העסקה שלו ב-{sym}{whose} (רק אם יש בדיוק אחת כזו){when}{said}"
     if p["kind"] == "exit" and p.get("last"):
         return f"סגירת העסקה האחרונה שלו ב-{sym} בלבד{when}{said}"
     if p["kind"] == "exit" and p.get("first"):
@@ -856,14 +950,24 @@ def describe(p):
         far = (f"ל-{mv['level']:g}" if mv.get("level") else "לכניסה שלו" if not mv.get("pts") else
                f"{mv['pts']:g} נקודות {'מעל ' if mv.get('dir') == 'above' else 'מתחת ל' if mv.get('dir') == 'below' else 'ברווח מ' if mv.get('dir') == 'profit' else 'בהפסד מ'}הכניסה שלו")
         which = mv.get("which")
-        whose = ("בעסקה האחרונה שלו" if which == "last" else f"ב-{which[1]} העסקאות הראשונות שלו" if isinstance(which, (list, tuple))
-                 else "בכל העסקאות הפתוחות שלו")
+        w_, n_ = sc.get("which") or "all", int(sc.get("n") or 1)
+        whose = ("בעסקה האחרונה שלו" if which == "last" or w_ == "last" else
+                 f"ב-{n_} העסקאות הראשונות שלו" if w_ == "first" or isinstance(which, (list, tuple)) else
+                 f"ב-{n_} העסקאות האחרונות שלו" if w_ == "lastn" else
+                 f"ב-{n_} העסקאות החדשות שלו" if w_ == "count" else
+                 "בעסקה שלו (רק אם יש בדיוק אחת כזו)" if w_ == "one" else "בכל העסקאות הפתוחות שלו") + (whose if w_ == "all" or w_ == "one" else "")
         return f"הזזת הסטופ ב-{sym}: {far}, {whose}{said}"
     if p["kind"] == "exit":
         return f"יציאה מלאה מ-{sym}{whose}{when}{said}"
     if p["kind"] == "reduce" and p.get("part"):
         part = {0.5: "חצי", 0.25: "רבע"}.get(p["part"]) or ("שליש" if abs(p["part"] - 1 / 3) < 1e-6 else "שני שליש" if abs(p["part"] - 2 / 3) < 1e-6 else f"{p['part']:.0%}")
-        return f"סגירה של {part} מכל עסקה שלו ב-{sym}{whose}{when}{said}"
+        # (1.532: "חצי מהעסקה האחרונה": of his last lot only, said so; never "of each")
+        w_, n_ = sc.get("which") or "all", int(sc.get("n") or 1)
+        of = ("מהעסקה האחרונה שלו" if w_ == "last" else
+              ("מהעסקה הראשונה שלו" if n_ == 1 else f"מ-{n_} העסקאות הראשונות שלו") if w_ == "first" else
+              f"מ-{n_} העסקאות האחרונות שלו" if w_ == "lastn" else f"מ-{n_} העסקאות החדשות שלו" if w_ == "count"
+              else "מהעסקה שלו (רק אם יש בדיוק אחת כזו)" if w_ == "one" else "מכל עסקה שלו")
+        return f"סגירה של {part} {of} ב-{sym}{whose}{when}{said}"
     if p["kind"] == "reduce":
         return f"הקטנה של {sym}{' ל' + size if size else ' (לחצי)'}{when}{said}"
     side = "שורט" if p["side"] == "short" else "לונג"
@@ -1057,6 +1161,10 @@ class Mentor:
             elif (p["kind"] == "enter" or (p["kind"] == "flip" and not p.get("close_only"))) and not S.get("mentor_auto", True):
                 # (the owner's own setting, "באישור שלי": his entries wait for him; exits and stops go by themselves)
                 sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך")
+            elif p["kind"] == "stop" and self._named_lots(st["signals"], sig, now)[1]:
+                # (1.532: the lots it names not read exactly (N said, another number open; one named, more fit): mailed)
+                why = self._named_lots(st["signals"], sig, now)[1]
+                sig.update(status="unclear", why=why, review=why)
             elif p["kind"] == "stop":
                 # (1.522 / 1.527, the owner: "fix or raise the stop when he writes it", automatic, at IBKR too; a side not
                 #  said is the loss side (his next "STOPים לכניסה" is a tightening), and only ever closer)
@@ -1306,6 +1414,51 @@ class Mentor:
         """His trading week (the futures open Sunday 18:00 New York: Sunday's evening is Monday's week)."""
         return (dt.datetime.fromtimestamp(ts, a_ny()) + dt.timedelta(hours=6)).isocalendar()[:2]
 
+    @classmethod
+    def _prev_days(cls, now):
+        """(1.532) His "אתמול": his trading day before today (New York's), back to Friday on a Sunday or a Monday; never
+        older (was: any day before today, last week's lots too)."""
+        d = cls._ny_day(now)
+        return {d - dt.timedelta(days=k) for k in range(1, {0: 3, 6: 2}.get(d.weekday(), 1) + 1)}
+
+    def _select(self, lots, sc, now, trig, add):
+        """(1.532) His lots (oldest first) an exit / a reduce / a stop names, by its scope; the live path's and the mirror
+        book's both (trig / add: whether a lot went in on a trigger / was an add). (lots, why): why, not understood (N
+        lots said and fewer open, or more open with a filter; one named and more than one fits): nothing done, mailed.
+        N said with no first / last and more open: his newest N (1.531's reading, his real #39)."""
+        if sc.get("via_trigger"):
+            lots = [x for x in lots if trig(x)]
+        if sc.get("adds"):
+            lots = [x for x in lots if add(x)]
+        if sc.get("yesterday"):
+            prev = self._prev_days(now)
+            lots = [x for x in lots if self._ny_day(x["ts"]) in prev]
+        if sc.get("before_week"):
+            lots = [x for x in lots if self._his_week(x["ts"]) < self._his_week(now)]
+        w, n = sc.get("which") or "all", int(sc.get("n") or 1)
+        if w in ("first", "lastn") and n > 1 and 0 < len(lots) < n:
+            return [], f"כתב {n} עסקאות ולפי ההודעות שלו פתוחות רק {len(lots)}: לא ברור לאילו הוא מתכוון, לא נעשה כלום"
+        if w == "count" and lots and len(lots) < n:
+            return [], f"כתב {n} עסקאות ולפי ההודעות שלו פתוחות רק {len(lots)}: לא ברור לאילו הוא מתכוון, לא נעשה כלום"
+        if w == "count" and len(lots) > n and any(sc.get(f) for f in ("via_trigger", "yesterday", "adds", "before_week",
+                                                                      "in_profit", "losers")):
+            return [], f"כתב {n} עסקאות מתוך {len(lots)} שמתאימות: לא ברור לאילו הוא מתכוון, לא נעשה כלום"
+        if w == "one" and len(lots) > 1:
+            return [], f"כתב עסקה אחת ולפי ההודעות שלו {len(lots)} מתאימות: לא ברור לאיזו הוא מתכוון, לא נעשה כלום"
+        # (the chaos review of 1.532, his real #39 "שורט זהב 2 עסקאות יש לסגור" with 3 shorts of his open: N said with no
+        #  first / last and more open is his newest N, as 1.531 read it)
+        return (lots[-1:] if w == "last" else lots[:n] if w == "first" else lots[-n:] if w in ("lastn", "count") else lots), None
+
+    def _named_lots(self, signals, sig, now):
+        """(1.532) His lots a stop moved names, as an exit's: (lots, why)."""
+        mv = sig.get("move") or {}
+        sc = dict(sig.get("scope") or {})
+        if mv.get("which") == "last" and (sc.get("which") or "all") == "all":
+            sc["which"] = "last"  # ("STOP ל-..." fixing his last one)
+        side = sc.get("side") or (sig.get("side") if sig.get("side_said") else None)
+        his = self._his_lots({"signals": signals}, sig["symbol"], side, now, sig["id"])
+        return self._select(his, sc, now, lambda x: bool(x.get("trigger")), lambda x: bool(x.get("add")))
+
     def _pick(self, st, sig, now):
         """(1.527) His exit / reduce: the lots of his it names ("lots": his messages' ids; our records carry them), by
         its scope: all, his last, his first N, N of them, the one that went in on a trigger, yesterday's, last week's, in
@@ -1313,16 +1466,14 @@ class Mentor:
         yet: cancelled here. True when nothing more is to be done (said in sig)."""
         sc = sig.get("scope") or {"which": "all"}
         side = sc.get("side") or (sig.get("side") if sig.get("side_said") else None)
-        lots = self._his_lots(st, sig["symbol"], side, now, sig["id"])
-        if sc.get("via_trigger"):
-            lots = [x for x in lots if x.get("trigger")]
-        if sc.get("yesterday"):
-            lots = [x for x in lots if self._ny_day(x["ts"]) < self._ny_day(now)]
-        if sc.get("before_week"):
-            lots = [x for x in lots if self._his_week(x["ts"]) < self._his_week(now)]
-        w, n = sc.get("which") or "all", int(sc.get("n") or 1)
-        lots = lots[-1:] if w == "last" else lots[:n] if w == "first" else lots[-n:] if w == "count" else lots
-        plain = (w == "all" and not any(sc.get(f) for f in ("via_trigger", "yesterday", "before_week", "in_profit", "losers")))
+        lots, why = self._select(self._his_lots(st, sig["symbol"], side, now, sig["id"]), sc, now,
+                                 lambda x: bool(x.get("trigger")), lambda x: bool(x.get("add")))
+        if why:  # (1.532: never a guess: not understood, mailed at once)
+            sig.update(status="unclear", why=why, review=why, exitish=True, lots=[])
+            return True
+        w = sc.get("which") or "all"
+        plain = (w == "all" and not any(sc.get(f) for f in ("via_trigger", "yesterday", "before_week", "in_profit", "losers",
+                                                            "adds")))
         sig["lots"] = [x["id"] for x in lots]
         sig["plain"] = plain  # (all of his in it: every lot of ours there too, ours with no lot of his left (orphans) as well)
         if w == "last" and lots:
@@ -1656,9 +1807,13 @@ class Mentor:
             recs = sorted([o for o in self._orders(st_ib, sig["symbol"], mode) if o["status"] == "open" and (o.get("filled") or 0) > 0
                            and (not side or (o.get("side") or "long") == side)], key=lambda o: o.get("sent") or 0)
             which = mv.get("which")
-            if which == "last" or isinstance(which, (list, tuple)):
-                his = self._his_lots({"signals": signals}, sig["symbol"], side, sig["ts"], sig["id"])
-                named = his[-1:] if which == "last" else his[:int(which[1])]
+            sc = sig.get("scope") or {}
+            if (which == "last" or isinstance(which, (list, tuple)) or (sc.get("which") or "all") != "all"
+                    or any(sc.get(f) for f in ("via_trigger", "yesterday", "before_week", "adds"))):
+                # (1.532: his lots it names, as an exit's: the trigger's, the add, yesterday's, his last N...)
+                named, why = self._named_lots(signals, sig, sig["ts"])
+                if why:
+                    return {"status": "unclear", "why": why}
                 ids = {x["id"] for x in named}
                 recs = [o for o in recs if o.get("signal") in ids]
             if not recs:
@@ -2042,6 +2197,8 @@ class Mentor:
             #  his message, never one opened after it)
             if sig["kind"] in ("exit", "reduce") and "lots" not in sig and self._pick(st, sig, sig["ts"]):
                 self._save(st)
+                if sig["status"] == "unclear":
+                    self._unclear_later(sig, now)  # (1.532: his lots it names not read exactly: mailed at once, nothing done)
                 return sig
             # (1.510, the chaos review: the queue and the armed honour the settings as they are now: off sends nothing,
             #  "באישור שלי" makes one the owner didn't approve wait for him. A cancel only ever takes off: it goes)

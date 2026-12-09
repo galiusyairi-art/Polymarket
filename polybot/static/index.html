@@ -6002,7 +6002,20 @@ function renderMentorRelay(R) {
     : R.canary_back ? `🐤 קנרית: חזרה ${ago(R.canary_back)}${R.delay != null ? ` (עיכוב ${Math.round(R.delay)} שנ')` : ""}` : "🐤 קנרית: עוד לא חזרה";
   const err = R.error ? ` · <span class="neg">שגיאת דיסקורד: ${esc(R.error)}</span>` : "";
   const off = !R.watch_on ? ' · <span class="muted">השמירה כבויה</span>' : !R.active ? ` · <span class="muted">מחוץ לשעות (${esc(R.from)}–${esc(R.to)})</span>` : "";
-  setHtml(el, `${beat} · ${can}${err}${off}`);
+  // (1.532) Every request to the inbox, the last 10: did the relay even try, and what the server answered
+  const IN = { canary: "🐤 קנרית", duplicate: "כפולה", ignored: "לא שלו", info: "מידע", unclear: "לא הובן" };
+  const CODE = { 401: "מפתח שגוי", 503: "אין מפתח בשרת", 400: "נדחתה", 500: "שגיאה" };
+  const L = R.inbox_log || [];
+  const rows = L.map((x) => `<div class="mn-sig" style="padding:4px 6px"><small class="muted">${clock(x.ts)}</small>
+      <span class="chip ${x.code === 200 ? "proven" : "losing"}">${x.code}${x.code !== 200 ? ` ${CODE[x.code] || ""}` : ""}</span>
+      ${x.result ? `<span>${esc(IN[x.result] || x.result)}</span>` : ""}${x.author ? ` <small class="muted" dir="auto">${esc(x.author)}</small>` : ""}
+      ${x.text ? `<div class="mn-text" dir="auto">${esc(x.text)}</div>` : ""}${x.error ? `<small class="neg">${esc(x.error)}</small>` : ""}</div>`).join("");
+  const fails = R.inbox_fail_today ? ` · <b class="neg">${R.inbox_fail_today} נכשלו היום</b>` : "";
+  // (the chaos review: a wrong / no key is only counted, nothing of what it carried kept)
+  const bad = R.inbox_bad_today ? `<div class="help neg">🔑 ${R.inbox_bad_today} בקשות היום בלי המפתח הנכון (${CODE[R.inbox_bad_code] || R.inbox_bad_code || ""}, האחרונה ${clock(R.inbox_bad_last)}): לא נשמר מהן כלום</div>` : "";
+  const inbox = `<details style="margin-top:4px"><summary>📥 בקשות לתיבה: ${R.inbox_today || 0} היום${fails}</summary>
+    ${bad}${rows || '<p class="muted">עוד לא הגיעה בקשה עם המפתח מאז העדכון.</p>'}</details>`;
+  setHtml(el, `${beat} · ${can}${err}${off}${inbox}`);
 }
 // (1.530) The multi-instrument splitter (mentor_multi.py), in the shadow: a message naming two instruments or more that
 // wasn't understood, and what the splitter WOULD do with it, for the owner's label. Nothing here reaches an order.

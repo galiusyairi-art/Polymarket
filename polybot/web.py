@@ -248,7 +248,7 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay', 'mentor_inbox_log')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
@@ -265,6 +265,8 @@ def make_handler(engine, password=None):
                                      "mentor_book": kv.get("mentor_book") or {}, "mentor_unclear": kv.get("mentor_unclear") or [],
                                      "mentor_multi": kv.get("mentor_multi") or {},  # (1.530: the splitter, in the shadow)
                                      "mentor_relay": kv.get("mentor_relay") or {},  # (1.531: the relay's beat and canary)
+                                     # (1.532: every request to the inbox, its answer and what became of it; never the key)
+                                     "mentor_inbox_log": kv.get("mentor_inbox_log") or {},
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
@@ -360,14 +362,25 @@ def make_handler(engine, password=None):
         def _mentor_inbox(self):
             """The mentor's messages from a relay (the owner's phone or computer): the key in MENTOR_INBOX_TOKEN
             (a secret the owner sets on the server), in the X-Mentor-Token header or ?token=. The body: JSON
-            {"text", "author" / "title", "id"}, or the message itself as plain text (?author=)."""
-            q = self._relay_key()
+            {"text", "author" / "title", "id"}, or the message itself as plain text (?author=). (1.532: every request
+            logged in atlas_kv mentor_inbox_log when its key is right; a wrong / no key only counted; never the key)"""
+            relay = engine.atlas.mentor.relay
+            body, author = {}, None
+
+            def note(code, out=None, error=None):
+                try:
+                    relay.log_inbox(code, out, author, body.get("text"), error)
+                except Exception as e:
+                    log.warning("relay inbox log: %s", e)
+
+            def bad(code):  # (the chaos review: a wrong / no key keeps nothing it carried; counted in memory)
+                try:
+                    relay.bad_key(code)
+                except Exception as e:
+                    log.warning("relay inbox bad key: %s", e)
+            q = self._relay_key(fail=bad)
             if q is None:
                 return
-            try:  # (1.531, the chaos review: any authenticated POST of the relay is its beat too)
-                engine.atlas.mentor.relay.beat({}, source="inbox")
-            except Exception as e:
-                log.warning("relay beat from the inbox: %s", e)
             length = max(0, min(int(self.headers.get("Content-Length") or 0), 20000))
             raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
             try:
@@ -377,26 +390,38 @@ def make_handler(engine, password=None):
             except ValueError:
                 body = {"text": raw}
             author = body.get("author") or body.get("title") or (q.get("author") or [None])[0]
+            try:  # (1.531, the chaos review: any authenticated POST of the relay is its beat too)
+                relay.beat({}, source="inbox")
+            except Exception as e:
+                log.warning("relay beat from the inbox: %s", e)
             try:
                 out = engine.atlas.mentor.receive(str(body.get("text") or ""), author and str(author)[:200], "inbox",
                                                   body.get("id") and str(body["id"])[:64])
-                if out.get("canary"):  # (1.531: the relay's check, recorded: nothing else)
-                    self._send(200, {"ok": True, "canary": True})
-                    return
-                self._send(200, {"ok": True, "status": out.get("status"), "what": out.get("what")})
             except ValueError as e:
+                note(400, error=f"ValueError: {e}")
                 self._send(400, {"error": str(e)})
+                return
+            except Exception as e:
+                note(500, error=type(e).__name__)
+                raise
+            note(200, out)
+            if out.get("canary"):  # (1.531: the relay's check, recorded: nothing else)
+                self._send(200, {"ok": True, "canary": True})
+                return
+            self._send(200, {"ok": True, "status": out.get("status"), "what": out.get("what")})
 
-        def _relay_key(self):
+        def _relay_key(self, fail=None):
             """The relay's key (MENTOR_INBOX_TOKEN), in X-Mentor-Token or ?token=: the query, or None (answered: 503 unset,
-            401 wrong)."""
+            401 wrong; fail(code) told first, 1.532)."""
             key = os.environ.get("MENTOR_INBOX_TOKEN") or ""
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             given = self.headers.get("X-Mentor-Token") or (q.get("token") or [""])[0]
             if not key:
+                fail and fail(503)
                 self._send(503, {"error": "MENTOR_INBOX_TOKEN not set on the server"})
                 return None
             if not hmac.compare_digest(given.encode(), key.encode()):
+                fail and fail(401)
                 self._send(401, {"error": "bad token"})
                 return None
             return q

@@ -1,9 +1,53 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.531. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.532. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.532 (09.12.2026): two of tonight's messages read as he means (live parse)
+- "זהב יש לסגור, מפרסם טריגר לכניסה לשורט": read as an exit of the gold SHORTS (none held: nothing sold, his long kept).
+  Now a side word of an entry he announces (an entry's word between the exit verb and it in its clause, or in a clause
+  of its own: כניסה, טריגר, מפרסם, נחפש, לימיט, נכנסים...) never binds to the exit: all of his gold out. The exit's own
+  side ("את הלונג") and a header "זהב שורט:" still bind; only a kept side said ("הלונג נשאר") still not understood.
+- "זהב יש לסגור חצי מהעסקה האחרונה": the parse and the order were of his last lot only (half of it sold), but the
+  line said "סגירה של חצי מכל עסקה שלו". Now it says "מהעסקה האחרונה שלו" / "מהעסקה הראשונה" / "מ-N העסקאות ...", and
+  "חצי מהאחרונה" is the last lot too.
+- Which of his lots (the owner: "the system must count and know which of his orders he means"): a permanent battery,
+  tests/mentor_lots_battery.json (MentorLotsBatteryTest), 112 phrasings of his in his style, each labelled with his exact
+  lots against one book of his gold lots (last week's, yesterday's two (one on a trigger), this morning's add, one long
+  never ours (off), one short never ours (skipped)). Each must match three ways: the live pick, the mirror book's, and
+  our lots sold (only ours of the lots he named, never one of a lot he keeps). Before the fix 40 of the first 87 matched;
+  after it 87 of 87, and 112 of 112 with a second round of 25 written after the fixes to test them blind (10 of those
+  missed at first and were fixed); 116 with 4 more after the chaos review's count rule.
+  - Read now: "את האחרונה" / "מהאחרונה", "את הראשונה (ששלחתי)", "הלונג הראשון", "2 האחרונות", "2 הלונגים האחרונים",
+    numbers in words ("שתי העסקאות הראשונות", "בשתי"), "ההוספה" / "ההוספות" / "בהוספה" (his adds; was: his last lot),
+    "העסקה האחרונה של אתמול". A stop moved names lots by the same rules as an exit ("סטופ לכניסה בעסקת הטריגר" was
+    every lot's stop).
+  - Before, several of these closed ALL his lots: "את האחרונה", "את הראשונה", "2 האחרונות", "הלפני אחרונה",
+    "השנייה", "המקורית", "מהבוקר", "עסקה אחת", "שתי עסקאות".
+  - Changed rules, never a guess: (1) "N עסקאות" with no first / last: his newest N when N or more of his are open
+    (1.531's reading, kept after the chaos review: his real #39 "שורט זהב 2 עסקאות יש לסגור" with 3 shorts of his open
+    closes his newest 2, as in 1.531); fewer than N open, or more open with a filter beside it (the trigger's,
+    yesterday's, the adds, last week's, in profit / at a loss): not understood. (2) One lot named by a filter ("העסקה של
+    אתמול", "ההוספה", "עסקת הטריגר"): only when exactly one fits, else not understood. (3) "אתמול" is his previous
+    trading day only (was: any day before today, so last week's lots too). (4) His first / last N with fewer than N of
+    his open: not understood.
+  - Not understood (mailed only, nothing done): "הלפני אחרונה", "השנייה", "המקורית", "הקודמת", "הישנות", "של הבוקר",
+    "של היום", "חוץ מ" / "מלבד" / "בלי" (a stop's too), "העסקאות הראשונות" with no number, his last and his first in
+    one message, two different lots joined by "ואת", a leftover "אחרונה" / "ראשון" not of a time or a target, "זהב
+    האחרונה החוצה".
+  - The 46 real messages and the 60 synthetic ones still pass; the splitter's 127 chaos cases: 0 risk-adding.
+- The inbox's log (detection only): every request to /api/atlas/mentor/inbox with the right key is kept in its own
+  atlas_kv key `mentor_inbox_log` (`log`, the last 200): ts, the HTTP answer (200/400, 500 on a server error), what
+  became of it (canary / duplicate / the signal's status), the author's first 40 characters, the text's first 60, the
+  error's kind; the day's requests and failures counted (`day`). A request with a wrong key (401) or none set on the
+  server (503) keeps nothing it carried (anyone can reach the URL, the chaos review): counted in memory (the day's
+  count, its last time and code), written at most once a minute (`bad`). Its own lock, never the relay's (watch() in the
+  mentor's loop), and never inside `mentor_relay` (written every minute). The key is never kept; if it shows up in a
+  text it is cut out. On the page: the relay line on the mentor's card, "📥 בקשות לתיבה" (folded), the last 10 and
+  the wrong-key count. In the research export: view=atlas_orders, `mentor_inbox_log`.
+
+- **Open, the owner's call (09.12):** a live Zoom session of his is NOT transcribed (only his YouTube videos, 1.517-1.519). The owner: "לא צריך בינתיים".
 ## 1.531 (09.12.2026): the relay's heartbeat and canary (the owner's yes, 09.12; detection only, never trades)
 - Why: his messages reach us only through the owner's phone (MacroDroid). On 09.12 they were missed twice (the phone
   offline 01:41-21:03; Discord open on the phone 21:17-21:46, so no notification) and the server never knew.

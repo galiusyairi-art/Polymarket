@@ -10503,7 +10503,7 @@ class MentorVideoTest(unittest.TestCase):
                   "מידע בלבד: לא נוגע בפקודות"):
             self.assertIn(s, page)
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
-        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay')", web)
+        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay', 'mentor_inbox_log')", web)
 
     def test_a_mail_with_each_video_read(self):
         """1.519 (the owner, 06.12.2026: "a mail with our summary of his videos", whichever way it was read)."""
@@ -10752,9 +10752,13 @@ class Mentor1522Test(unittest.TestCase):
             r = A.mentor._run_move(mv["id"], mv, dict(A.mentor._state()["signals"]), None, t0 + 60)
             self.assertEqual(r["status"], "done", r.get("why"))
             self.assertEqual(self._rec(A, "GLD")["proxy"]["stop"], 4190.0)  # (his 4200 entry, 10 under)
-            mv = A.mentor.receive("זהב 2 עסקאות ראשונות \n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.", "Raz Gamliel",
+            mv = A.mentor.receive("זהב עסקה ראשונה \n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.", "Raz Gamliel",
                                   now=t0 + 90, run=False)
             self.assertEqual(mv["status"], "running")  # (his side said: by itself)
+            # (1.532: "2 ראשונות" with one lot of his open: not read exactly, mailed, never a guess)
+            mv = A.mentor.receive("זהב 2 עסקאות ראשונות \n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.", "Raz Gamliel",
+                                  now=t0 + 95, run=False)
+            self.assertEqual(mv["status"], "unclear")
             A.set_settings({"mentor_auto": False})
             mv = A.mentor.receive("זהב STOPים לכניסה שוב", "Raz Gamliel", now=t0 + 200, run=False)
             self.assertEqual(mv["status"], "running")  # (1.527: "באישור שלי" holds his entries only; a stop goes)
@@ -21350,6 +21354,14 @@ class Mentor1527Test(unittest.TestCase):
         self.assertNotIn(ids[29], rows[30]["closed_lots"])  # (this week's)
         self.assertEqual(rows[31]["closed_lots"], [ids[29]])
         self.assertEqual(rows[41]["closed_lots"], [ids[40]])
+        # (39, the chaos review of 1.532: "שורט זהב 2 עסקאות יש לסגור" with 3 shorts of his open (the hedge and two at
+        #  3804): his newest 2, as 1.531 read it; never not understood)
+        s39 = sigs[ids[39]]
+        shorts = sorted((x for x in sigs.values() if x.get("kind") in ("enter", "flip") and x.get("side") == "short"
+                         and x.get("symbol") == "GLD" and x.get("his_closed") == ids[39]), key=lambda x: x["ts"])
+        self.assertNotEqual(s39["status"], "unclear")
+        self.assertEqual(len(s39["lots"]), 2)
+        self.assertEqual(s39["lots"], [x["id"] for x in shorts])
         # (39: his two shorts in his book; ours: none, his hedge's shorts never went in beside our longs (one account))
         self.assertEqual(len(rows[39]["book"]["closed_his"]), 2)
         self.assertIn("קודם יוצאים", rows[38]["why"])
@@ -21990,7 +22002,7 @@ class Mentor1530Test(unittest.TestCase):
                 ("זהב יש לממש חצי, אם תרצו אפשר יותר", "reduce", None, "all", 0.5),
                 ("זהב יש לסגור עסקה לונג אחרונה. סיבה: האם הפד ישנה ריבית לא ברור", "exit", "long", "last", None),
                 ("זהב סגרתי את הלונג מאתמול", "exit", "long", "all", None),
-                ("זהב מימשתי חצי מהעסקה של אתמול", "reduce", None, "all", 0.5),
+                ("זהב מימשתי חצי מהעסקה של אתמול", "reduce", None, "one", 0.5),  # (1.532: one lot of yesterday, exactly)
                 ("זהב שורטים החוצה, לונגים מחזיקים", "exit", "short", "all", None)):
             p = parse(t + " " + E)
             self.assertEqual((p["kind"], p["scope"].get("side"), p["scope"]["which"], p.get("part")), (kind, side, which, part), t)
@@ -22490,3 +22502,258 @@ class MentorRelayTest(unittest.TestCase):
             M._tick_mentor(time.time(), True, {"mentor_msgs": False})
             self.assertEqual(len(sent), 1)
             self.assertEqual(sent[0][0], "📵 הממסר שותק")
+
+
+class Mentor1532Test(unittest.TestCase):
+    """1.532, two of tonight's real messages: a side of an entry he announces never binds to the exit ("זהב יש לסגור,
+    מפרסם טריגר לכניסה לשורט": all of his gold out), and a reduce of his last / first / N lots is of those only, said so."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+    _fill_all = MentorRulesTest._fill_all
+    _closes = staticmethod(MentorRulesTest._closes)
+    _rec = staticmethod(MentorSafetyTest._rec)
+    _world = Mentor1527ChaosTest._world
+    _run = Mentor1527ChaosTest._run
+    G = Mentor1527ChaosTest.G
+
+    def test_every_inbox_request_is_logged_never_the_key(self):
+        """(1.532: his messages missed again, and nothing on the server said whether the relay even tried) Every request
+        to the inbox with its key, kept with its answer: 400 / 200 (a message, a duplicate, the canary), its author and text
+        cut, the day's failures counted; a wrong / no key (the chaos review: anyone can reach the URL) only counted in
+        memory, nothing it carried kept, written at most once a minute, in its own key, never under the relay's lock. The
+        key never, wherever it came. On the page and in the research export."""
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from polybot.web import make_handler
+        from polybot.mentor_relay import INBOX_KEEP, INBOX_KEY
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(types.SimpleNamespace(atlas=A), "pw-1"))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            key = "sekret-key-77"
+            R = A.mentor.relay
+
+            def post(body, token, query=""):
+                req = urllib.request.Request(base + "/api/atlas/mentor/inbox" + query, data=json.dumps(body).encode(),
+                                             method="POST", headers={"X-Mentor-Token": token, "Content-Type": "application/json"})
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return r.status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            long_author = "Raz Gamliel " + "x" * 80
+            long_text = "זהב יש לסגור " + "א" * 200
+            try:
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("MENTOR_INBOX_TOKEN", None)
+                    self.assertEqual(post({"text": "זהב לונג", "author": "Raz"}, "x"), 503)
+                relay_before = A._get("mentor_relay")
+                with mock.patch.dict(os.environ, {"MENTOR_INBOX_TOKEN": key}):
+                    # (a flood with a wrong key: counted in memory, its first written at once, the rest within the minute
+                    #  not; nothing it carried kept; the relay's own state never touched, its lock never taken)
+                    with R.lock:  # (held, as watch() may: a wrong key's request never waits for it)
+                        for _ in range(20):
+                            self.assertEqual(post({"text": "זהב לונג", "author": "Mallory"}, "wrong"), 401)
+                    self.assertEqual(A._get("mentor_relay"), relay_before)
+                    self.assertEqual(post({"text": "  ", "author": "Raz"}, key), 400)
+                    self.assertEqual(post({"text": long_text, "author": long_author}, key), 200)
+                    self.assertEqual(post({"text": long_text, "author": long_author}, key), 200)  # (the relay's second)
+                    self.assertEqual(post({"text": "🐤 בדיקת ממסר abc123", "author": "Atlas canary"}, key), 200)
+                    self.assertEqual(post({"text": f"the key {key} in a text"}, key, f"?token={key}&author=Q"), 200)
+                    v = R.view()
+            finally:
+                server.shutdown()
+                server.server_close()
+            S = A._get(INBOX_KEY)
+            L = S["log"]
+            self.assertEqual([x["code"] for x in L], [400, 200, 200, 200, 200])  # (with the key only)
+            self.assertEqual([x["result"] for x in L][2:4], ["duplicate", "canary"])
+            self.assertNotIn(L[1]["result"], (None, "duplicate", "canary"))  # (the signal's own status)
+            self.assertIn("ValueError", L[0]["error"])
+            self.assertEqual((len(L[1]["author"]), len(L[1]["text"])), (40, 60))
+            self.assertTrue(L[1]["text"].startswith("זהב יש לסגור"))
+            self.assertEqual(L[-1]["author"], "Q")
+            self.assertIn("***", L[-1]["text"])
+            self.assertNotIn("inbox_log", A._get("mentor_relay"))  # (never in the relay's own state)
+            blob = json.dumps(S, ensure_ascii=False) + json.dumps(A._get("mentor_relay"), ensure_ascii=False)
+            self.assertNotIn(key, blob)  # (never the key, not even where it was in the text or the query)
+            self.assertNotIn("Mallory", blob)  # (nothing of a request with a wrong key)
+            self.assertEqual((S["bad"]["n"], S["bad"]["code"]), (1, 503))  # (the first written; the rest within the minute not)
+            self.assertEqual((v["inbox_today"], v["inbox_bad_today"], v["inbox_fail_today"], v["inbox_bad_code"]), (5, 21, 22, 401))
+            self.assertEqual([x["code"] for x in v["inbox_log"]], [200, 200, 200, 200, 400])  # (newest first)
+            R.bad_key(401, time.time() + 61)  # (a minute on: written)
+            self.assertEqual(A._get(INBOX_KEY)["bad"]["n"], 22)
+            # (the last INBOX_KEEP only, and at most 10 on the page)
+            for k in range(INBOX_KEEP + 5):
+                R.log_inbox(200, {"status": "info"}, "a", f"t{k}")
+            L = A._get(INBOX_KEY)["log"]
+            self.assertEqual((len(L), L[-1]["text"]), (INBOX_KEEP, f"t{INBOX_KEEP + 4}"))
+            self.assertEqual(len(R.view()["inbox_log"]), 10)
+        src = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
+        self.assertIn('"mentor_inbox_log"', src)  # (the research export, view=atlas_orders)
+        page = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "static", "index.html"), encoding="utf-8").read()
+        self.assertIn("R.inbox_log", page)
+
+    def test_an_announced_entrys_side_never_binds_to_the_exit(self):
+        from polybot.mentor import parse
+        for t in ("זהב יש לסגור, מפרסם טריגר לכניסה לשורט @everyone", "זהב יש לסגור. בהמשך נחפש כניסה לשורט",
+                  "זהב יש לסגור, טריגר לשורט יפורסם בהמשך", "זהב החוצה, נפרסם בהמשך כניסה ללונג",
+                  "זהב יש לסגור, אפרסם לימיט לשורט"):
+            p = parse(t)
+            self.assertEqual((p["kind"], p["scope"].get("side"), p["scope"]["which"]), ("exit", None, "all"), t)
+        # (a side of the exit's own still binds; a kept side still not understood when alone)
+        p = parse("זהב יש לסגור את הלונג, מפרסם טריגר לכניסה לשורט")
+        self.assertEqual((p["kind"], p["scope"].get("side")), ("exit", "long"))
+        self.assertEqual(parse("זהב שורט: יש לסגור")["scope"]["side"], "short")
+        self.assertEqual(parse("זהב שורטים החוצה, לונגים מחזיקים")["scope"]["side"], "short")
+        self.assertEqual(parse("זהב יש לסגור, הלונג נשאר")["kind"], "unclear")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            self._run(A, self.G, t0)
+            self._fill_all(A, gw, t0 + 30)
+            n = len(gw.markets) + len(gw.limits)
+            s = self._run(A, "זהב יש לסגור, מפרסם טריגר לכניסה לשורט @everyone", t0 + 100)
+            self.assertEqual(s["status"], "done")  # (his long out; was skipped: "no short of his")
+            self.assertGreater(len(gw.markets) + len(gw.limits), n)
+            self.assertEqual(s["result"]["sold"], 2)
+
+    def test_a_reduce_of_his_last_or_first_lots_only(self):
+        from polybot.mentor import describe, parse
+        for t, which, n in (("זהב יש לסגור חצי מהעסקה האחרונה @everyone", "last", None), ("זהב יש לסגור חצי מהאחרונה", "last", None),
+                            ("זהב יש לסגור חצי מהעסקה הראשונה", "first", 1), ("זהב יש לממש חצי מ-2 העסקאות האחרונות", "lastn", 2),
+                            ("זהב יש לממש חצי מ 2 העסקאות הראשונות", "first", 2)):
+            p = parse(t)
+            self.assertEqual((p["kind"], p["part"], p["scope"]["which"], p["scope"].get("n")), ("reduce", 0.5, which, n), t)
+            self.assertNotIn("מכל עסקה", describe(p))
+        self.assertIn("מהעסקה האחרונה שלו", describe(parse("זהב יש לסגור חצי מהעסקה האחרונה")))
+        self.assertIn("מכל עסקה שלו", describe(parse("זהב יש לסגור חצי")))
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            for i in range(3):
+                self._run(A, self.G + f"\n#{i}", t0 + i)
+            self._fill_all(A, gw, t0 + 30)
+            s = self._run(A, "זהב יש לסגור חצי מהעסקה האחרונה @everyone", t0 + 100)
+            self.assertEqual((s["status"], s["result"]["sold"], len(s["lots"])), ("done", 1, 1))  # (1 of the last lot's 2)
+            self.assertIn("מהעסקה האחרונה", s["what"])
+
+
+class MentorLotsBatteryTest(unittest.TestCase):
+    """1.532 (the owner: "the system must count and know which of his orders or entries he means"): 112 phrasings of his
+    lots in his style (tests/mentor_lots_battery.json), each labelled with the exact lots of his it means against one book
+    of his gold lots: entries and an add, immediate and on a trigger, last week's, yesterday's and this morning's, a long
+    and a short, two of them never ours. Each read live (parse, his book, the lots picked), by the mirror book, and executed:
+    the three agree with the label, ours sold only of the lots named (never one of a lot he keeps), and a reference not
+    read exactly is not understood (mailed only, nothing done). A permanent gate."""
+
+    G = "\nכניסה מיידית\nSTOP\n3600\nטייק פרופיט\n3950"
+
+    @staticmethod
+    def ny(mo, d, h, mi=0):
+        from zoneinfo import ZoneInfo
+        return dt.datetime(2026, mo, d, h, mi, tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+    def _book(self, tmp):
+        w = Mentor1527ChaosTest()
+        A, gw, _ = w._world(tmp)
+        A.mentor.MAX_LOTS = 6  # (the book's six lots of his; the cap has its own tests)
+        UP = {"GC=F": 3800.0, "NQ=F": 26000.0}
+        clock = MentorRulesTest._proxy_prices(w, A, UP, beta=1.0, now=None)
+
+        def prices(now):
+            A.mentor.uq["GC=F"] = {"price": UP["GC=F"], "ts": now, "read": now}
+            for s in ("GLD", "TQQQ"):
+                A.quotes[s] = {"price": gw.prices[s], "ts": now, "bars": [], "source": "ibkr"}
+        ids = {}
+
+        def run(name, text, now, gold):
+            UP["GC=F"] = gold
+            clock["now"] = now - 5
+            prices(now)
+            ids[name] = w._run(A, text, now)["id"]
+            A.mentor.book.tick(now + 41)
+        run("L1", "זהב לונג" + self.G, self.ny(10, 20, 10), 3700.0)
+        w._fill_all(A, gw, self.ny(10, 20, 10, 5))
+        run("L2", "זהב לונג" + self.G, self.ny(10, 26, 10, 30), 3750.0)
+        w._fill_all(A, gw, self.ny(10, 26, 10, 35))
+        run("L3", "זהב לונג\nמעל 3850 טריגר\nSTOP\n3700\nטייק פרופיט\n3950", self.ny(10, 26, 13), 3750.0)
+        t = self.ny(10, 26, 13, 20)  # (his trigger reached: ours in, his book's lot filled at his level)
+        UP["GC=F"], clock["now"], A.mentor.polled = 3900.0, t, 0
+        gw.prices["GLD"], gw.book["GLD"] = 355.1, (355.09, 355.11)
+        prices(t)
+        A.mentor.poll(t)
+        A.mentor.book.tick(t)
+        w._fill_all(A, gw, self.ny(10, 26, 13, 25))
+        gw.prices["GLD"], gw.book["GLD"] = 346.0, (345.99, 346.01)
+        run("L4", "זהב הוספה לונג" + self.G, self.ny(10, 27, 9, 40), 3800.0)
+        w._fill_all(A, gw, self.ny(10, 27, 9, 45))
+        A.set_settings({"mentor_on": False, "confirm_live": True})
+        run("L5", "זהב לונג" + self.G, self.ny(10, 27, 10, 0), 3820.0)
+        A.set_settings({"mentor_on": True, "confirm_live": True})
+        run("L6", "זהב שורט\nכניסה מיידית\nSTOP\n3900\nטייק פרופיט\n3600", self.ny(10, 27, 10, 15), 3820.0)
+        w._fill_all(A, gw, self.ny(10, 27, 10, 20))
+        # (the book as labelled: four of ours, L5 off, L6 skipped (our long held), L3 on its trigger, L4 an add)
+        st = A.mentor._state()["signals"]
+        self.assertEqual([st[ids[k]]["status"] for k in ("L1", "L2", "L3", "L4", "L5", "L6")],
+                         ["done", "done", "done", "done", "off", "skipped"])
+        self.assertTrue(st[ids["L3"]].get("trigger") and st[ids["L4"]].get("add"))
+        book = A.mentor.book._state()["lots"]
+        self.assertEqual(sorted(x["id"] for x in book.values() if x["status"] == "open"), sorted(ids.values()))
+        ours = {o["key"]: o["signal"] for o in A._get("ibkr")["orders"].values()}
+        self.assertEqual(sorted(ours.values()), sorted(ids[k] for k in ("L1", "L2", "L3", "L4")))
+        return A, gw, UP, ids, ours
+
+    def test_the_battery(self):
+        import copy
+        path = os.path.join(os.path.dirname(__file__), "mentor_lots_battery.json")
+        cases = json.load(open(path, encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 60)
+        now = self.ny(10, 27, 11, 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, UP, ids, ours = self._book(tmp)
+            name = {v: k for k, v in ids.items()}
+            rows = A.store._x("SELECT key, value FROM atlas_kv")
+            gsnap = copy.deepcopy({k: v for k, v in gw.__dict__.items() if not callable(v)})
+            misses = []
+            for c in cases:
+                A.store._x("DELETE FROM atlas_kv")  # (each phrasing on the same book)
+                for k, v in rows:
+                    A.store._x("INSERT INTO atlas_kv VALUES (?, ?)", (k, v))
+                for k, v in copy.deepcopy(gsnap).items():
+                    setattr(gw, k, v)
+                UP["GC=F"] = 3810.0
+                A.mentor.uq["GC=F"] = {"price": 3810.0, "ts": now, "read": now}
+                for s in ("GLD", "TQQQ"):
+                    A.quotes[s] = {"price": gw.prices[s], "ts": now, "bars": [], "source": "ibkr"}
+                s = A.mentor.receive(c["text"], "Raz Gamliel", now=now, run=False)
+                kind = "unclear" if s["status"] == "unclear" else s["kind"]
+                live = None
+                if kind in ("exit", "reduce"):
+                    live = sorted(name.get(i, i) for i in s.get("lots") or [])
+                elif kind == "stop":
+                    live = sorted(name.get(x["id"], x["id"]) for x in A.mentor._named_lots(A.mentor._state()["signals"], s, now)[0])
+                row = [r for r in A.mentor.book._state()["rows"] if r["id"] == s["id"]]
+                wo = row[0]["would"] if row else {}
+                book = None if wo.get("unclear") else sorted(name.get(i, i) for i in (wo.get("closed_his") or wo.get("stop_his") or []))
+                sold = None
+                if s["status"] == "go":
+                    A.mentor.execute(s["id"], now)
+                    sold = sorted({name.get(ours.get(o.get("of") or o["key"]), "?") for o in A._get("ibkr")["orders"].values()
+                                   if o.get("exit_by") == s["id"]})
+                want = sorted(c["lots"]) if c["lots"] is not None else None
+                ours_want = sorted(x for x in (want or []) if x in ("L1", "L2", "L3", "L4"))
+                sc = s.get("scope") or {}
+                by_price = bool(sc.get("in_profit") or sc.get("losers"))  # (live: ours in profit at the order, by our price)
+                ok = (kind == c["kind"]
+                      and (want is None or live == want or (by_price and sold is not None))
+                      and (want is None or book == want)
+                      and (sold is None or sold == ours_want))
+                if kind == "unclear":  # (nothing done: mailed at once, in the list)
+                    ok = ok and not any(o.get("exit_by") == s["id"] for o in A._get("ibkr")["orders"].values())
+                    ok = ok and any(m.get("id") == s["id"] and m.get("urgent") for m in A._get("mentor_mails") or [])
+                if not ok:
+                    misses.append((c["text"], c["kind"], c["lots"], kind, live, book, sold, s.get("why")))
+        self.assertEqual(misses, [], f"{len(misses)} of {len(cases)} missed")
