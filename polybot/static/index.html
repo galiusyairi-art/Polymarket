@@ -2010,6 +2010,7 @@ html.atlas-on .tk-fab { display: block; }
           <div id="mn-dry-out" class="help" style="margin-top:6px"></div></details>
         <!-- (1.527: the mirror book of his lots, in the shadow (never an order), and what wasn't understood) -->
         <div id="ad-mbook" style="margin-top:14px"></div>
+        <div id="ad-mmulti" style="margin-top:14px"></div>
         <!-- (1.517, the owner's yes 06.12.2026: his videos' plan, information only: nothing of it reaches an order) -->
         <div id="ad-mvid" style="margin-top:14px"></div>
         <details class="mn-paste"><summary><b>📋 הדבק תמליל של סרטון</b> <small class="muted">כשיוטיוב חוסם את השרת: מתחת לסרטון ← "...עוד" ← "הצגת תמליל", מסמנים הכל ומעתיקים</small></summary>
@@ -5981,6 +5982,27 @@ function renderMentor(A) {
         + "</details>" : ""; })());
   renderMentorVideos(M.videos);
   renderMentorBook(M.book, M.unclear);
+  renderMentorMulti(M.multi);
+}
+// (1.530) The multi-instrument splitter (mentor_multi.py), in the shadow: a message naming two instruments or more that
+// wasn't understood, and what the splitter WOULD do with it, for the owner's label. Nothing here reaches an order.
+function renderMentorMulti(X) {
+  const el = $("ad-mmulti"); if (!el) return;
+  if (!X) { setHtml(el, ""); return; }
+  const R = X.rule || {};
+  const verdict = X.go ? `✅ ${X.messages} הודעות ב-${X.days} ימים, אף אחת לא מוסיפה סיכון: אפשר לשאול אותך אם להפעיל אותו`
+    : `אוסף: ${X.messages}/${R.messages} הודעות, ${X.days}/${R.days} ימים, מתויגות ${X.labelled}/${X.messages}, מוסיפות סיכון ${X.risk} (צריך 0)`;
+  const LB = { right: ["✓ נכון", "proven"], safer: ["בטוח יותר", "promising"], risk: ["⚠️ מוסיף סיכון", "losing"] };
+  const rows = (X.rows || []).slice(0, 15).map((r) => {
+    const [lt, lc] = LB[r.label] || ["ממתין לתיוג", "collecting"];
+    const btn = (k, t, title) => `<button class="btn small${r.label === k ? " primary" : ""}" data-mm-lab="${esc(r.id)}" data-lab="${k}" title="${title}">${t}</button>`;
+    return `<div class="mn-sig"><div class="mn-head"><span class="chip ${lc}">${lt}</span><span class="mn-what">היה עושה: ${esc(r.said || "")}</span><small class="muted">${clock(r.ts)}${r.seed ? " · ההודעה הראשונה" : ""}</small></div>
+      <div class="mn-text" dir="auto">${esc(r.text || "")}</div>
+      <div class="mn-acts">${btn("right", "✓ נכון", "בדיוק מה שהוא התכוון")}${btn("safer", "בטוח יותר", "פחות ממה שהתכוון, בלי שום דבר מיותר")}${btn("risk", "⚠️ מוסיף סיכון", "סוגר / מצמצם / צד שהוא לא התכוון")}</div></div>`;
+  }).join("");
+  setHtml(el, `<h3 style="margin:0 0 4px">✂️ פיצול הודעה עם כמה נכסים (צל) <small class="muted" style="font-weight:500">לא שולח פקודות: הודעה כזו עדיין רק נשלחת במייל</small></h3>
+    <div class="help">${esc(verdict)} · נכון ${X.right} · בטוח יותר ${X.safer}. הכלל: לפחות ${R.messages} הודעות ו-${R.days} ימים, ו-0 שתייגת כמוסיפות סיכון.</div>
+    ${rows ? `<div class="mn-list">${rows}</div>` : '<p class="muted">עוד לא הגיעה הודעה כזו.</p>'}`);
 }
 // (1.527) The mirror book (mentor_book.py), in the shadow: his lots from his messages alone, what it WOULD do to ours
 // beside what the live path DID, and the rule to offer it to the owner. Nothing here reaches an order.
@@ -6038,6 +6060,8 @@ function renderMentorVideos(V) {
 document.addEventListener("click", async (e) => {
   const y = e.target.closest("[data-mn-yes]"), n = e.target.closest("[data-mn-no]");
   const mv = e.target.closest("[data-mv-ck]");
+  const mm = e.target.closest("[data-mm-lab]");
+  if (mm) { if (await post("/api/atlas/mentor/multi/label", { id: mm.dataset.mmLab, label: mm.dataset.lab })) loadAtlas(); return; }
   if (mv) { if (await post("/api/atlas/mentor/video/check", { id: mv.dataset.mvCk, i: Number(mv.dataset.i), ok: mv.dataset.ok === "1" })) loadAtlas(); return; }
   if (e.target.closest("#mv-paste")) {
     const r = await post("/api/atlas/mentor/video/paste", { link: $("mv-link").value, text: $("mv-text").value });

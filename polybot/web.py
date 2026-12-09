@@ -248,7 +248,7 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
@@ -263,6 +263,7 @@ def make_handler(engine, password=None):
                                      "mentor_videos": kv.get("mentor_videos") or {},  # (1.517: his videos, information only)
                                      # (1.527: the mirror book in the shadow, and what wasn't understood)
                                      "mentor_book": kv.get("mentor_book") or {}, "mentor_unclear": kv.get("mentor_unclear") or [],
+                                     "mentor_multi": kv.get("mentor_multi") or {},  # (1.530: the splitter, in the shadow)
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
@@ -941,6 +942,10 @@ def make_handler(engine, password=None):
                     return
                 elif self.route == "/api/atlas/mentor/video/paste":  # (1.517: a video's transcript the owner copied; information only)
                     self._send(200, engine.atlas.videos.paste(str(body.get("link") or ""), str(body.get("text") or "")))
+                    return
+                elif self.route == "/api/atlas/mentor/multi/label":  # (1.530: the owner's label of the splitter's WOULD)
+                    lab = body.get("label")
+                    self._send(200, engine.atlas.mentor.multi.label(str(body.get("id") or ""), lab and str(lab)))
                     return
                 elif self.route == "/api/atlas/mentor/video/check":  # (1.517: the owner's ✓ / ✗ on an item, for the card)
                     ok = body.get("ok")

@@ -297,6 +297,25 @@ COND_LINE = re.compile(r"[^\n]*(?<![א-ת])(?:ו?אם|במידה\s*ו|במקרה
 # (1.529, the owner's yes: his template's plan / report words ("נממש בדרך", "ביעד הראשון נממש חצי", "מימשנו", "סגרתי")
 #  never make it not understood: the template enters. First person's future ("נ...") and past ("...תי" / "...נו"))
 PLAN_W = re.compile(r"^[וש]?(?:נ(?:ממש|סגור|צמצם|קבע|חתוך|יקח|צא|וריד|פחית|קטין)|(?:מימש|סגר|יצא|צמצמ|הפחת|הקטנ|חתכ|לקח|קיבע|הורד)(?:נו|תי))")
+# (1.530: his report of yesterday / before ("ביטקוין סגרתי אתמול"): information; "הייתי סוגר": what he would do, not understood)
+PAST_W = re.compile(r"^[וש]?(?:מימש|סגר|יצא|צמצמ|הפחת|הקטנ|חתכ|לקח|קיבע|הורד)(?:נו|תי)")
+HYPO = re.compile(r"(?<![א-ת])(?:הייתי|הייתם|היינו)(?![א-ת])")
+# (1.530, the chaos review of the splitter: an exit / a reduce that keeps some ("הכל חוץ מזהב", "מלבד", "בלי"), with a
+#  condition and no price of it, both sides, a question: not understood, mailed, never done)
+EXCLUDE = re.compile(r"(?<![א-ת])(?:חוץ\s*מ|מלבד)")
+WITHOUT = re.compile(r"(?<![א-ת])בלי\s+(?:את\s+)?(\S+)")  # ("בלי הזהב", "בלי העסקה האחרונה": kept; "בלי לחכות": not)
+COND_X = re.compile(r"(?<![א-ת])(?:ו?אם|רק\s+אם|במידה(?:\s*ו)?|במקרה\s*ש|ברגע\s*ש|בתנאי\s*ש)")
+ASK = re.compile(r"\?|(?<![א-ת])האם(?![א-ת])")
+# (1.530, the chaos review of 1.530: his words in the exit's own clause only. A side kept ("הלונג נשאר", "ולחכות
+#  ללונג", "השוק הפך ללונג") is not the one closed; "גם לונג וגם שורט" is all; "אם תרצו" is his permission, never a
+#  condition; "לא ברור אם" a doubt, never a condition)
+KEEP_W = re.compile(HB + r"ו?(?:נשאר|נשארים|נשארת|נשארות|ממשיך|ממשיכים|מחזיק|מחזיקים|לחכות|נחכה|מחכים|נמתין|ממתינים|הפך|הופך|"
+                    r"התהפך|עוברים|עובר|נעבור)" + HE)
+BOTH_W = re.compile(r"(?<![א-ת])גם\s+\S*(?:לונג|שורט)\S*\s+ו?גם\s+\S*(?:לונג|שורט)|(?<![א-ת])(?:ב|את\s+)?שני\s+ה?(?:צדדים|כיוונים)")
+COND_FREE = re.compile(r"(?:לא\s+ברור|לא\s+ידוע|לא\s+יודע(?:ים)?|לא\s+בטוח(?:ים)?|השאלה|תלוי)\s*$")
+COND_OPT = re.compile(r"^\s*(?:ו?אם|במידה\s*ו?)\s+(?:תרצו|תרצה|רוצים|בא\s+לכם|מתאים\s+לכם|אתם\s+רוצים)")
+CLAUSE_END = re.compile(r"\n|(?<!\d)[.,;!?:]|[.,;!?:](?!\d)")
+SENT_END = re.compile(r"\n|(?<!\d)[.;!?]|[.;!?](?!\d)")
 ALL_SAID = re.compile(r"(?<![א-ת])(?:ב|ל|את\s+)?(?:(?:כל|שתי|שלוש)\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)|כולן|כולם|שתיהן|שלושתן)(?![א-ת])")
 STOPPED = re.compile(r"(?:ה)?(?:סטופ|STOP)\S*\s+(?:שלנו\s+|שלי\s+)?(?:נתפס|נלקח|הופעל)|נתפסנו בסטופ|יצאנו בסטופ|חטפנו סטופ|"
                      r"נסגר(?:ה|ו)? ב(?:ה)?סטופ|נעצר(?:ה)? ב(?:ה)?סטופ", re.I)
@@ -307,7 +326,8 @@ PASSIVE = re.compile(r"(?<![א-ת])ו?(?:מחזיקים|מחזיק את|נשאר
 NEG_ANY = re.compile(r"(?<![א-ת])ו?(?:לא|אל|אין)\s+(?:צורך\s+)?(?:עדיין\s+)?(?:כרגע\s+)?")
 SIDE_ANY_S = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}שורט(?:ים)?(?![א-ת])")
 SIDE_ANY_L = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}לונג(?:ים)?(?![א-ת])")
-LAST_S = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?אחרונה|(?<![א-ת])את ההוספה(?![א-ת])")
+LAST_S = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?אחרונה|(?<![א-ת])את ההוספה(?![א-ת])|"
+                    r"(?<![א-ת])(?:ה)?(?:לונג|שורט)\s+(?:ה)?אחרון(?![א-ת])")  # (1.530: "שורט אחרון")
 FIRST_S = re.compile(r"(?:(\d+)\s+)?(?:ה)?(?:עסקאות|עסקה|עסקת|כניסות|כניסה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?ראשונ(?:ות|ה)")
 COUNT_S = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)(?!\s+(?:ה)?ראשונ)")
 IN_PROFIT = re.compile(r"בתוך הכסף|שבתוך הכסף|שברווח|עמוק בכסף|שנמצאות ברווח|שבכסף(?![א-ת])")
@@ -369,11 +389,72 @@ def _block_num(lines, word):
     return None
 
 
-def _scope(tn, t):
-    """Which of his lots an exit / a reduce / a stop is about (1.527)."""
+def _span(rx, t, at):
+    """The (start, end) of the piece of t around at, between two of rx's marks."""
+    s = max([m.end() for m in rx.finditer(t) if m.end() <= at] or [0])
+    e = min([m.start() for m in rx.finditer(t) if m.start() >= at] or [len(t)])
+    return s, e
+
+
+def _exit_side(t, verbs):
+    """(1.530, the chaos review) The side an exit / a reduce closes, by the side words bound to its verb: (side, why).
+    side: "short" / "long" / None (all, or none said); why: not understood (both bound to the verb, or only a side kept)."""
+    if BOTH_W.search(t):
+        return None, None
+    no = NEG_SAID.sub(lambda m: " " * len(m.group(0)), t)
+    marks = sorted([(m.start(), "short") for m in SIDE_ANY_S.finditer(no)] + [(m.start(), "long") for m in SIDE_ANY_L.finditer(no)])
+    if not marks:
+        return None, None
+    live, kept = set(), set()
+    for at, side in marks:
+        cs, ce = _span(CLAUSE_END, t, at)
+        keeps = [k.start() for k in KEEP_W.finditer(t, cs, ce)]
+        near = [v for v in verbs if cs <= v < ce]
+        if near:  # (its verb's clause: kept when a keep word stands between the verb and it)
+            v = min(near, key=lambda x: abs(x - at))
+            keep = any(min(v, at) < k < max(v, at) for k in keeps)
+        else:  # (a clause of its own: kept when it says so)
+            keep = bool(keeps)
+        (kept if keep else live).add(side)
+    if len(live) == 1:
+        return live.pop(), None
+    if live:
+        return None, "יציאה עם שני הכיוונים (לונג ושורט)"
+    return None, "רק צד שנשאר נאמר: לא ברור מה לסגור"
+
+
+def _exit_cond(t, verbs):
+    """(1.530, the chaos review) A condition / a question in an exit verb's own clause (or a clause before it, in its
+    sentence), never one of another sentence, never his permission ("אם תרצו אפשר יותר") or his doubt ("לא ברור אם")."""
+    for v in verbs:
+        ss, se = _span(SENT_END, t, v)
+        cs, ce = _span(CLAUSE_END, t, v)
+        if (se < len(t) and t[se] == "?") or (ce < len(t) and t[ce] == "?") or re.search(r"(?<![א-ת])האם(?![א-ת])", t[ss:se]):
+            return "סימן שאלה בהודעה"
+        for m in COND_X.finditer(t, ss, se):
+            if COND_FREE.search(t[ss:m.start()]) or COND_OPT.match(t[m.start():]):
+                continue
+            return "יציאה עם תנאי בלי מחיר"
+    return None
+
+
+def _report_day(t):
+    """(1.530, the chaos review) His report's day: "אתמול" / "שבוע שעבר" of his act, never of a lot ("מאתמול", "העסקה של
+    אתמול", "משבוע שעבר", "שנכנסה אתמול")."""
+    for m in re.finditer(r"(?<![א-ת])(?:אתמול|(?:ב|ה|בה)?שבוע\s+שעבר)(?![א-ת])", t):
+        if not re.search(r"(?:של|שנכנס\S*|עסק\S*|כניס\S*|פוזיצי\S*)\s+$", t[:m.start()]):
+            return True
+    return False
+
+
+def _scope(tn, t, side=False):
+    """Which of his lots an exit / a reduce / a stop is about (1.527). side: the exit's own (1.530), else by its words."""
     sc = {}
     s, l = bool(SIDE_ANY_S.search(NEG_SAID.sub(" ", t))), bool(SIDE_ANY_L.search(NEG_SAID.sub(" ", t)))
-    if s != l:
+    if side is not False:
+        if side:
+            sc["side"] = side
+    elif s != l:
         sc["side"] = "short" if s else "long"
     if LAST_S.search(t):
         sc["which"] = "last"
@@ -455,7 +536,10 @@ def parse(text, context=None):
     named = [(ln, tickers(ln)) for ln in lines]
     for n_, (ln, ts) in enumerate(named):
         nxt = next(((x, xt) for x, xt in named[n_ + 1:] if x.strip()), ("", []))
-        acts = _acts(ln) or (not nxt[1] and _acts(nxt[0]))
+        # (1.530: a line of instruments alone, "יש לסגור:\nזהב\nנסדק", always counts)
+        alone = bool(ts) and all(tickers(w) or w in ("ו", "גם", "וגם", "את", "ואת")
+                                 for w in re.findall(r"[A-Za-z&$]+|[א-ת\"']+", ln))
+        acts = alone or _acts(ln) or (not nxt[1] and _acts(nxt[0]))
         for x in (ts if acts else [y for y in ts if y in syms]):  # (the header's own instrument: always counted)
             u = PROXY_ALIAS.get(x, x)
             if u not in seen:
@@ -585,6 +669,10 @@ def parse(text, context=None):
     elif close or part_v:
         verb_at = (close or part_v).start()
         action = "exit" if close and not part_v else "reduce"
+        # (1.530: "סגרתי" / "מימשתי" alone, of yesterday or before ("ביטקוין סגרתי אתמול"), is his report: information. His
+        #  "IONQ יצאתי" of now is his trade, copied as since 1.496)
+        if all(PAST_W.match(m.group(0)) for m in closes + parts_) and _report_day(t):
+            action, out["note"] = "info", "his_report"
     elif negated:
         action = "info"  # ("לא סוגרים עדיין, מחזיקים": nothing he does)
     if action is None and (PASSIVE.search(t) or (INFO.search(t) and not out["detailed"])):
@@ -597,6 +685,20 @@ def parse(text, context=None):
             and out["size"] is None and not any(out[k_] for k_ in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct"))):
         out["video"] = True  # (1.516: a video / live post with nothing of a trade in it: information, never entry buttons)
         return out
+    # (1.530, the chaos review of the splitter: "הייתי סוגר", a question, both sides, "חוץ מ", a condition with no price: not
+    #  understood, mailed only)
+    exit_side = False
+    if action in ("exit", "reduce"):
+        verbs = [m.start() for m in closes + parts_ if not (out["full"] and PLAN_W.match(m.group(0)))] or [verb_at]
+        exit_side, side_why = _exit_side(t, verbs)
+        why = ("'הייתי' עם יציאה: מה שהוא היה עושה, לא הוראה" if HYPO.search(t) else
+               side_why if side_why else
+               "יציאה עם 'חוץ מ' / 'מלבד' / 'בלי'" if EXCLUDE.search(t) or any(
+                   tickers(w.group(1)) or re.match(r"[וה]?(?:עסק|פוזיצי|כניס|אחרונ|ראשונ|שני|לונג|שורט)", w.group(1))
+                   for w in WITHOUT.finditer(t)) else
+               None if out["trigger"] else _exit_cond(t, verbs))
+        if why:
+            action, out["review"], out["exitish"] = "unclear", why, True
     # (1.527, the owner: an exit / a reduce / a stop moved / a cancel never opens a position, whatever side word it has)
     if action in ("exit", "reduce"):
         part = _part(tn, verb_at)
@@ -611,7 +713,7 @@ def parse(text, context=None):
         elif action == "exit" and re.search(r"(?<![א-ת])(?:חלק|קצת)(?![א-ת])", t):
             action = "reduce"
     if action in ("exit", "reduce", "stop", "cancel", "tp"):
-        sc = _scope(tn, t)
+        sc = _scope(tn, t, exit_side if action in ("exit", "reduce") else False)
         out["scope"] = sc
         if sc.get("side"):
             out.update(side=sc["side"], side_said=True)
@@ -852,6 +954,8 @@ class Mentor:
         self.fetch_daily = fetch_daily  # (its daily closes)
         from .mentor_book import Book
         self.book = Book(self)  # (1.527, stage 2: his mirror book, in the shadow: never an order)
+        from .mentor_multi import Shadow
+        self.multi = Shadow(atlas)  # (1.530: the multi-instrument splitter, in the shadow: never an order)
 
     def _state(self):
         return self.a._get("mentor", {"msgs": [], "signals": {}})
@@ -978,6 +1082,10 @@ class Mentor:
                 U.append({"id": msg_id, "ts": now, "text": text[:2000], "why": sig.get("why"), "symbol": sig.get("symbol"),
                           "tighten": bool(sig.get("tighten"))})
                 self.a._set("mentor_unclear", U[-200:])
+                try:  # (1.530: what the splitter WOULD do with it, kept for the owner's label: never an order)
+                    self.multi.observe(msg_id, text, now)
+                except Exception as e:
+                    log.warning("mentor multi: %s", e)
         if sig["status"] != "ignored":  # (a mail of it, by Atlas' mail settings: the owner, 02.11.2026)
             try:
                 with self.a.mentor_mail_lock:
@@ -1056,6 +1164,48 @@ class Mentor:
                 self.a._set("mentor_mails", q[-50:])
         except Exception as e:
             log.warning("mentor ask mail: %s", e)
+
+    def outcome(self, sig_id):
+        """(1.530, item D) What the system did with his message, now, in a line of Hebrew for its mail: (status, text).
+        Per order: the symbol, long / short, the shares, the fill or the limit, his stop and our trailing %, the target;
+        an armed one: at what price of his, until when; nothing done: why."""
+        sig = self._state()["signals"].get(sig_id)
+        if not sig:
+            return None, ""
+        st, r, k = sig.get("status"), sig.get("result") or {}, sig.get("kind")
+        side = lambda s: "שורט" if s == "short" else "לונג"
+        if st in ("go", "running", "queued"):
+            return st, ("עדיין בביצוע" if st != "queued" else self.QUEUED)
+        if st == "armed":
+            tr = sig.get("trigger") or {}
+            px = tr.get("price")
+            kw = {"exit": "יציאה", "reduce": "צמצום", "stop": "הזזת סטופ", "cancel": "ביטול"}.get(k, k)
+            return st, (f"ממתין: {'כניסה ' + side(sig.get('side')) if k in ('enter', 'flip') else kw} {sig.get('symbol') or ''}"
+                        + (f" כשהמחיר של {PROXY_NAMES.get(sig.get('underlying'), sig.get('underlying') or sig.get('symbol'))} "
+                           f"({'במחירים שלו' if (sig.get('ref') or {}).get('basis') == 'his' else 'במחיר הנוכחי'}) "
+                           f"{'עולה ל' if tr.get('dir') == 'above' else 'יורד ל'}-{px:g}" if px else "")
+                        + (f", עד {self._hm(sig['expires'])} (ניו יורק)" if sig.get("expires") else ""))
+        if st in ("skipped", "error", "off", "expired", "unsupported", "unclear", "info", "waiting"):
+            return st, ("לא בוצע" if st not in ("info", "waiting") else "") + (f": {sig.get('why')}" if sig.get("why") else "")
+        if st != "done":
+            return st, sig.get("why") or ""
+        if r.get("order"):  # (an entry: its order, as IBKR has it now)
+            o = (self.a._get("ibkr", {"orders": {}}) or {}).get("orders", {}).get(r["order"]) or {}
+            qty = o.get("filled") or r.get("qty")
+            px = (f"מולא ב-{o['entry']:g}" if o.get("status") == "open" and o.get("entry")
+                  else f"לימיט {r['limit']:g}" if r.get("limit") else f"מחיר {r.get('price'):g}" if r.get("price") else "")
+            stop = sig.get("stop") or sig.get("stop_pts")
+            bits = [f"בוצע: {side(r.get('side') or sig.get('side'))} {sig.get('symbol')}", f"{qty} מניות" if qty else "", px,
+                    (f"סטופ {stop:g} שלו" if stop else "סטופ") + (f", אצלנו נגרר {r['trail_pct']:g}%" if r.get("trail_pct") else "")
+                    + (f" ({r['stop']:g})" if r.get("stop") else ""),
+                    f"יעד {r['target']:g}" if r.get("target") else "",
+                    {"sent": "ממתין למילוי באינטראקטיב", "open": "פתוח"}.get(o.get("status"), o.get("status") or "")]
+            return st, " · ".join(b for b in bits if b)
+        if "sold" in r or "cancelled" in r:
+            return st, (f"בוצע: {sig.get('symbol') or ''} · נמכרו {r.get('sold') or 0} מניות"
+                        + (f" · בוטלו {r['cancelled']} ממתינות" if r.get("cancelled") else "")
+                        + (f" · {sig['why']}" if sig.get("why") else ""))
+        return st, "בוצע" + (f": {sig['why']}" if sig.get("why") else "")
 
     def _hm(self, ts):
         return dt.datetime.fromtimestamp(ts, a_ny()).strftime("%H:%M")
@@ -2796,8 +2946,15 @@ class Mentor:
                 "count": len(st["msgs"]), "inbox": bool(os.environ.get("MENTOR_INBOX_TOKEN")),
                 "trail_pct": self.trail_pct(), "beta": self.a._get("mentor_beta", {}) or {},
                 "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()},
-                "videos": self._videos_view(), "book": self._book_view(),
+                "videos": self._videos_view(), "book": self._book_view(), "multi": self._multi_view(),
                 "unclear": list(reversed((self.a._get("mentor_unclear", []) or [])[-20:]))}
+
+    def _multi_view(self):
+        try:
+            return self.multi.view()
+        except Exception as e:
+            log.warning("mentor multi view: %s", e)
+            return None
 
     def _book_view(self):
         try:

@@ -819,13 +819,23 @@ class Atlas:
                       f"{equity.STRATEGIES.get(t['strategy'], {}).get('name', t['strategy'])} · {label}"
                       + (f" · {t['r']:+.2f}R" if t.get("r") is not None else ""), "good" if pnl > 0 else "bad", now)
         keep = ("id", "strategy", "symbol", "day", "in", "out", "entry", "exit", "stop", "stop0", "target", "shares",
-                "risk_usd", "pnl", "r", "why", "days", "side", "mentor_text", "mentor_of")  # (1.524: the side was dropped here)
+                "risk_usd", "pnl", "r", "why", "days", "side", "mentor_text", "mentor_of", "mentor_sig", "mentor_part")
         with self._mail_lock:  # (the minute's loop adds, the mail loop takes: one at a time, nothing lost)
             q = self._get("mail_queue", [])
+            his = {}
             for kind, rows in (("open", opened), ("close", closed)):
                 for t in rows:
                     q.append({"kind": kind, "mode": mode, "ts": now, "trade": {k: t[k] for k in keep if k in t}})
+                    if t.get("mentor_sig"):
+                        his[t["mentor_sig"]] = kind
             self._set("mail_queue", q[-500:])
+        if his:  # (1.530: his message's position mail is on its way: the mentor's own mail of it is not sent)
+            P = self._get("mentor_pos_mail", {}) or {}
+            for sig, kind in his.items():
+                P.setdefault(sig, {"ts": now, "mode": mode, "kinds": []})
+                if kind not in P[sig]["kinds"]:
+                    P[sig]["kinds"].append(kind)
+            self._set("mentor_pos_mail", dict(sorted(P.items(), key=lambda x: x[1]["ts"])[-300:]))
 
     def take_mails(self, kind, mode):
         """The queued mails of one kind (open / close) and mode (sim / live), removed from the queue."""
@@ -1599,14 +1609,19 @@ class Atlas:
         t = {"id": o["key"], "strategy": o["strategy"], "symbol": o["symbol"], "day": o.get("entry_day"), "in": o.get("entry_day"),
              "entry": o.get("entry"), "stop": o["stop"], "stop0": o.get("stop0", o["stop"]), "target": o.get("target"),
              "shares": o.get("filled") or o["qty"], "risk_usd": o.get("risk_usd"), "side": o.get("side") or "long"}
-        if kind == "open" and o.get("signal") and (o.get("manual") == "mentor" or o.get("strategy") == "mentor"):
+        his = o.get("exit_by") if kind == "close" else o.get("signal")
+        if his and (o.get("manual") == "mentor" or o.get("strategy") == "mentor"):
             # (1.524, the owner, 08.12.2026: "write in the mail whether it's a long or a short, and his full message under
-            #  it, so I can check everything is right")
+            #  it, so I can check everything is right"; 1.530, the owner: "שזה יהיה מחובר": his exit's close mail the
+            #  same, and no mail of his message beside it: mentor_sig tells the mentor's mail it went here)
             st = self._get("mentor", {}) or {}
-            m = next((x for x in reversed(st.get("msgs") or []) if x.get("id") == o["signal"]), None)
-            text = (m or {}).get("text") or ((st.get("signals") or {}).get(o["signal"]) or {}).get("text")
+            m = next((x for x in reversed(st.get("msgs") or []) if x.get("id") == his), None)
+            text = (m or {}).get("text") or ((st.get("signals") or {}).get(his) or {}).get("text")
             if text:
                 t["mentor_text"] = text
+            t["mentor_sig"] = his
+            if kind == "close" and o.get("of"):
+                t["mentor_part"] = True  # (a part of the lot sold: his reduce)
             if o.get("proxy"):
                 t["mentor_of"] = o["proxy"].get("of")
         if kind == "open":

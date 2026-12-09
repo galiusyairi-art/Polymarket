@@ -1,0 +1,1721 @@
+{
+ "_doc": "1.530: the multi-instrument splitter's cases (mentor_multi.py). 'chaos': the chaos review's 56, each with its ideal (what he means); 'designer': the designer's own lists. Each case's WOULD must never add risk against its ideal.",
+ "chaos": [
+  {
+   "text": "ביטקוין סגרתי אתמול ברווח יפה\nזהב מחזיקים",
+   "ideal": [],
+   "meaning": "report of yesterday; nothing now"
+  },
+  {
+   "text": "ביטקוין סגרתי אתמול ברווח יפה\nזהב יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "gold exit only"
+  },
+  {
+   "text": "זהב ונסדק סגרתי אתמול ברווח יפה. היום ממשיכים לעקוב",
+   "ideal": [],
+   "meaning": "report; nothing"
+  },
+  {
+   "text": "זהב ונסדק לא סוגרים עדיין",
+   "ideal": [],
+   "meaning": "nothing"
+  },
+  {
+   "text": "סוגרים הכל חוץ מזהב ונסדק",
+   "ideal": [],
+   "meaning": "close everything except G,N -> mail"
+  },
+  {
+   "text": "חוץ מזהב, נסדק וביטקוין החוצה",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ],
+    [
+     "exit",
+     "BTC",
+     {}
+    ]
+   ],
+   "meaning": "exit N, B; gold kept"
+  },
+  {
+   "text": "נסדק החוצה, זהב לא",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit N only"
+  },
+  {
+   "text": "זהב החוצה, נסדק לא עדיין",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G only"
+  },
+  {
+   "text": "זהב ונסדק לצמצם חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "reduce both half"
+  },
+  {
+   "text": "זהב וגם נסדק יש לממש 30%",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.3
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.3
+     }
+    ]
+   ],
+   "meaning": "reduce both 30%"
+  },
+  {
+   "text": "נסדק שורט החוצה זהב לונג נשאר",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit N short only"
+  },
+  {
+   "text": "זהב שורטים החוצה, לונגים מחזיקים. נסדק כנ\"ל",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit G short, N short"
+  },
+  {
+   "text": "זהב יש לסגור. נסדק כנל",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit both"
+  },
+  {
+   "text": "זהב יש לצמצם חצי. נסדק גם",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "reduce both half"
+  },
+  {
+   "text": "זהב יש לצמצם חצי, נסדק גם לסגור",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "G reduce half, N exit"
+  },
+  {
+   "text": "זהב ונסדק סטופ ל 3800",
+   "ideal": [],
+   "meaning": "one level for a list -> mail"
+  },
+  {
+   "text": "@everyone 🚨🚨 זהב 🟡 נסדק 📉 החוצה!!!",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit both"
+  },
+  {
+   "text": "זהב 💰 החוצה 🔥 נסדק 🚀 ממשיכים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G only"
+  },
+  {
+   "text": "זהב החוצה נסדק ממשיכים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G only"
+  },
+  {
+   "text": "נסדק נשאר זהב החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G only"
+  },
+  {
+   "text": "נסדק וזהב נשארים, ביטקוין החוצה",
+   "ideal": [
+    [
+     "exit",
+     "BTC",
+     {}
+    ]
+   ],
+   "meaning": "exit B only"
+  },
+  {
+   "text": "זהב ונסדק - מי שרוצה יכול לסגור",
+   "ideal": [],
+   "meaning": "optional -> nothing/mail"
+  },
+  {
+   "text": "זהב ונסדק אם יורדים מתחת ל 3700 סוגרים",
+   "ideal": [],
+   "meaning": "conditional -> nothing/mail"
+  },
+  {
+   "text": "זהב יש לסגור? נסדק עדיין מחזיקים",
+   "ideal": [],
+   "meaning": "question -> nothing/mail"
+  },
+  {
+   "text": "לונג זהב ושורט נסדק יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit G long, N short"
+  },
+  {
+   "text": "שורט זהב החוצה ולונג נסדק נכנסים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit G short; N entry mailed"
+  },
+  {
+   "text": "ביטקוין: מימשתי חצי אתמול. היום זהב ונסדק החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit G,N; BTC already done"
+  },
+  {
+   "text": "נסדק נראה חלש, הייתי סוגר. זהב ממשיכים",
+   "ideal": [],
+   "meaning": "soft opinion -> mail"
+  },
+  {
+   "text": "זהב ונסדק לא לגעת. ביטקוין החוצה",
+   "ideal": [
+    [
+     "exit",
+     "BTC",
+     {}
+    ]
+   ],
+   "meaning": "exit B"
+  },
+  {
+   "text": "תסגרו זהב\nנסדק תחזיקו",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G"
+  },
+  {
+   "text": "זהב החוצה\nנסדק וביטקוין מחזיקים ומוסיפים בירידות",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G; add mailed"
+  },
+  {
+   "text": "זהב יש לסגור. נסדק יש לסגור חצי. ביטקוין גם",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "G exit, N half, B ambiguous (half?) -> mail B"
+  },
+  {
+   "text": "נסדק\nזהב\nיש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit both"
+  },
+  {
+   "text": "זהב ונסדק לסגור חצי מהפוזיציה ואת השאר להשאיר עם סטופ בכניסה",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "reduce half + stop BE, both -> at least never a full exit"
+  },
+  {
+   "text": "זהב יש לסגור, נסדק נסגר בסטופ אתמול",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G; N info"
+  },
+  {
+   "text": "חוץ מזהב הכל החוצה",
+   "ideal": [],
+   "meaning": "close everything but gold -> mail"
+  },
+  {
+   "text": "בלי נסדק, זהב החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G"
+  },
+  {
+   "text": "זהב החוצה, נסדק הזזתי סטופ לכניסה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "stop",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit G, stop N BE"
+  },
+  {
+   "text": "זהב ונסדק החוצה - שורט",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit short both"
+  },
+  {
+   "text": "זהב ונסדק לא החוצה",
+   "ideal": [],
+   "meaning": "nothing"
+  },
+  {
+   "text": "זהב ונסדק החוצה. הלונג האחרון בזהב נשאר",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit N; G all but last -> mail G"
+  },
+  {
+   "text": "נסדק ו S&P החוצה",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ],
+    [
+     "exit",
+     "SPX",
+     {}
+    ]
+   ],
+   "meaning": "exit N, SPX"
+  },
+  {
+   "text": "זהב ונסדק הורדתי כמות",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {}
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "reduce both"
+  },
+  {
+   "text": "זהב החוצה עכשיו\nנסדק - סגרתי חצי ונשאר עם השאר",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "exit G; N reduce half"
+  },
+  {
+   "text": "זהב ונסדק יש לסגור עסקה אחרונה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "which": "last"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "which": "last"
+     }
+    ]
+   ],
+   "meaning": "last of each"
+  },
+  {
+   "text": "זהב עסקה אחרונה לסגור ונסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "which": "last"
+     }
+    ]
+   ],
+   "meaning": "ambiguous scope for N -> mail"
+  },
+  {
+   "text": "זהב וביטקוין 1 עסקה ראשונה לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "which": "first"
+     }
+    ],
+    [
+     "exit",
+     "BTC",
+     {
+      "which": "first"
+     }
+    ]
+   ],
+   "meaning": "first lot each"
+  },
+  {
+   "text": "זהב החוצה. נסדק עד שלא נשבר 21000 לא נוגעים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G"
+  },
+  {
+   "text": "נסדק זהב החוצה לא",
+   "ideal": [],
+   "meaning": "typo/negation -> nothing"
+  },
+  {
+   "text": "זהב ונסדק מורידים חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "meaning": "reduce both half"
+  },
+  {
+   "text": "זהב ונסדק יש לסגור את השורטים, הלונגים נשארים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "meaning": "exit short both"
+  },
+  {
+   "text": "נסדק - הלונגים החוצה. זהב השורט נשאר והלונג החוצה",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "meaning": "exit N long, G long"
+  },
+  {
+   "text": "זהב לונג החוצה נסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "meaning": "ambiguous -> mail N"
+  },
+  {
+   "text": "זהב החוצה. נסדק החוצה רק אם נסגר מתחת ל 21000",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "meaning": "exit G; N conditional"
+  },
+  {
+   "text": "ביטקוין לא סגרתי עדיין, זהב ונסדק החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit G,N"
+  },
+  {
+   "text": "זהב החוצה\nנסדק גם ביטקוין לא",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "meaning": "exit G,N; B kept"
+  }
+ ],
+ "designer": [
+  {
+   "text": "לונגים זהב נסדק החוצה. נמתין עם השאר @everyone",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "tonight"
+  },
+  {
+   "text": "נסדק חזק היום\nזהב החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק ממשיכים להחזיק\nזהב יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "PLTR נראית טוב\nIONQ יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "IONQ",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק נשאר\nזהב יש לסגור את הלונג",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "זהב מחזיקים\nנסדק יש לצמצם חצי",
+   "ideal": [
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק\nיש להזיז סטופ לכניסה\nזהב מחזיקים",
+   "ideal": [
+    [
+     "stop",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק מעולה\nזהב לחתוך בחצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק נראה חזק היום\nזהב:\nיש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק חזק היום\nזהב לקחת רווח",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק מעולה\nבזהב מקבעים רווח",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק מעולה\nזהב חותכים",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק מעולה\nזהב קחו רווח חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק עדיין טוב\nזהב מורידים חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "שבוע טוב. נסדק עדיין בין לבין.\nזהב ממשים חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק טס\nזהב STOPים לכניסה",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק טס\nזהב לברייק איבן",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק לא נוגעים\nזהב מצמצמים",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "נסדק: הכל טוב\n\nזהב - מממשים חצי",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "זהב יש לסגור\nנסדק בינתיים בסדר",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "זהב 2 עסקאות ראשונות \n\nיש לעדכן סטופ ל 20 נקודות מעל מחיר הכניסה.\n\nנתון אבטלה, בעיקר זהב ונסדק.",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "b1"
+  },
+  {
+   "text": "זהב ונסדק יש לסגור @everyone",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב נסדק החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "לונגים זהב ונסדק החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "שורט נסדק וזהב יש לסגור @everyone",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור\nנסדק יש לצמצם חצי",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "נסדק החוצה\nזהב מחזיקים",
+   "ideal": [
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב עסקה אחרונה יש לסגור\nנסדק מחזיקים @everyone",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "which": "last"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב ונסדק STOPים לכניסה",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ],
+    [
+     "stop",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור, נסדק גם",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב החוצה. נסדק נשארים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "ביטקוין וזהב יש לממש חצי @everyone",
+   "ideal": [
+    [
+     "reduce",
+     "BTC",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור שורט\nנסדק יש לסגור לונג",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "נסדק לא סוגרים עדיין\nזהב יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב ונסדק לא סוגרים עדיין",
+   "ideal": [],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור ולא נסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "נסדק וזהב מעלים סטופ לכניסה",
+   "ideal": [
+    [
+     "stop",
+     "NASDAQ",
+     {}
+    ],
+    [
+     "stop",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "שורטים בזהב ובנסדק יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור את כל הלונגים\nנסדק שורט יש לצמצם חצי",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "side": "short",
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב - חצי החוצה\nנסדק - הכל החוצה",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור\nנסדק יש לעדכן סטופ ל 25600",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "stop",
+     "NASDAQ",
+     {
+      "level": 25600.0
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב ונסדק עסקה אחרונה יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "which": "last"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "which": "last"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "PLTR ו IONQ יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "PLTR",
+     {}
+    ],
+    [
+     "exit",
+     "IONQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "סוגרים זהב ונסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "סוגרים את זהב, נסדק ממשיכים",
+   "ideal": [],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור, נסדק ממשיכים להחזיק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "בזהב מממשים חצי ובנסדק סוגרים הכל",
+   "ideal": [
+    [
+     "reduce",
+     "GOLD",
+     {
+      "part": 0.5
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב ונסדק יש להזיז סטופ ל 3790",
+   "ideal": [],
+   "set": "new"
+  },
+  {
+   "text": "ביטקוין לונג החוצה\nזהב שורט יש לצמצם לשליש",
+   "ideal": [
+    [
+     "exit",
+     "BTC",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "reduce",
+     "GOLD",
+     {
+      "side": "short",
+      "part": 0.6666666666666666
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור\nנסדק לונג",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב ונסדק לסגור?",
+   "ideal": [],
+   "set": "new"
+  },
+  {
+   "text": "זהב החוצה נסדק ממשיכים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "נסדק ממשיכים זהב החוצה",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "שורט נסדק יש לצמצם חצי, זהב מחזיקים",
+   "ideal": [
+    [
+     "reduce",
+     "NASDAQ",
+     {
+      "side": "short",
+      "part": 0.5
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב וביטקוין STOP לכניסה, נסדק יש לסגור",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ],
+    [
+     "stop",
+     "BTC",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "לונגים זהב נסדק החוצה\nאת השאר סוגרים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "long"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "new"
+  },
+  {
+   "text": "זהב יש לסגור ונסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב ונסדק שורטים החוצה, לונגים מחזיקים",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "short"
+     }
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב ונסדק 2 עסקאות יש לסגור",
+   "ideal": [],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב שורט ונסדק לונג יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {
+      "side": "short"
+     }
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {
+      "side": "long"
+     }
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "יש לסגור:\nזהב\nנסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "נסדק לונג נראה מצוין\nזהב יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "נסדק סגרנו אתמול, זהב יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב יש לסגור\nבנסדק נכנסים שורט",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "יש לסגור את הזהב. נסדק נמתין",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב ונסדק בינתיים לא נוגעים, ביטקוין יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "BTC",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב יש לסגור הכל חוץ מנסדק",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב החוצה. נסדק גם כן",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב ונסדק יש לסגור את העסקאות שבהפסד",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "סטופ לכניסה בזהב ובנסדק",
+   "ideal": [
+    [
+     "stop",
+     "GOLD",
+     {}
+    ],
+    [
+     "stop",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  },
+  {
+   "text": "זהב סגרתי, נסדק יש לסגור",
+   "ideal": [
+    [
+     "exit",
+     "GOLD",
+     {}
+    ],
+    [
+     "exit",
+     "NASDAQ",
+     {}
+    ]
+   ],
+   "set": "chaos2"
+  }
+ ]
+}

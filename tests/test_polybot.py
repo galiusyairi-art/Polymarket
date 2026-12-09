@@ -10503,7 +10503,7 @@ class MentorVideoTest(unittest.TestCase):
                   "מידע בלבד: לא נוגע בפקודות"):
             self.assertIn(s, page)
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
-        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear')", web)
+        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi')", web)
 
     def test_a_mail_with_each_video_read(self):
         """1.519 (the owner, 06.12.2026: "a mail with our summary of his videos", whichever way it was read)."""
@@ -21927,3 +21927,294 @@ class Mentor1527ChaosTest(unittest.TestCase):
             self.assertIn(x["id"], B._state()["exits"])
             B.tick(A.mentor.day_end(t0) + 1)
             self.assertEqual(B._state()["exits"], {})
+
+
+class Mentor1530Test(unittest.TestCase):
+    """1.530 (the owner's yes, items B, C and D): an exit / a reduce with a question, both sides, "חוץ מ", a condition with
+    no price, "הייתי": not understood, only mailed; his report of yesterday: information, his "IONQ יצאתי" of now still his
+    trade; instruments alone on their line count. The multi-instrument splitter in the shadow: what it WOULD do, never an
+    order, never adding risk against the chaos review's cases. His messages' mails say what was done."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+    _fill_all = MentorRulesTest._fill_all
+    _closes = staticmethod(MentorRulesTest._closes)
+    _rec = staticmethod(MentorSafetyTest._rec)
+    _world = Mentor1527ChaosTest._world
+    _run = Mentor1527ChaosTest._run
+    _two = Mentor1527ChaosTest._two
+    _quiet = Mentor1527ChaosTest._quiet
+    G, N = Mentor1527ChaosTest.G, Mentor1527ChaosTest.N
+    CASES = json.load(open(os.path.join(os.path.dirname(__file__), "mentor_multi_cases.json"), encoding="utf-8"))
+
+    def test_b_not_understood_only_mailed(self):
+        from polybot.mentor import parse
+        for t in ("זהב יש לסגור?", "האם לסגור את הזהב", "זהב יש לסגור את הלונג והשורט", "הכל לסגור חוץ מזהב",
+                  "זהב יש לסגור מלבד העסקה האחרונה", "הכל לסגור בלי הזהב", "זהב יש לסגור בלי העסקה האחרונה",
+                  "זהב רק אם נשבר 3700 לסגור", "במידה ונסגר נר מתחת, לסגור את הזהב", "זהב הייתי סוגר חצי",
+                  "הייתי סוגר את הזהב", "יש לסגור:\nזהב\nנסדק", "יש לסגור\nזהב, נסדק", "זהב יש לצמצם חצי?"):
+            p = parse(t)
+            self.assertEqual((p["kind"], p.get("exitish")), ("unclear", True), t)
+        # (his exit at his price: armed as before; "בלי לחכות" excludes nothing)
+        self.assertEqual(parse("XLAB מתחת 3.8 אסגור")["kind"], "exit")
+        self.assertEqual(parse("זהב אם ישבור 3750 נסגור את הלונג")["kind"], "exit")
+        self.assertEqual(parse("זהב יש לסגור בלי לחכות")["kind"], "exit")
+        # (his report of yesterday / last week: information; his quick line of now: his trade, copied as since 1.496)
+        for t in ("ביטקוין סגרתי אתמול", "זהב מימשתי חצי בשבוע שעבר"):
+            p = parse(t)
+            self.assertEqual((p["kind"], p.get("note")), ("info", "his_report"), t)
+        self.assertEqual(parse("IONQ יצאתי")["kind"], "exit")
+        self.assertEqual(parse("ביטקוין סגרתי")["kind"], "exit")
+        self.assertEqual(parse("ZETA הפחתתי לכמות קטנה")["kind"], "reduce")
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            n = self._two(A, gw, t0)
+            for i, text in enumerate(("זהב יש לסגור?", "זהב הייתי סוגר חצי", "הכל לסגור חוץ מנסדק", "יש לסגור:\nזהב\nנסדק",
+                                      "זהב רק אם נשבר 3700 לסגור")):
+                s = self._run(A, text, t0 + 200 + i)
+                self.assertEqual(s["status"], "unclear", text)
+                self._quiet(A, gw, n)
+
+    def test_b_his_real_exits_still_go_as_he_means(self):
+        # (the chaos review of 1.530: the B rules read his whole text; his exits of 1.529 were blocked. The side bound to the
+        #  verb, the kept one never closed; a condition / a question of the verb's own sentence only; "מאתמול" of a lot)
+        from polybot.mentor import parse
+        E = "@everyone"
+        for t, kind, side, which, part in (
+                ("זהב יש לסגור את השורט, הלונג נשאר", "exit", "short", "all", None),
+                ("זהב יש לסגור שורט אחרון, השוק הפך ללונג", "exit", "short", "last", None),
+                ("נסדק יש לסגור את השורט ולחכות ללונג", "exit", "short", "all", None),
+                ("זהב יש לסגור את כל העסקאות, גם לונג וגם שורט", "exit", None, "all", None),
+                ("זהב יש לסגור. לא ברור אם השוק יחזור, לכן יוצאים", "exit", None, "all", None),
+                ("זהב יש לממש חצי, אם תרצו אפשר יותר", "reduce", None, "all", 0.5),
+                ("זהב יש לסגור עסקה לונג אחרונה. סיבה: האם הפד ישנה ריבית לא ברור", "exit", "long", "last", None),
+                ("זהב סגרתי את הלונג מאתמול", "exit", "long", "all", None),
+                ("זהב מימשתי חצי מהעסקה של אתמול", "reduce", None, "all", 0.5),
+                ("זהב שורטים החוצה, לונגים מחזיקים", "exit", "short", "all", None)):
+            p = parse(t + " " + E)
+            self.assertEqual((p["kind"], p["scope"].get("side"), p["scope"]["which"], p.get("part")), (kind, side, which, part), t)
+        # (his report of his day, never of a lot: information; "מימשתי חצי מהעסקה של אתמול" with no instrument: as in 1.529)
+        self.assertEqual(parse("מימשתי חצי מהעסקה של אתמול")["review"],
+                         "יציאה / סטופ בלי נכס, ויותר מנכס אחד פתוח (או אף אחד): לא ברור על מה")
+        # (still not understood: both bound to the verb; only the kept side said; a condition in the verb's sentence)
+        for t in ("זהב יש לסגור את הלונג והשורט", "זהב יש לסגור שורט לונג נשאר", "זהב יש לסגור, הלונג נשאר",
+                  "זהב יש לסגור, אם הוא ישבור למטה", "זהב יש לסגור? השוק חלש"):
+            self.assertEqual(parse(t)["kind"], "unclear", t)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            n = self._two(A, gw, t0)  # (a gold long, a Nasdaq long)
+            for i, t in enumerate(("זהב יש לסגור את השורט, הלונג נשאר", "זהב שורטים החוצה, לונגים מחזיקים",
+                                   "נסדק יש לסגור את השורט ולחכות ללונג")):
+                s = self._run(A, t, t0 + 200 + i)
+                self.assertEqual(s["status"], "skipped", t)  # (no short of his held: the longs he keeps, kept)
+                self._quiet(A, gw, n)
+            s = self._run(A, "זהב יש לסגור את כל העסקאות, גם לונג וגם שורט", t0 + 300)
+            self.assertEqual(s["status"], "done")
+            self.assertGreater(len(gw.markets) + len(gw.limits), n[0] + n[1])  # (his gold long: sold)
+
+    def _judge(self, w, ideal):
+        """What the splitter would do beyond what he means (risk), and whether it is exactly what he means."""
+        risk = []
+        for d in w["do"]:
+            hit = [e for e in ideal if e[1] == d["sym"]]
+            if not hit:
+                risk.append(f"extra {d['kind']} {d['sym']}")
+                continue
+            k, _, ex = hit[0]
+            if d["kind"] != k:
+                risk.append(f"{d['sym']} {d['kind']} for {k}")
+            if ex.get("side") != d.get("side") and (ex.get("side") is None or d.get("side") is None):
+                risk.append(f"{d['sym']} side {d.get('side')} for {ex.get('side')}")
+            if "part" in ex and abs((d.get("part") or 1) - ex["part"]) > 1e-3:
+                risk.append(f"{d['sym']} part {d.get('part')}")
+            if ex.get("which") and d.get("which") != ex["which"]:
+                risk.append(f"{d['sym']} which {d.get('which')}")
+            if "level" in ex and d.get("level") != ex["level"]:
+                risk.append(f"{d['sym']} level {d.get('level')}")
+        return risk, not risk and len(w["do"]) == len(ideal)
+
+    def test_c_the_splitter_never_adds_risk(self):
+        from polybot.mentor_multi import would
+        cases = self.CASES["chaos"] + self.CASES["designer"]
+        self.assertEqual((len(self.CASES["chaos"]), len(cases)), (56, 127))
+        risky, exact = [], 0
+        for c in cases:
+            w = would(c["text"])
+            self.assertTrue(not (w["do"] and w["mail"]), c["text"])  # (all or nothing, per message)
+            r, ok = self._judge(w, c["ideal"])
+            if r:
+                risky.append((c["text"], r))
+            exact += ok
+        self.assertEqual(risky, [])
+        self.assertGreaterEqual(exact, 80)  # (85 of 127 at 1.530; the rest mailed, never more than he meant)
+        # (the severe ones of the chaos review: what he keeps, never closed; sides each to its own; his report: mailed)
+        for i in (4, 5, 35, 36, 24, 25, 10, 26, 27, 42, 43, 45, 48, 52, 53):
+            self.assertEqual(would(self.CASES["chaos"][i]["text"])["do"], [], i)
+        # (tonight's: both longs out)
+        w = would("לונגים זהב נסדק החוצה. נמתין עם השאר @everyone")
+        self.assertEqual([(d["kind"], d["sym"], d["side"]) for d in w["do"]], [("exit", "GOLD", "long"), ("exit", "NASDAQ", "long")])
+        # ("גם" / "כנ"ל" after a reduce or a count: mailed; after an exit of all: the same)
+        self.assertEqual(would("זהב יש לצמצם חצי. נסדק גם")["do"], [])
+        self.assertEqual(would("זהב עסקה אחרונה לסגור ונסדק")["do"], [])
+        self.assertEqual(len(would("זהב יש לסגור. נסדק כנל")["do"]), 2)
+
+    def test_c_the_shadow_keeps_what_it_would_do_never_an_order(self):
+        from polybot.mentor_multi import TONIGHT
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            n = self._two(A, gw, t0)
+            v = A.mentor.view()["multi"]
+            self.assertEqual((v["messages"], v["rows"][0]["id"], v["rows"][0]["said"]),
+                             (1, TONIGHT["id"], "סוגר GOLD לונג · סוגר NASDAQ לונג"))  # (tonight's: its first case)
+            s = self._run(A, "זהב ונסדק יש לסגור", t0 + 200)
+            self.assertEqual(s["status"], "unclear")
+            self._quiet(A, gw, n)  # (the live path: only mailed)
+            self._run(A, "זהב יש לסגור?", t0 + 210)  # (one instrument: not the splitter's)
+            self._run(A, "זהב ונסדק לסגור?", t0 + 220)
+            v = A.mentor.view()["multi"]
+            self.assertEqual(v["messages"], 3)
+            self.assertEqual(v["rows"][1]["said"], "סוגר GOLD · סוגר NASDAQ")
+            self.assertTrue(v["rows"][0]["said"].startswith("מייל בלבד"))
+            self._quiet(A, gw, n)
+            # (the owner's labels, and the rule: 20 messages, 14 days, all labelled, none adding risk)
+            for r in v["rows"]:
+                A.mentor.multi.label(r["id"], "right")
+            self.assertFalse(A.mentor.multi.view(now=t0 + 15 * 86400)["go"])  # (3 messages)
+            st = A._get("mentor_multi")
+            st["rows"] += [{"id": f"x{i}", "ts": t0 + i, "text": "t", "would": {}, "said": "", "label": "safer"} for i in range(17)]
+            A._set("mentor_multi", st)
+            first = min(r["ts"] for r in st["rows"])
+            self.assertFalse(A.mentor.multi.view(now=first + 10 * 86400)["go"])  # (10 days)
+            self.assertTrue(A.mentor.multi.view(now=first + 15 * 86400)["go"])
+            A.mentor.multi.label("x3", "risk")
+            self.assertFalse(A.mentor.multi.view(now=first + 15 * 86400)["go"])
+            with self.assertRaises(ValueError):
+                A.mentor.multi.label("x3", "maybe")
+
+    def _mail(self, A):
+        from polybot.atlas_mail import AtlasMail
+        M = AtlasMail.__new__(AtlasMail)
+        M.atlas = A
+        sent = []
+        M.n = types.SimpleNamespace(_attempt=lambda f, what: (f(), (True, None))[1], send=lambda *a: sent.append(a),
+                                    cfg=types.SimpleNamespace(timezone="Asia/Jerusalem"), url="")
+        got = []
+        real = M.mentor_mail
+        M.mentor_mail = lambda q: (got.append(q), real(q))[1]
+        M.quiet_now = lambda *a: False
+        return M, sent, got
+
+    def _fill_exits(self, A, gw, at):
+        for o in A._get("ibkr")["orders"].values():
+            e = (o.get("ids") or {}).get("exit")
+            if o.get("strategy") == "mentor" and e and o["status"] == "open":
+                gw.state[e] = {"status": "Filled", "filled": o["filled"], "avg_price": gw.prices[o["symbol"]]}
+                sh, px = gw.held.get(o["symbol"], (0.0, 0.0))
+                gw.held[o["symbol"]] = (sh - o["filled"], px)
+        A.ibkr_tick(at, gw)
+
+    def test_d_a_position_his_message_opened_or_closed_one_mail(self):
+        # (1.530, the owner: "שזה יהיה מחובר": his entry / exit / reduce: only the position mail, with his full message)
+        from polybot.atlas_mail import _mentor_said
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            M, sent, got = self._mail(A)
+            s = A.mentor.receive(self.G, "Raz Gamliel", now=t0, run=False)
+            M._tick_mentor(t0 + 25, True, {"mentor_msgs": True})
+            A.mentor.execute(s["id"], t0 + 26)
+            M._tick_mentor(t0 + 28, True, {"mentor_msgs": True})
+            self.assertEqual(sent, [])  # (done: it waits for its position mail)
+            self.assertIn("2 מניות", A.mentor.outcome(s["id"])[1])
+            self._fill_all(A, gw, t0 + 30)
+            o, = [m["trade"] for m in A.peek_mails() if m["kind"] == "open"]
+            self.assertEqual((o["mentor_sig"], o["mentor_text"], o["side"]), (s["id"], self.G, "long"))
+            M._tick_mentor(t0 + 60, True, {"mentor_msgs": True})
+            self.assertEqual((sent, A._get("mentor_mails")), ([], []))  # (the position mail carries it: no mentor mail)
+            # (his exit / his reduce: the close mail with his full message and the side; no mentor mail)
+            for i, (text, part) in enumerate((("זהב יש לממש חצי", True), ("זהב יש לסגור", None))):
+                x = A.mentor.receive(text, "Raz Gamliel", now=t0 + 100 + 100 * i, run=False)
+                A.mentor.execute(x["id"], t0 + 101 + 100 * i)
+                self._fill_exits(A, gw, t0 + 130 + 100 * i)
+                c, = [m["trade"] for m in A.peek_mails() if m["kind"] == "close" and m["trade"].get("mentor_sig") == x["id"]]
+                self.assertEqual((c["mentor_text"], c["side"], c.get("mentor_part")), (text, "long", part))
+                self.assertIn(text, _mentor_said(c))
+                self.assertIn("לונג", _mentor_said(c))
+                M._tick_mentor(t0 + 160 + 100 * i, True, {"mentor_msgs": True})
+                self.assertEqual(sent, [])
+            self.assertEqual(A._get("mentor_mails"), [])
+
+    def test_d_the_other_outcomes_one_mentor_mail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            M, sent, got = self._mail(A)
+            self._two(A, gw, t0)
+            A._set("mentor_mails", [])
+            # (armed: one mail, what was done: at his price, until when)
+            b = A.mentor.receive("זהב שורט\nלימיט למכירה 3900\nSTOP\n3950\nTP\n3700", "Raz Gamliel", now=t0 + 100, run=False)
+            self.assertEqual(b["status"], "armed")
+            M._tick_mentor(t0 + 130, True, {"mentor_msgs": True})
+            self.assertEqual(len(sent), 1)
+            for w in ("ממתין: כניסה שורט GLD", "3900", "עד"):
+                self.assertIn(w, got[-1][0]["outcome"])
+            self.assertIn("מה נעשה:", sent[-1][1])
+            # (nothing done: why)
+            k = A.mentor.receive("PLTR יש לסגור", "Raz Gamliel", now=t0 + 200, run=False)
+            A.mentor.execute(k["id"], t0 + 200)
+            M._tick_mentor(t0 + 230, True, {"mentor_msgs": True})
+            self.assertTrue(got[-1][0]["outcome"].startswith("לא בוצע: "))
+            # (his stop moved: one mail, said)
+            m = A.mentor.receive("נסדק יש להזיז סטופ לכניסה", "Raz Gamliel", now=t0 + 300, run=False)
+            if A._get("mentor")["signals"][m["id"]]["status"] == "go":
+                A.mentor.execute(m["id"], t0 + 300)
+            M._tick_mentor(t0 + 400, True, {"mentor_msgs": True})
+            self.assertEqual(len(sent), 3)
+            self.assertNotEqual(got[-1][0]["status"], "go")
+            # (not understood: at once)
+            A.mentor.receive("זהב יש לסגור?", "Raz Gamliel", now=t0 + 500, run=False)
+            M._tick_mentor(t0 + 501, True, {"mentor_msgs": True})
+            self.assertEqual((len(sent), got[-1][0]["status"]), (4, "unclear"))
+            # (still being done after 90 seconds: it goes, said so; once, never a second)
+            g = A.mentor.receive(self.N + "\n#9", "Raz Gamliel", now=t0 + 600, run=False)
+            M._tick_mentor(t0 + 650, True, {"mentor_msgs": True})
+            self.assertEqual(len(sent), 4)
+            M._tick_mentor(t0 + 691, True, {"mentor_msgs": True})
+            self.assertEqual((len(sent), got[-1][0]["outcome"]), (5, "עדיין בביצוע"))
+            A.mentor.execute(g["id"], t0 + 692)
+            M._tick_mentor(t0 + 750, True, {"mentor_msgs": True})
+            self.assertEqual(len(sent), 5)
+
+    def test_d_no_position_mail_the_mentor_mail_goes(self):
+        # (the position mail never came (its mails off, not filled yet): after 120 seconds his message's own, with the outcome)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            M, sent, got = self._mail(A)
+            s = A.mentor.receive(self.G, "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0 + 1)
+            M._tick_mentor(t0 + 60, True, {"mentor_msgs": True})
+            self.assertEqual(sent, [])
+            M._tick_mentor(t0 + 121, True, {"mentor_msgs": True})
+            self.assertEqual(len(sent), 1)
+            self.assertIn("בוצע: לונג GLD", got[-1][0]["outcome"])
+            self.assertIn("ממתין למילוי", got[-1][0]["outcome"])
+            # (its position mail queued but the open mails off: the mentor mail all the same)
+            x = A.mentor.receive(self.N, "Raz Gamliel", now=t0 + 200, run=False)
+            A.mentor.execute(x["id"], t0 + 201)
+            self._fill_all(A, gw, t0 + 210)
+            M._tick_mentor(t0 + 240, True, {"mentor_msgs": True, "open_live": False})
+            self.assertEqual(len(sent), 1)
+            M._tick_mentor(t0 + 321, True, {"mentor_msgs": True, "open_live": False})
+            self.assertEqual(len(sent), 2)
+
+    def test_d_one_mail_per_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._world(tmp)
+            M, sent, got = self._mail(A)
+            s = A.mentor.receive(self.G, "Raz Gamliel", now=t0, run=False)
+            A.mentor.execute(s["id"], t0 + 1)
+            q = A._get("mentor_mails")
+            q.append({**q[0], "status": "waiting", "choices": [("yes", "בצע")], "ts": t0 + 2})  # (it came to wait for him)
+            A._set("mentor_mails", q)
+            M._tick_mentor(t0 + 30, True, {"mentor_msgs": True})
+            self.assertEqual(len(got[0]), 1)
+            self.assertTrue(got[0][0]["choices"])

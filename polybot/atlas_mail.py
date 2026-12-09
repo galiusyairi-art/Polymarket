@@ -14,12 +14,15 @@ import datetime as dt
 import html
 import io
 import re
+import logging
 import threading
 import time
 from zoneinfo import ZoneInfo
 
 from . import equity
 from .notify import BAD, GOOD, LINE, MUTED, ACCENT, _iso, _ltr, _money, confetti_gif
+
+log = logging.getLogger("polybot.atlas_mail")
 
 # Each mode its own (the owner, 28.10.2026: a tab for real money and one for the simulation): the trade mails,
 # the daily summary and the quiet hours; the simulation's keys plain, real money's with "_live".
@@ -111,6 +114,23 @@ def _ladder(stop, entry, target):
             f'{cell(down, BAD, "6px 0 0 6px")}{cell(100 - down, GOOD, "0 6px 6px 0")}</tr></table>'
             f'<table width="100%" cellpadding="0" cellspacing="0" dir="ltr"><tr>{lbl("🛑 " + _money(stop), "left", BAD)}'
             f'{lbl("כניסה " + _money(entry), "center", "#16181d")}{lbl("🎯 " + _money(target), "right", GOOD)}</tr></table>')
+
+
+def _mentor_side(t):
+    """(1.530) A mentor lot's side in the close mail's row, and "חלקי" for his reduce."""
+    if t.get("strategy") != "mentor" and t.get("side") != "short":
+        return ""
+    return (" · שורט" if t.get("side") == "short" else " · לונג") + (" · חלקי" if t.get("mentor_part") else "")
+
+
+def _mentor_said(t):
+    """(1.530) His full message under a close mail, as the open mail has it (1.524)."""
+    if not t.get("mentor_text"):
+        return ""
+    return (f'<div style="background:#fff;border:1px solid {LINE};border-radius:14px;padding:12px 14px;margin-top:10px">'
+            f'<div style="font-size:14px;font-weight:700;margin-bottom:6px">💬 ההודעה המלאה של המנטור · {html.escape(t["symbol"])}'
+            f'{_mentor_side(t)}</div>'
+            f'<div dir="auto" style="white-space:pre-wrap;font-size:14px;line-height:1.5;color:#16181d">{html.escape(t["mentor_text"])}</div></div>')
 
 
 def card_html(t, account, cid=None, mode="sim"):
@@ -286,18 +306,73 @@ class AtlasMail:
             q = self.atlas._get("mentor_mails", []) or []
             if not q:
                 return
+            q, held = self._mentor_settle(q, now, s)
+            if not q:
+                if held != (self.atlas._get("mentor_mails", []) or []):
+                    self.atlas._set("mentor_mails", held)
+                return
             # (1.512: a message that waits for the owner's decision goes at once, quiet hours or not, with its buttons: it
             #  waits an hour at most; and even when his messages' mails are off)
             # (1.527: a message not understood goes at once too ("urgent"): its text is the owner's to read now)
             ask = any(m.get("choices") or m.get("urgent") for m in q)
             if can and not ask and s["mentor_msgs"] and (self.quiet_now(now, s, "_live") or now - max(m["ts"] for m in q) < self.MENTOR_GATHER):
                 return
-            self.atlas._set("mentor_mails", [])
+            self.atlas._set("mentor_mails", held)
         if not s["mentor_msgs"]:
             q = [m for m in q if m.get("choices") or m.get("urgent")]
         if not (q and can):
             return
         self.n._attempt(lambda: self.n.send(*self.mentor_mail(q)), "atlas mentor")
+
+    MENTOR_SETTLE = 90  # (1.530, item D) seconds a message being done waits for its outcome before its mail goes anyway
+
+    POS_WAIT = 120  # (1.530) seconds a message that opened / closed a position waits for its position mail
+
+    def _mentor_settle(self, q, now, s=None):
+        """(1.530, item D) His messages' mails with what the system did: one sent to be done ("go" / "running" when it came)
+        waits until it is done / skipped / failed / armed (MENTOR_SETTLE seconds at most), then goes with its outcome. One
+        mail per message: a later one of the same message (its buttons, when it came to wait for the owner) takes its
+        place. One that opened or closed a position: no mail of its own, the position mail has his full message (the
+        owner: "שזה יהיה מחובר"); none queued for it in POS_WAIT seconds (mails off, not filled yet): its own, with the
+        outcome. (ready, held)."""
+        s = s or {}
+        M = getattr(self.atlas, "mentor", None)
+        last = {}
+        for i, m in enumerate(q):
+            if m.get("id"):
+                last[m["id"]] = i
+        ready, held = [], []
+        for i, m in enumerate(q):
+            if m.get("id") and last[m["id"]] != i:
+                continue  # (the same message's later mail goes instead)
+            if M is not None and m.get("id") and not m.get("choices") and not m.get("urgent"):
+                try:
+                    st, out = M.outcome(m["id"])
+                except Exception as e:
+                    log.warning("mentor outcome: %s", e)
+                    st, out = None, ""
+                if (m.get("status") in ("go", "running") and st in ("go", "running")
+                        and now - (m.get("held_from") or m["ts"]) < self.MENTOR_SETTLE):
+                    held.append(m)
+                    continue
+                if st == "done" and self._mentor_position(M, m["id"]):
+                    kinds = ((self.atlas._get("mentor_pos_mail", {}) or {}).get(m["id"]) or {}).get("kinds") or []
+                    if any(s.get(k + "_live", True) for k in kinds):
+                        continue  # (its position mail carries it: none of its own)
+                    if now - m["ts"] < self.POS_WAIT:
+                        held.append(m)
+                        continue
+                if st and st != "info":  # (information: as it was)
+                    m = {**m, "status": st, "outcome": out}
+            ready.append(m)
+        return ready, held
+
+    @staticmethod
+    def _mentor_position(M, sig_id):
+        """(1.530) His message opened a position (an entry, an add, a flip's) or sold of one (an exit, a reduce)."""
+        sig = M._state()["signals"].get(sig_id) or {}
+        r = sig.get("result") or {}
+        return bool(r.get("order") or r.get("sold") or r.get("orders"))
 
     def _tick_mode(self, now, can, s, mode, sfx):
         """One mode's mails, by its own settings and its own quiet hours: in them nothing of this mode goes
@@ -427,7 +502,7 @@ class AtlasMail:
         label = "סימולציה" if mode == "sim" else "כסף אמיתי"
         td = f'style="padding:8px 0;border-top:1px solid {LINE}"'
         rows = "".join(
-            f'<tr><td {td}><b>{html.escape(t["symbol"])}</b> · {html.escape(strategy_name(t["strategy"]))}<br>'
+            f'<tr><td {td}><b>{html.escape(t["symbol"])}</b>{_mentor_side(t)} · {html.escape(strategy_name(t["strategy"]))}<br>'
             f'<span style="color:{MUTED};font-size:12px">{_ltr(_money(t["entry"]))} ← {_ltr(_money(t["exit"]))} · {t.get("days", "–")} ימים</span></td>'
             f'<td {td}>{WHY.get(t.get("why"), t.get("why") or "")}</td>'
             f'<td style="padding:8px 0;border-top:1px solid {LINE};font-weight:700;color:{GOOD if t["pnl"] >= 0 else BAD}">'
@@ -437,6 +512,7 @@ class AtlasMail:
 <div style="color:{MUTED};font-size:14px">{"רווח" if total >= 0 else "הפסד"} · {len(trades)} {"טרייד" if len(trades) == 1 else "טריידים"} · {label}</div>
 <div style="font-size:44px;font-weight:800;color:{color};margin:6px 0">{_ltr(_money(total, signed=True))}</div></div>
 <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px;font-size:14px">{rows}</table>"""
+        body += "".join(_mentor_said(t) for t in trades)  # (1.530: his exit's full message, as the entry's mail has it)
         mark = "✅" if total >= 0 else "❌"
         subject = (f"{mark} {trades[0]['symbol']} {_iso(_money(total, signed=True))}" if len(trades) == 1
                    else f"{mark} {len(trades)} עסקאות נסגרו · {_iso(_money(total, signed=True))}") + _real(mode)
@@ -647,13 +723,17 @@ class AtlasMail:
         tz = ZoneInfo(self.n.cfg.timezone)
         ST = {"unclear": "❓ לא הובן", "go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
               "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה",
-              "running": "⚙️ מבוצע אוטומטית"}
+              "running": "⚙️ מבוצע אוטומטית", "skipped": "⏭️ לא בוצע", "queued": "🌙 בתור לפתיחת המסחר", "expired": "⌛ פג תוקף",
+              "sent": "📤 נשלח לביצוע"}
         cards = []
         for m in msgs:
             when = dt.datetime.fromtimestamp(m["ts"], tz).strftime("%H:%M")
             text = html.escape(m.get("text") or "").replace("\n", "<br>")
             meta = " · ".join(x for x in (ST.get(m.get("status"), ""), html.escape(m.get("what") or "") if m.get("status") != "info" else "",
-                                          html.escape(m.get("why") or "")) if x)
+                                          html.escape(m.get("why") or "") if not m.get("outcome") else "") if x)
+            if m.get("outcome"):  # (1.530, item D: what the system did with it)
+                meta += f'<div style="color:#212529;font-size:13px;margin-top:4px"><b>מה נעשה:</b> {html.escape(m["outcome"])}</div>'
+
             cards.append(f'<div style="background:#fff;border:1px solid {LINE};border-radius:12px;padding:14px 16px;margin:0 0 10px">'
                          f'<div style="font-size:12px;color:{MUTED};margin-bottom:6px">{when}{" · " + html.escape(m["author"]) if m.get("author") else ""}'
                          f'{" · <b>" + html.escape(m["symbol"]) + "</b>" if m.get("symbol") else ""}</div>'

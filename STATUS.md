@@ -1,8 +1,41 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.529. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.530. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.530 (09.12.2026): the mentor, items B, C, D (the owner's yes, 09.12)
+- B (live, real money; each only mailed, nothing done): an exit / a reduce with "?" or "האם"; naming both sides; with
+  "חוץ מ" / "מלבד" / "בלי <instrument or lot>"; with a condition ("אם", "רק אם", "במידה", "במקרה ש", "ברגע ש", "בתנאי ש")
+  and no price of it (his armed exits at a price, "XLAB מתחת 3.8 אסגור", stay as they were); "הייתי" + a close verb.
+  His first-person past ("סגרתי", "מימשתי") is information only with "אתמול" / "שבוע שעבר"; his same-day quick lines
+  ("IONQ יצאתי", "ביטקוין סגרתי") stay copied trades (the coordinator's confirmation). A line of instruments alone
+  ("יש לסגור:\nזהב\nנסדק") counts them: two or more, not understood.
+- B, after the chaos review of 1.530 (his real exits of 1.529 must still go): his words are read where they bind. A
+  side kept ("הלונג נשאר", "ולחכות ללונג", "השוק הפך ללונג", "לונגים מחזיקים") is not closed: only the other side is
+  ("זהב שורטים החוצה, לונגים מחזיקים": the shorts only; it closed all gold before). "גם לונג וגם שורט" / "שני הצדדים":
+  all. Both sides bound to the verb, or only the kept side said: not understood. A condition / a question counts in the
+  exit verb's own sentence only; "אם תרצו" (his permission) and "לא ברור אם" (his doubt) never. "שורט אחרון" is the last
+  short. "אתמול" / "שבוע שעבר" of a lot ("מאתמול", "העסקה של אתמול", "משבוע שעבר") never makes his report information.
+- C (SHADOW, never an order): the multi-instrument splitter (`mentor_multi.py`). For each message not understood that
+  names two instruments or more, what it WOULD do is kept (atlas_kv `mentor_multi`), with the owner's label (✓ נכון /
+  בטוח יותר / ⚠️ מוסיף סיכון) on the mentor tab's card. All or nothing per message: any red flag (an exclusion, his
+  report or "הייתי" or "אתמול", a condition, a question, "מי שרוצה", an entry / add / flip, both sides, a side word not
+  right before its instrument, one level or a lot count for a list, "גם" / "כנ"ל" after a reduce or a count, two
+  actions on one instrument, an instrument with no words of its own, a negation beside one) and all of it is mailed.
+  The chaos review's 56 cases and the designer's 71: 0 adding risk, 85 of 127 exactly as he means, the rest mailed.
+  Its first case: tonight's "לונגים זהב נסדק החוצה. נמתין עם השאר" (would close both longs).
+  - The verdict rule, set now, before its data: at least 20 such messages, over at least 14 days, all labelled by the
+    owner and none labelled as adding risk: then the owner is asked whether to switch it on. Never by itself.
+- D: each of his messages' mails says what was done ("מה נעשה"): per order the symbol, long / short, the shares, the
+  fill (or the limit while it waits at IBKR), his stop and our trailing %, the target; armed: at what price of his
+  and until when; nothing done: why. A message being done (go / running when it came) waits for its outcome, 90
+  seconds at most. Not understood and the owner's decisions go at once, as before. One mail per message.
+- D, the owner ("שזה יהיה מחובר", one mail per message): a message that opened or sold of a position (an entry, an add,
+  an exit, a reduce) sends no mail of its own: its position mail carries it. The open mail had his full message
+  (1.524); now his exit's / reduce's close mail has it too, with the side ("· חלקי" for a reduce). No position mail
+  queued for it within 120 seconds (not filled yet, its mails off): his message's own mail goes, with "מה נעשה".
+  Armed / skipped / queued / a stop moved: his message's one mail with "מה נעשה". Information: as it was.
 
 ## 1.529 (09.12.2026): his template with his own plan words enters (the owner's yes, 09.12, real money)
 - His real message of 09.12 21:17 ("זהב שורט לימיט לכניסה ... לימיט 3748, STOP 3786, טייק פרופיט 3220 ... נממש
@@ -10,8 +43,7 @@ portfolio value until then.
   ("נממש", "נסגור", "נצמצם", "נקבע רווח") and his reports in the past ("מימשנו", "סגרתי", "סגרנו") are left out and the
   template enters; an order word ("יש לסגור", "סוגרים", "ממשים", "החוצה", "לצמצם") there still makes it not
   understood (mail only). That message now arms a sell limit at his 3748 (his gold basis), stop 3786, target 3220,
-  never at the market (a replay test). B (more parse fixes), C (the multi-instrument splitter, shadow) and D (the
-  mail's outcome) follow as 1.530.
+  never at the market (a replay test). B, C and D: 1.530, above.
 
 ## 1.528 (09.12.2026): a mentor message not understood is only mailed (the owner's yes, 09.12, real money)
 - The owner: "כן, להסיר את הידוק הסטופ ורק לשלוח מייל". A message not understood (two instruments each with an
