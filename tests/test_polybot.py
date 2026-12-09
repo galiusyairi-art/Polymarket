@@ -17777,7 +17777,9 @@ class PaperTestsTest(unittest.TestCase):
                   # (1.513: its money in, a toast with a cash register's sound, from anywhere on the page)
                   "function drbWinToasts(", "function playKaching(", "try { drbWinToasts(s); }", "🐸 דרביט הכניס כסף",
                   # (1.514: with the browser's tab hidden too: its own look every minute)
-                  "async function drbHiddenLook(", "setInterval(drbHiddenLook, 60000)", '"/api/deribit/wins"'):
+                  "async function drbHiddenLook(", "setInterval(drbHiddenLook, 60000)", '"/api/deribit/wins"',
+                  # (1.526: on real money, real money's numbers only, from the day it went on; the research at the bottom)
+                  "function drbRealBars(", "📅 גרף יומי · כסף אמיתי", "🔬 המחקר (על הנייר, ברקע)", 'stripTile("הוראות בכסף אמיתי"'):
             self.assertIn(x, page)
         self.assertIn('"drb": self._drb_wins()', open(os.path.join(root, "engine.py"), encoding="utf-8").read())
         web = open(os.path.join(root, "web.py"), encoding="utf-8").read()

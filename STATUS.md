@@ -1,8 +1,24 @@
 # Polybot: where things stand
 
-Last updated 08.12.2026, at version 1.525. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.526. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.526 (09.12.2026): the Deribit tab, real money only while it is on (the owner's ask, 09.12)
+- With real money on: the strip's fourth tile is the real orders (not the paper's edge); the daily and monthly charts are
+  real money's alone from `first_live`; "what happens" counts the signals since it went on. The research (paper tiles,
+  the paper's daily chart, the signals, the cards) is one section at the very bottom, "🔬 המחקר (על הנייר, ברקע)".
+  Display only. Off: the tab as before.
+
+## The mentor sync project (09.12.2026, research done, build pending the chaos review and the owner's yes)
+- The owner, 09.12: "understand exactly what he says and do it at once, everything automatic", and NO paid model.
+- Replay of his 46 messages (03.12-08.12; nothing earlier exists): 4 of 39 trading messages fully in sync, 23
+  mismatches; today's parser still misreads 11 (triggers and his sell limit entered at market, "יש לצמצם/לממש חצי",
+  "עסקה לונג אחרונה" and "N עסקאות" as full exits, "לוונג", "סיכון קטן" as a quarter, his stop correction as info).
+  Reports: the session's scratchpad sync/reports/ (replay, design, chaos).
+- The plan (free): a mirror book of his own lots, a grammar of his vocabulary, "an exit / reduce / stop never opens",
+  every waiting path a fixed automatic choice, triggers and limits armed, stock shorts with a shortable check, a mail
+  for a message the grammar doesn't know; go only when all 46 replay right.
 
 ## 1.525 (08.12.2026): the mentor's entry mail says long or short, and his full message (the owner's ask, 08.12)
 - Subject "📉 GLD · שורט · כסף אמיתי" / "📈 TQQQ · לונג …", a side badge, "through GLD on GOLD" for a fund, and his

@@ -409,6 +409,8 @@ class Deribit:
                         "settled": len(done), "wins": wins, "to_redeem": round(to_redeem, 2),
                         "paper_dollars": round(sum(x for _, x in paper), 2), "paper_n": len(paper),
                         "signals": len(sig), "signals_today": sig_today, "signals_open": len(sig) - len(settled),
+                        # (1.526: the signals since real money went on, each a real buy tried: the tab's real-money part)
+                        "signals_live": sum(1 for r in sig if s.get("first_live") and r[1] >= s["first_live"]),
                         "per_day": round(len(sig) / max(1.0, (now - sig[0][1]) / 86400), 2) if sig else 0.0,
                         "mean_cents": None if m_all is None else round(m_all * 100, 2), "t_cluster": None if t_all is None else round(t_all, 2)},
             "daily": series(day)[-45:], "monthly": series(mon),
