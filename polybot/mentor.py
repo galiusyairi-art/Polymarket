@@ -707,9 +707,9 @@ def describe(p):
         nums = [f"סיכון {p['risk_pct']:g}%" if p.get("risk_pct") else "", _his_stop_words(p),
                 f"יעד {p['tp'] or p['tp_pts']:g}" if p.get("tp") or p.get("tp_pts") else ""]
         return f"כניסה בלי סימבול ({' · '.join(x for x in nums if x) or 'בלי מספרים'}): {NO_SYMBOL}"
-    if p["kind"] == "unclear":  # (1.527: never opens; an exit / a stop word tightens what we hold there)
+    if p["kind"] == "unclear":  # (1.528, the owner: never opens, never tightens: only the urgent mail)
         return (f"❓ לא הובן · {', '.join(p.get('symbols') or [sym])}: {p.get('review') or 'לא ברור מה לעשות'}"
-                + (" · לא נפתח כלום; הסטופים של מה שמוחזק שם מהודקים" if p.get("exitish") else " · לא נפתח כלום"))
+                + " · לא נעשה כלום, נשלח מייל")
     said = f" (הסימבול מההודעה הקודמת שלו: {PROXY_NAMES.get(p['assumed'], p['assumed'])})" if p.get("assumed") else ""
     if p["kind"] == "cancel":
         side = (" השורט" if p["side"] == "short" else " הלונג") if p.get("side_said") else ""
@@ -919,9 +919,8 @@ class Mentor:
                 if p.get("note") == "not_caught":
                     self._not_caught(st, sig, now, ctx)
             elif p["kind"] == "unclear":
+                # (1.528, the owner: "להסיר את הידוק הסטופ ורק לשלוח מייל": nothing is done, only the urgent mail)
                 sig.update(status="unclear", why=p.get("review") or "לא ברור מה לעשות")
-                if p.get("exitish") and p.get("symbol") and S.get("mentor_on", True):
-                    sig["tighten"] = True
             elif p["asset"] == "future":
                 sig.update(status="unsupported", why="חוזה בלי קרן: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין, "
                            "אתריום, נאסד\"ק, S&P, דאו, ראסל ונפט כן, דרך ה-ETF)")
@@ -1293,7 +1292,7 @@ class Mentor:
         try:
             U = self.a._get("mentor_unclear", []) or []
             U.append({"id": sig["id"], "ts": now, "text": (sig.get("text") or "")[:2000], "why": sig.get("why"),
-                      "symbol": sig.get("symbol"), "tighten": True})
+                      "symbol": sig.get("symbol"), "tighten": False})
             self.a._set("mentor_unclear", U[-200:])
             with self.a.mentor_mail_lock:
                 q = self.a._get("mentor_mails", []) or []
@@ -1529,12 +1528,10 @@ class Mentor:
                     if dist is None or not self.HIS_PCT[0] <= dist <= self.HIS_PCT[1]:
                         # (past the price now (a misread, oil's cents, a level of his already gone), or nearer / further
                         #  than HIS_PCT: not understood; never an exit: the trailing stop tightened (_tight_level), only closer)
-                        tl, how = self._tight_level(o, price, k, now)
-                        ib = self._move_ibkr(o, tl, price, k, now, lambda: gw or self.a._gateway())
-                        gw = ib.get("gw") or gw
+                        # (1.528, the owner: nothing he didn't say: the stop stays where it is, only the urgent mail)
                         where = ("כבר מעבר למחיר" if dist is None or dist < 0.1 else
                                  f"{dist:.2f}% מהמחיר, מחוץ לטווח {self.HIS_PCT[0]:g}-{self.HIS_PCT[1]:g}%")
-                        odd.append(f"{o.get('filled'):g}: הרמה שלו ({level_u:,.2f}) {where}: הודק {how} ({ib['said']})")
+                        odd.append(f"{o.get('filled'):g}: הרמה שלו ({level_u:,.2f}) {where}: הסטופ לא הוזז")
                         continue
                     old, old_u = o.get("his_stop"), (px.get("stop") if px else None)
                     if (old and (level - old) * k < -1e-9) or (old_u and (level_u - old_u) * k < -1e-9):
@@ -1551,8 +1548,8 @@ class Mentor:
             finally:
                 self.a._set("ibkr", st_ib)
         if odd:
-            return {"status": "unclear", "why": "רמת סטופ לא סבירה, לא הובן (הודק במקום): " + "; ".join(odd + moved + kept),
-                    "moved": len(moved), "tightened": len(odd)}
+            return {"status": "unclear", "why": "רמת סטופ לא סבירה, לא הובן (לא נעשה כלום, נשלח מייל): " + "; ".join(odd + moved + kept),
+                    "moved": len(moved), "unclear_lots": len(odd)}
         if not moved:
             return {"status": "skipped", "why": "; ".join(kept) or "אין מחיר כניסה שלו לחשב ממנו את הסטופ"}
         return {"status": "done", "why": "הסטופ שלו הוזז: " + "; ".join(moved + kept), "moved": len(moved)}

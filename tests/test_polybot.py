@@ -10691,20 +10691,19 @@ class Mentor1522Test(unittest.TestCase):
             self.assertEqual((mv["status"], len(gw.modified)), ("done", n))
             self.assertIn("נשאר", mv["why"])
 
-    def test_by_itself_a_level_past_the_price_only_tightens(self):
+    def test_by_itself_a_level_past_the_price_is_only_mailed(self):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)
             self._gold_long(A, gw, t0)
             A.quotes["GLD"] = {"price": 383.0, "ts": t0 + 60, "bars": [], "source": "ibkr"}  # (under his entry)
+            n = len(gw.modified)
             mv = A.mentor.receive("זהב STOPים לכניסה", "Raz Gamliel", now=t0 + 60, run=False)
             mv = A.mentor._run_move(mv["id"], mv, dict(A.mentor._state()["signals"]), None, t0 + 60)
-            # (1.527: never waits, never exits, his level not kept. The chaos review: past the price is not understood
-            #  (said, mailed at once); under his entry, IBKR's trailing stop to half its distance now (it may be at
-            #  380.42: 1.19% under 385), its trailing amount that distance, never under GLD's floor)
+            # (1.527: never waits, never exits, his level not kept. Past the price is not understood (said, mailed at
+            #  once). 1.528, the owner: nothing he didn't say: the stop stays, only the mail)
             self.assertEqual(mv["status"], "unclear", mv.get("why"))
-            self.assertIn("הודק", mv["why"])
-            self.assertEqual(gw.modified[-1][1]["trailStopPrice"], round(383.0 - (383.0 - 380.42) / 2, 2))
-            self.assertEqual(gw.modified[-1][1]["trailingPercent"], round((383.0 - 381.71) / 383.0 * 100, 2))
+            self.assertIn("לא הוזז", mv["why"])
+            self.assertEqual(len(gw.modified), n)
             self.assertTrue(any(u["id"] == mv["id"] for u in A._get("mentor_unclear")))
             self.assertTrue([m for m in A._get("mentor_mails") if m["id"] == mv["id"] and m.get("urgent")])
             self.assertIsNone(A.mentor._his_past(self._rec(A, "GLD"), 383.0, t0 + 61))  # (nothing sold)
@@ -10723,10 +10722,9 @@ class Mentor1522Test(unittest.TestCase):
                                   now=t0 + 60, run=False)
             mv = A.mentor._run_move(mv["id"], mv, dict(A.mentor._state()["signals"]), None, t0 + 60)
             # (1.527: his first two are ours and his-x; ours of them only, nothing waits. His level, 20 points over his
-            #  entry, is past the price now (386.83 > 386.5): the chaos review, not understood, ours tightened instead
-            #  (in profit: to its entry))
-            self.assertEqual((mv["status"], mv["result"]["moved"], mv["result"]["tightened"]), ("unclear", 0, 1), mv.get("why"))
-            self.assertEqual(gw.modified[-1][1]["trailStopPrice"], 385.0)
+            #  entry, is past the price now (386.83 > 386.5): the chaos review, not understood; 1.528, the owner: only mailed)
+            self.assertEqual((mv["status"], mv["result"]["moved"], mv["result"]["unclear_lots"]), ("unclear", 0, 1), mv.get("why"))
+            self.assertIn("לא הוזז", mv["why"])
 
     def test_ibkrs_no_to_a_change(self):
         from polybot.ibkr import IbGateway
@@ -21450,7 +21448,7 @@ class Mentor1527Test(unittest.TestCase):
             self.assertEqual(c["status"], "skipped")
             self.assertEqual((gw.markets, gw.limits), ([], []))
 
-    def test_not_understood_tightens_never_exits(self):
+    def test_not_understood_is_only_mailed(self):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._setup(tmp)
             self._proxy_prices(A, {"GC=F": 3800.0}, beta=1.0, now=t0)
@@ -21461,14 +21459,12 @@ class Mentor1527Test(unittest.TestCase):
             self._fill_all(A, gw, t0 + 30)
             A.quotes["GLD"] = {"price": 346.0, "ts": t0 + 60, "bars": [], "source": "ibkr"}
             s = A.mentor.receive("זהב טרייל סטופ 10 נקודות @everyone", "Raz Gamliel", now=t0 + 60, run=False)
-            self.assertEqual((s["status"], s.get("tighten")), ("unclear", True))
-            o = dict(self._rec(A, "GLD"))
-            _, may = A.mentor._trail_may(o, 346.0, 1)
-            A.mentor._run_tighten(s["id"], s, t0 + 60)
-            # (the chaos review: never 0.5% from the price: at its entry, not in profit: half the trailing stop's distance)
-            self.assertEqual(gw.modified[-1][1]["trailStopPrice"], round(346.0 - (346.0 - may) / 2, 2))
+            # (1.528, the owner: "להסיר את הידוק הסטופ ורק לשלוח מייל": nothing done, the urgent mail only)
+            self.assertEqual(s["status"], "unclear")
+            self.assertFalse(s.get("tighten"))
+            self.assertIn("לא נעשה כלום", s["what"])
+            self.assertEqual(gw.modified, [])
             self.assertEqual((gw.markets, gw.limits), ([], []))
-            self.assertIn("הודקו", A.mentor._state()["signals"][s["id"]]["tightened"])
             self.assertEqual(A._get("mentor_mails")[-1]["urgent"], True)
 
     def test_a_stocks_short_never_beside_atlas_and_atlas_never_beside_it(self):
@@ -21586,7 +21582,7 @@ class Mentor1527ChaosTest(unittest.TestCase):
     def _quiet(self, A, gw, n):
         self.assertEqual((len(gw.markets), len(gw.limits), len(gw.mentor_orders)), n)
 
-    def test_b1_an_exit_naming_two_on_two_lines_only_tightens(self):
+    def test_b1_an_exit_naming_two_on_two_lines_is_only_mailed(self):
         from polybot.mentor import parse
         for t in ("נסדק ממשיכים להחזיק\nזהב יש לסגור", "נסדק נשאר\nזהב יש לסגור את הלונג",
                   "זהב מחזיקים\nנסדק יש לצמצם חצי", "נסדק\nיש להזיז סטופ לכניסה\nזהב מחזיקים",
@@ -21611,10 +21607,9 @@ class Mentor1527ChaosTest(unittest.TestCase):
             for i, text in enumerate(("נסדק ממשיכים להחזיק\nזהב יש לסגור", "נסדק חזק היום\nזהב החוצה",
                                       "נסדק מעולה\nזהב לחתוך בחצי", "נסדק נראה חזק היום\nזהב:\nיש לסגור")):
                 s = self._run(A, text, t0 + 200 + i)
-                self.assertEqual((s["status"], s.get("tighten")), ("unclear", True), text)
+                self.assertEqual(s["status"], "unclear", text)
+                self.assertFalse(s.get("tighten"), text)  # (1.528: only mailed)
                 self._quiet(A, gw, n)  # (was: TQQQ sold)
-            A.mentor._run_tighten(s["id"], s, t0 + 200)
-            self._quiet(A, gw, n)  # (tightened: never a sale)
 
     def test_b2_his_template_with_an_exits_words_is_not_understood(self):
         from polybot.mentor import parse
@@ -21630,7 +21625,7 @@ class Mentor1527ChaosTest(unittest.TestCase):
             n = self._two(A, gw, t0)
             s = self._run(A, "זהב לונג, ביעד הראשון נממש חצי\nכניסה מיידית\nSTOP\n3700\nטייק פרופיט\n3900", t0 + 200)
             self.assertEqual(s["status"], "unclear")
-            A.mentor._run_tighten(s["id"], s, t0 + 200)
+            self.assertFalse(s.get("tighten"))  # (1.528: only mailed)
             self._quiet(A, gw, n)  # (was: half of GLD sold)
 
     def test_b3_his_stop_hit_only_as_he_says_it(self):
@@ -21694,7 +21689,7 @@ class Mentor1527ChaosTest(unittest.TestCase):
             r = move("זהב יש לעדכן סטופ ל 3720", t0 + 300)  # (further than his last: kept)
             self.assertEqual((r["status"], recs()), ("skipped", moved), r.get("why"))
             self.assertIn("נשאר", r["why"])
-            r = move("זהב יש לעדכן סטופ ל 2000", t0 + 400)  # (47% away, outside HIS_PCT: not understood, tightened)
+            r = move("זהב יש לעדכן סטופ ל 2000", t0 + 400)  # (47% away, outside HIS_PCT: not understood, only mailed)
             self.assertEqual(r["status"], "unclear", r.get("why"))
             self.assertTrue(all(x[2] == 3760.0 for x in recs()))
             self.assertTrue([u for u in A._get("mentor_unclear") if u["id"] == r["id"]])

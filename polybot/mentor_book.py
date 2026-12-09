@@ -220,7 +220,7 @@ class Book:
                     w["cancel"].append(x["id"])
             w["said"] = "לא נתפס: הממתינה שלו בוטלה" if w["cancel"] else "לא נתפס"
         elif k == "unclear":
-            w["tighten"] = bool(sig.get("exitish") and sig.get("symbol"))
+            w["tighten"] = False  # (1.528, the owner: a message not understood is only mailed)
             w["said"] = "לא הובן"
         return w
 

@@ -1,10 +1,20 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.527. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.528. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## 1.527 (09.12.2026): the mentor, in sync with what he says (the owner's rules of 09.12, real money; NOT pushed yet)
+## 1.528 (09.12.2026): a mentor message not understood is only mailed (the owner's yes, 09.12, real money)
+- The owner: "כן, להסיר את הידוק הסטופ ורק לשלוח מייל". A message not understood (two instruments each with an
+  action, a question, a template with an exit word, a stop level past the price or outside HIS_PCT) now does nothing:
+  no stop is tightened, nothing opens or closes; the urgent "❓ לא הובן" mail goes at once with his full text, and it
+  is kept in `mentor_unclear`. `_tighten` / `_tight_level` stay in the code, unused by the live path.
+- Open: the relay (his Android phone) was offline from 09.12 01:41; the owner reconnected it at about 21:00. His
+  messages of 09.12 never reached the system (no mails, no trades).
+- Open idea, not built (the owner asked "can't it understand exactly?"): split a message naming two instruments into
+  one action each. His 46 real messages have no such case; to be checked with a team before any build.
+
+## 1.527 (09.12.2026): the mentor, in sync with what he says (the owner's rules of 09.12, real money; pushed 09.12)
 - Stage 1, LIVE (only what takes risk away): one grammar of his words (`mentor.parse`, his 46 messages and the chaos
   review's 60 phrasings as tests). An exit / reduce / stop moved / cancel never opens (every verb form; "יש לצמצם חצי" /
   "לממש חצי" = half of each lot of his we hold, "להפחית לשליש" keeps a third; we hold none: nothing). His lots by his
@@ -61,7 +71,7 @@ portfolio value until then.
   the paper's daily chart, the signals, the cards) is one section at the very bottom, "🔬 המחקר (על הנייר, ברקע)".
   Display only. Off: the tab as before.
 
-## The mentor sync project (09.12.2026, research done; built in 1.527, above: not pushed, waits for the owner's yes)
+## The mentor sync project (09.12.2026, research done; built and pushed in 1.527, above)
 - The owner, 09.12: "understand exactly what he says and do it at once, everything automatic", and NO paid model.
 - Replay of his 46 messages (03.12-08.12; nothing earlier exists): 4 of 39 trading messages fully in sync, 23
   mismatches; today's parser still misreads 11 (triggers and his sell limit entered at market, "יש לצמצם/לממש חצי",
