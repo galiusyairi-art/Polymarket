@@ -84,6 +84,33 @@ PROXY_NAMES = {"GOLD": "זהב", "BTC": "ביטקוין", "ETH": "אתריום",
 # (1.512) An underlying's price now from a fund IBKR streams in real time (Yahoo's gold and NASDAQ futures are ~10 minutes
 # late): the fund's price x the underlying's own ratio to it, measured at one moment (RATIO_EVERY)
 UNDER_LIVE = {"GC=F": "GLD", "NQ=F": "QQQ", "ES=F": "SPY", "YM=F": "DIA", "RTY=F": "IWM", "CL=F": "USO"}
+# (1.527) His gold is spot (the CFD his platform shows), not the futures: GC=F is CARRY over it (the 08-09.12.2026 messages
+# fit 0.586-0.639%: 08.12 "טריגר 3804 לא נתפס, הגענו עד 3802" while GC=F's high was 3826.3; 07.12's 3784 trigger filled;
+# 07.12 his STOP at 3804 untouched while GC=F/1.0058 touched it). His price = the future's / (1 + CARRY). Fitted on
+# GC=F as Yahoo quoted it on 07-09.12.2026: the February 2027 contract (GCG27, the most active since late November; the
+# December contract, days from its expiry, carries ~0), ~2.3 months out (0.64% is ~3.4% a year). Yahoo moves GC=F to
+# April around late January: the carry then about doubles, fit it again (carry_watch() says when the measured carry
+# drifts). The other futures: no evidence yet, none.
+CARRY = {"GC=F": 0.0064}
+CARRY_DRIFT = 0.0025  # (1.527) GC=F over its live fund (GLD) this much off its first measure: the carry moved (a roll), said
+
+
+def under0(rec, ysym=None):
+    """(1.527, the chaos review) An underlying's price kept on a record ({"under", "basis"}: a lot's proxy, a signal's
+    ref) on his basis: one from before the carry (no "basis": GC=F's own price) converted when read. His levels (stop,
+    target) were always his own numbers: never converted."""
+    if not rec or not rec.get("under"):
+        return None
+    if rec.get("basis") == "his":
+        return rec["under"]
+    return his_px(ysym or rec.get("symbol"), rec["under"])
+
+
+def his_px(ysym, price):
+    """(1.527) An underlying's price on his basis (gold's spot from GC=F)."""
+    return price / (1 + CARRY.get(ysym, 0.0)) if price else price
+
+
 # A measured beta is kept within these (a daily close's hour differs between the ETF and its underlying, crypto's
 # especially, which pulls the slope down; the three 2x funds are 2x by construction, GDX's is the miners' own)
 BETA_BOUNDS = {"GDX": (0.8, 3.0), "GLD": (0.8, 1.2), "BITX": (1.5, 2.5), "ETHU": (1.5, 2.5), "AGQ": (1.5, 2.5),
@@ -92,7 +119,7 @@ BETA_BOUNDS = {"GDX": (0.8, 3.0), "GLD": (0.8, 1.2), "BITX": (1.5, 2.5), "ETHU":
 # Futures and crypto he trades in his futures channel: recognised; the four above traded through their ETF, the rest not
 # yet (the indices, oil).
 ASSETS = {"ביטקוין": "BTC", "ביטקויין": "BTC", "ביטכוין": "BTC", "אתריום": "ETH", "את'ריום": "ETH", "זהב": "GOLD",
-          "כסף מתכת": "SILVER", "נסדק": "NASDAQ", "נאסדק": "NASDAQ", 'נאסד"ק': "NASDAQ", "נסדאק": "NASDAQ",
+          "כסף מתכת": "SILVER", "נסדק": "NASDAQ", "נאסדק": "NASDAQ", "נאסדאק": "NASDAQ", 'נאסד"ק': "NASDAQ", "נסדאק": "NASDAQ",
           "אס אנד פי": "SPX", "אסנדפי": "SPX", "אס אנד פי 500": "SPX", "דאו": "DOW", "דאו ג'ונס": "DOW", "ראסל": "RUSSELL",
           "נפט": "OIL"}
 FUTURES = {"BTC", "ETH", "GOLD", "SILVER", "NASDAQ", "SPX", "DOW", "RUSSELL", "OIL", "ES", "MES", "NQ", "MNQ", "YM",
@@ -104,7 +131,8 @@ NOT_TICKERS = {"STOP", "TP", "SL", "EVERYONE", "HERE", "ATH", "ATL", "EMA", "SMA
                "RR", "R", "BE", "TO", "AT", "HOD", "LOD", "PT"}
 NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 SIZES = (("שני שליש", 2 / 3), ("כמות כפולה", 2.0), ("כפולה", 2.0), ("כמות מלאה", 1.0), ("מלאה", 1.0),
-         ("חצי", 0.5), ("שליש", 1 / 3), ("שלי ש", 1 / 3), ("רבע", 0.25), ("קטנה", 0.25), ("קטן", 0.25))
+         ("חצי", 0.5), ("שליש", 1 / 3), ("שלי ש", 1 / 3), ("רבע", 0.25), ("כמות קטנה", 0.25), ("כמות קטן", 0.25))
+# (1.527: "סיכון קטן סטופ קצר", 07.12.2026, was sized a quarter: a size word counts only bound to "כמות")
 INFO = re.compile(r"למעקב|ראיתם|מחזיק רק|כרגע מחזיק|שימו לב|על הפרק|התרחיש היחיד|חשוב לציין|לא המלצה|ללמידה")
 EXIT = re.compile(r"אסגור|סוגר|סגרתי|יצאתי|יוצא מ|אצא|יציאה מלאה|מוכר הכל|מכרתי הכל|מימשתי הכל|מממש הכל|אממש הכל|סגירה מלאה"
                   # (1.510: "יש לסגור"; never "לסגור מעל 240", a candle's close)
@@ -218,19 +246,220 @@ def size_of(text):
     return None
 
 
+# ---------- 1.527: his vocabulary in every form (the owner, 09.12.2026: "understand exactly what he says, do it at once") ----------
+# The replay of his 46 messages (03-08.12.2026) and 60 phrasings of the chaos review: "שורט נסדק יש לצמצם חצי" was a NEW TQQQ
+# short, "לימיט למכירה ... 49850" a BITX short at once, "טריגר לכניסה / 3784" an entry at once. Read here: every exit /
+# reduce verb in its forms (present, past, future, the infinitive after "יש ל", the plural), pending orders armed, the
+# scope of his lots ("עסקה לונג אחרונה", "2 עסקאות", "שבתוך הכסף משבוע שעבר", "שנכנסה בטריגר"), a negation only right
+# before its verb, the instrument from his first line that names one, and what isn't understood said so ("unclear").
+HB, HE = r"(?<![א-ת])", r"(?![א-ת])"
+_NOT_DAY = r"(?!\s+(?:את\s+)?(?:ה)?(?:יום|שבוע|נר|חודש|שנה|רבעון|מעל|מתחת|גאפ|פער))"  # ("נסגור את יום המסחר": a day's close)
+CLOSE_W = re.compile(
+    HB + r"[וש]?(?:(?:סוגר|סוגרת|סוגרים|סגרתי|סגרנו|אסגור|נסגור|לסגור|לסגר|סגרו|תסגרו|תסגור)" + _NOT_DAY
+    + r"|(?:יוצא|יוצאת|יוצאים|יצאתי|יצאנו|נצא|אצא|צאו|לצאת|תצאו)(?=\s+מ(?:ה)?(?:עסק|פוזיצ|לונג|שורט|חצי|הכל|כל|שליש|רבע)|\s*[,.!:]|\s*$)"
+    + r"|סגירה (?:של|מלאה)|סגירת (?:ה)?(?:עסקה|עסקאות|פוזיציה|פוזיציות)|יציאה מלאה|מוכר הכל|מכרתי הכל|החוצה)" + HE)
+PART_W = re.compile(
+    HB + r"[וש]?(?:מממש|ממשים|מממשים|מימשתי|מימשנו|אממש|נממש|לממש|ממשו|מימוש"
+    + r"|(?:מצמצם|מצמצמים|צמצמתי|צמצמנו|לצמצם|נצמצם|צמצמו)(?!\s+(?:שם\s+)?(?:את\s+)?(?:ה)?סיכון)"  # ("נצמצם שם סיכון": his stop)
+    + r"|מפחית|מפחיתים|הפחתתי|הפחתנו|להפחית|נפחית|אפחית|הפחיתו|מקטין|מקטינים|הקטנתי|להקטין|נקטין|הורדתי"
+    + r"|(?:מוריד|מורידים|להוריד|נוריד)(?!\s+(?:את\s+)?(?:ה)?(?:סטופ|STOP|SL|יעד|טייק|TP|סיכון))"
+    + r"|לחתוך|חותך|חותכים|חתכתי|נחתוך|(?:לקחת|לוקח|לוקחים|לקחתי|ניקח|קחו)\s+רווח|(?:מקבע|מקבעים|לקבע|קיבעתי|נקבע)\s+רווח"
+    + r"|מימוש חלקי)" + HE, re.I)
+ADD_W = re.compile(HB + r"[וש]?(?:הוספה|מוסיף|מוסיפים|אוסיף|הוספתי|נוסיף|להוסיף|מחזיר|מחזירים|אחזיר|החזרתי|להחזיר|מחזק|מחזקים|לחזק|חיזוק)" + HE)
+FLIP_W = re.compile(HB + r"[וש]?(?:הופך|הופכים|להפוך|היפוך|(?:עוברים|עובר|נעבור|לעבור)\s+ל(?:ה)?(?:לונג|שורט))" + HE)
+CANCEL_W = re.compile(HB + r"[וש]?(?:ביטול|מבטל|מבטלים|לבטל|ביטלתי|נבטל|אבטל|בוטל|בוטלה|בטלו)" + HE)
+# (his stop moved: a verb with the word, the word with "ל/ב/על" and a level or his entry, his correction)
+STOP_W = r"(?:סטופ|סטופים|STOP\S*|SL)"
+STOP_V = re.compile(
+    HB + r"[וש]?(?:לעדכן|עדכון|מעדכן|מעדכנים|נעדכן|עדכנו|עדכנתי|עודכן|להזיז|מזיז|מזיזים|הזזת|הזיזו|תזיזו|להעלות|מעלה|מעלים"
+    + r"|להוריד|מוריד|מורידים|להדק|מהדק|מהדקים|לשים|שמים|נשים|להציב|מציבים)\s+(?:את\s+)?(?:ה)?" + STOP_W
+    + r"|" + STOP_W + r"\s*(?:לכל העסקאות\s*|בכל העסקאות\s*)?(?:ל|ב|על|מתחת ל|מעל ל)\s*-?\s*\d"
+    + r"|" + STOP_W + r"\s+ל?כניסה|סטופ לכניסה|ברייק ?איבן|נקודת הכניסה"
+    + r"|" + STOP_W + r"\s+\d+(?:\.\d+)?\s*(?:נקודות|נק'?)\s*(?:מעל|מתחת|מה?כניסה|ב?רווח|ב?הפסד)"
+    + r"|הכוונה הייתה ל?סטופ|הסטופ (?:הוא|הנכון)|תיקון\s*:?.{0,20}סטופ", re.I)
+STOP_FIX = re.compile(r"(?:הכוונה הייתה ל?(?:סטופ|STOP)\s*(?:ב|של|ל)?|(?:ה)?(?:סטופ|STOP) (?:הוא|הנכון(?: הוא)?))\s*-?\s*" + NUM, re.I)
+# (1.527, the chaos review: "סטופ ב 2 העסקאות הראשונות ל 3790": "2" counts his lots, never a level; the scope's words
+#  may stand between his stop word and its level)
+LOTS_W = r"(?:ה)?(?:עסקאות|עסקה|עסקת|פוזיציות|פוזיציה|כניסות|כניסה)"
+SCOPE_PH = (r"(?:(?:ב|של|ל|על)\s*)?(?:כל\s+)?(?:\d{1,2}\s+)?" + LOTS_W
+            + r"(?:\s+(?:ה)?(?:ראשונות|ראשונה|אחרונות|אחרונה|הקודמות|הקודמת|לונג|שורט|הפתוחות|הפתוחה))*")
+STOP_LEVEL = re.compile(STOP_W + r"\s*(?:" + SCOPE_PH + r"\s*)?(?:ל|ב|על|מתחת ל|מעל ל)\s*-?\s*" + NUM
+                        + r"(?!\s*(?:נקודות|נק'?|%|אחוז|" + LOTS_W + r"))", re.I)
+TP_SET = re.compile(r"(?:לעדכן|עדכון|מעדכן|נעדכן|להזיז|מזיז|להעלות|מעלה|מעלים|להוריד|מוריד|מורידים)\s+(?:את\s+)?(?:ה)?"
+                    r"(?:יעד|טייק(?: פרופיט)?|TP)\s*(?:ל|ב)?\s*-?\s*" + NUM, re.I)
+TP_OFF = re.compile(r"(?:ביטול|מבטל|מבטלים|לבטל|בוטל)\s+(?:את\s+)?(?:ה)?(?:יעד|טייק|TP)", re.I)
+TRIG_MOVE = re.compile(r"(?:ה)?טריגר\s+(?:הוזז|זז|מוזז|עודכן|עובר)\s*(?:ל|ב)?\s*-?\s*" + NUM
+                       + r"|(?:להזיז|מזיז|מעדכן|לעדכן|מזיזים)\s+(?:את\s+)?(?:ה)?טריגר\s*(?:ל|ב)?\s*-?\s*" + NUM)
+NOT_CAUGHT = re.compile(r"לא\s+(?:נתפס|נתפסה|התמלא|התמלאה|הופעל)")
+# (1.527, the chaos review: "אם הסטופ נתפס, נכנס שוב", "לבטל אם לא נתפס": a condition, never a fact of now)
+COND = re.compile(r"(?<![א-ת])(?:ו?אם|במידה\s*ו|במקרה\s*ש|ברגע\s*ש|כשה?(?:סטופ|STOP))", re.I)
+COND_LINE = re.compile(r"[^\n]*(?<![א-ת])(?:ו?אם|במידה\s*ו|במקרה\s*ש)\s[^\n]*")
+ALL_SAID = re.compile(r"(?<![א-ת])(?:ב|ל|את\s+)?(?:(?:כל|שתי|שלוש)\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)|כולן|כולם|שתיהן|שלושתן)(?![א-ת])")
+STOPPED = re.compile(r"(?:ה)?(?:סטופ|STOP)\S*\s+(?:שלנו\s+|שלי\s+)?(?:נתפס|נלקח|הופעל)|נתפסנו בסטופ|יצאנו בסטופ|חטפנו סטופ|"
+                     r"נסגר(?:ה|ו)? ב(?:ה)?סטופ|נעצר(?:ה)? ב(?:ה)?סטופ", re.I)
+# (for whoever wants it, or a re-confirmation, or what he holds: never an order of his)
+OPTIONAL = re.compile(r"מי ש(?:רוצה|מעוניין|לא נכנס|לא הספיק)|למי ש(?:רוצה|מעוניין)|(?<![א-ת])(?:עדיין )?בתוקף(?![א-ת])")
+PASSIVE = re.compile(r"(?<![א-ת])ו?(?:מחזיקים|מחזיק את|נשאר(?:ים)? עם|אני נשאר|נשארים ב|עדיין ב(?:לונג|שורט))(?![א-ת])")
+# (a negation right before its verb: "לא סוגרים עדיין", "אל תזיזו", "אין צורך לבטל"; never "לא הספקתי" before "סגרתי")
+NEG_ANY = re.compile(r"(?<![א-ת])ו?(?:לא|אל|אין)\s+(?:צורך\s+)?(?:עדיין\s+)?(?:כרגע\s+)?")
+SIDE_ANY_S = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}שורט(?:ים)?(?![א-ת])")
+SIDE_ANY_L = re.compile(r"(?<![א-ת])[ולבמהש]{0,3}לונג(?:ים)?(?![א-ת])")
+LAST_S = re.compile(r"(?:ה)?(?:עסקה|עסקת|כניסה|הוספה|פוזיציה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?אחרונה|(?<![א-ת])את ההוספה(?![א-ת])")
+FIRST_S = re.compile(r"(?:(\d+)\s+)?(?:ה)?(?:עסקאות|עסקה|עסקת|כניסות|כניסה)\s+(?:(?:ה)?(?:לונג|שורט)\s+)?(?:ה)?ראשונ(?:ות|ה)")
+COUNT_S = re.compile(r"(?<![\d.,])(\d{1,2})\s+(?:ה)?(?:עסקאות|פוזיציות|כניסות)(?!\s+(?:ה)?ראשונ)")
+IN_PROFIT = re.compile(r"בתוך הכסף|שבתוך הכסף|שברווח|עמוק בכסף|שנמצאות ברווח|שבכסף(?![א-ת])")
+LOSERS = re.compile(r"שבהפסד|המפסידות|המפסידים|שנמצאות בהפסד|ה?רווחיות נשארות")
+BEFORE_WEEK = re.compile(r"מ?(?:ה)?שבוע שעבר|מלפני השבוע")
+YESTERDAY = re.compile(r"(?<![א-ת])(?:ש?נכנס(?:ה|ו)? |מ)?אתמול(?![א-ת])")
+VIA_TRIG = re.compile(r"שנכנס(?:ה|ו)?\s+ב(?:ה)?טריגר|(?:עסקת|של) ה?טריגר")
+PREV_MSG = re.compile(r"ההודעה הקודמת\s+(?:לא רלוונטית|מבוטלת|בטלה)|לבטל את ההודעה הקודמת")
+SIDE_FIX = re.compile(r"הכוונה ל(?:שורט|לונג) ולא ל(?:לונג|שורט)")
+PCT_PART = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*(?:%|אחוז)")
+KEEP_FRAC = (("לשני שליש", 2 / 3), ("לחצי", 0.5), ("לשליש", 1 / 3), ("לרבע", 0.25))
+PART_FRAC = (("שני שליש", 2 / 3), ("שלושה רבעים", 0.75), ("חצי", 0.5), ("שליש", 1 / 3), ("רבע", 0.25))
+CANDLE = re.compile(r"סגירת\s+נר\s*(?:של\s+)?(שעתי|שעה|יומי|יום|4 שעות|ארבע שעות|15 דקות|רבע שעה)?")
+ZONE = re.compile(r"באזור(?:\s+ה)?\s*(?:של\s*)?" + NUM + r"\s*[-–]\s*" + NUM)
+PULLBACK = re.compile(r"בתיקון\s+ל\s*-?\s*" + NUM)
+QUICK_IN = re.compile(r"אכנס|נכנסתי|נכנס|נכנסים|קניתי|קונה|אקנה|בפנים|כמות|הוספתי|מוסיף|אוסיף|הוספה|מחזיר|מחזק")
+
+
+def _norm(text):
+    """His text, cleaned (1.527): links and mentions out, "י ש" is "יש", his "לוונג" is "לונג", "OPEN AI" no ticker, a stop
+    "ל BE" his entry."""
+    t = re.sub(r"(?<![א-ת])י ש(?![א-ת])", "יש", _clean(text))
+    t = re.sub(r"(?<![א-ת])([ולבמהש]{0,3})לוו+נג", r"\1לונג", t)
+    t = re.sub(r"OPEN\s?AI", " ", t, flags=re.I)
+    t = re.sub(r"((?:STOP|סטופ|SL)\S*)\s*(?:ל|ל-|ב)\s*-?\s*BE(?![A-Za-z])", r"\1 לכניסה", t, flags=re.I)
+    return t
+
+
+def _unneg(t):
+    """The text with the verbs he negates blanked ("לא סוגרים עדיין": no close), and whether one was."""
+    out, neg = t, False
+    for m in NEG_ANY.finditer(t):
+        w = re.match(r"\S+", t[m.end():])
+        if not w:
+            continue
+        word = w.group(0)
+        if (CLOSE_W.match(word) or PART_W.match(word) or CANCEL_W.match(word) or ADD_W.match(word) or FLIP_W.match(word)
+                or re.match(r"[ולש]?(?:להיכנס|נכנס|נכנסים|אכנס|ניכנס|להזיז|תזיזו|לעדכן|מזיזים|להעלות|להוריד|לגעת|לקנות|קונה|מוכר)", word)):
+            s, e = m.end(), m.end() + w.end()
+            out = out[:s] + " " * (e - s) + out[e:]
+            neg = True
+    return out, neg
+
+
+def _block_num(lines, word):
+    """A template's block: the number right after his word on its line, or alone on the next line ("טריגר לכניסה\n3784")."""
+    for i, line in enumerate(lines):
+        m = re.search(word, line)
+        if not m:
+            continue
+        rest = line[m.end():]
+        n = re.match(r"[^\d]{0,40}?" + NUM + r"(?!\s*(?:%|אחוז))", rest)
+        if n and not re.search(r"סיכון", rest[:n.start(1)]):
+            return _num(n.group(1))
+        nxt = next((x for x in lines[i + 1:] if x.strip()), "")
+        n = re.fullmatch(r"\s*\$?" + NUM + r"\s*", nxt)
+        if n:
+            return _num(n.group(1))
+    return None
+
+
+def _scope(tn, t):
+    """Which of his lots an exit / a reduce / a stop is about (1.527)."""
+    sc = {}
+    s, l = bool(SIDE_ANY_S.search(NEG_SAID.sub(" ", t))), bool(SIDE_ANY_L.search(NEG_SAID.sub(" ", t)))
+    if s != l:
+        sc["side"] = "short" if s else "long"
+    if LAST_S.search(t):
+        sc["which"] = "last"
+    elif FIRST_S.search(t):
+        sc["which"], sc["n"] = "first", int(FIRST_S.search(t).group(1) or 1)
+    elif COUNT_S.search(t):
+        sc["which"], sc["n"] = "count", int(COUNT_S.search(t).group(1))
+    else:
+        sc["which"] = "all"
+    for k, rx in (("losers", LOSERS), ("in_profit", IN_PROFIT), ("before_week", BEFORE_WEEK), ("yesterday", YESTERDAY),
+                  ("via_trigger", VIA_TRIG)):
+        if rx.search(t) and not (k == "in_profit" and sc.get("losers")):
+            sc[k] = True
+    return sc
+
+
+def _part(t, verb_at):
+    """The share of his lots sold: "חצי" half, "ל"+fraction keeps that much ("להפחית לשליש": two thirds out), "30%"; None:
+    not said; 1.0: all of them."""
+    for w, f in KEEP_FRAC:
+        if re.search(HB + w + HE, t):
+            return round(1 - f, 6)
+    if re.search(HB + r"מחצי" + HE, t):
+        return 0.5
+    for w, f in PART_FRAC:
+        if re.search(HB + r"(?:ב|ל|ה)?" + w + HE, t):
+            return f
+    m = PCT_PART.search(t, verb_at)
+    if m and not re.search(r"סיכון\s*$", t[:m.start()]):
+        return min(1.0, _num(m.group(1)) / 100)
+    if re.search(r"(?<![א-ת])(?:הכל|את כל|כל העסקאות|כל מה|כולן|כולם)(?![א-ת])", t):
+        return 1.0
+    return None
+
+
+def _acts(line):
+    """(1.527, the chaos re-check) A line with a trade's words in it, by the parser's own regexes: an exit, a reduce, a
+    stop moved / hit / his entry, a cancel, a flip, a target, an add, his trigger moved, an entry, a side, what he holds."""
+    tn = _norm(line)
+    return bool(CLOSE_W.search(tn) or PART_W.search(tn) or STOP_V.search(tn) or ADD_W.search(tn) or CANCEL_W.search(tn)
+                or FLIP_W.search(tn) or TP_SET.search(tn) or TP_OFF.search(tn) or TRIG_MOVE.search(tn) or STOPPED.search(tn)
+                or NOT_CAUGHT.search(tn) or PREV_MSG.search(tn) or SIDE_FIX.search(tn) or STOP_FIX.search(tn)
+                or BREAKEVEN.search(tn) or PASSIVE.search(tn) or OPTIONAL.search(tn) or QUICK_IN.search(tn)
+                or SIDE_ANY_S.search(tn) or SIDE_ANY_L.search(tn) or STOP.search(tn) or TP.search(tn)
+                or re.search(r"טרייל|(?:סטופ|STOP|SL)\S*", tn, re.I))
+
+
 def parse(text, context=None):
-    """One message into what it asks: {"kind": enter / reduce / exit / cancel / unclear / info, "symbol", "asset":
-    stock / future, "side": long / short, "side_said", "size" (of the owner's size for a trade; None: not said),
-    "trigger": {"dir": above / below, "price"} or None, "stop", "stop_pts", "tp", "tp_pts", "risk_pct",
-    "detailed"}; an entry that adds to what is held ("הוספה", "מוסיף", "מחזיר") has "add", an exit of his last trade
-    only ("עסקה אחרונה יש לסגור") "last" (1.510). context: the symbol of his last message: a way out without a symbol ("אסגור", "הפחתתי") is about it
-    ("assumed"). An entry without one never is (1.496; the owner, 01.12.2026: "obviously not to enter, he didn't write
-    the symbol; it's usually a mistake and then he corrects it"): it is "unclear", no_symbol, and waits."""
-    t = re.sub(r"(?<![א-ת])י ש(?![א-ת])", "יש", _clean(text))  # ("י ש לסגור", 04.12.2026)
-    syms = tickers(t)
+    """One message into what it asks: {"kind": enter / flip / reduce / exit / cancel / stop / tp / move_trigger / unclear /
+    info, "symbol", "asset": stock / future / proxy, "side": long / short, "side_said", "size" (of the owner's size for a
+    trade; None: not said), "trigger": {"dir": above / below, "price", "via": trigger / limit / above / below, "candle"} or
+    None, "stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct", "detailed", "full" (his whole template: his side,
+    how it goes in, a STOP)}. An exit / a reduce: "scope" {"which": all / last / first / count, "n", "side", "in_profit",
+    "losers", "before_week", "yesterday", "via_trigger"} ("last" / "first" kept as before), a reduce its "part" (or its
+    "size" kept, the quick line's "לכמות קטנה"). A stop: "move" {"pts", "dir": above / below / profit / loss / None,
+    "level", "which", "fix"}. "unclear": not understood (1.527: never opens; "review" says why).
+    context: the one instrument of his open (receive() gives it only when exactly one is): an exit / a reduce / a stop
+    without a symbol is about it ("assumed"). An entry without one never is (1.496): "unclear", no_symbol."""
+    t = _norm(text)
+    tn, negated = _unneg(t)
+    lines = [x for x in t.split("\n") if x.strip()]
+    # (1.527: the instrument is his first line's that names one; "בעיקר זהב ונסדק" in later prose never changes it)
+    syms = next((s for s in (tickers(x) for x in lines) if s), [])
+    if re.match(r"\s*כסף\s+[ול]?(?:לונג|שורט)(?![א-ת])", t):  # ("כסף לונג": silver; "בתוך הכסף" never is)
+        syms = ["SILVER"] + [x for x in syms if x != "SILVER"]
+    seen, uniq = set(), []
+    for x in syms:  # ("זהב (XAUUSD)": one asset)
+        u = PROXY_ALIAS.get(x, x)
+        if u not in seen:
+            seen.add(u)
+            uniq.append(x)
+    syms = uniq
+    # (1.527, the chaos review: every instrument he names on any line: an exit / a stop naming two is not understood,
+    #  "נסדק ממשיכים להחזיק\nזהב יש לסגור" never sells the first line's)
+    #  A line naming one with no word of a trade in it ("...בעיקר זהב ונסדק", his commentary) is not counted; one with
+    #  none followed by a line of a trade's words that names none ("זהב:\nיש לסגור") counts with it. A trade's words:
+    #  the parser's own (_acts), never a list of its own beside them (the re-check: "זהב החוצה" sold TQQQ)
+    every, seen = [], set()
+    named = [(ln, tickers(ln)) for ln in lines]
+    for n_, (ln, ts) in enumerate(named):
+        nxt = next(((x, xt) for x, xt in named[n_ + 1:] if x.strip()), ("", []))
+        acts = _acts(ln) or (not nxt[1] and _acts(nxt[0]))
+        for x in (ts if acts else [y for y in ts if y in syms]):  # (the header's own instrument: always counted)
+            u = PROXY_ALIAS.get(x, x)
+            if u not in seen:
+                seen.add(u)
+                every.append(x)
     out = {"kind": "info", "symbol": None, "asset": "stock", "side": "long", "size": size_of(t), "trigger": None,
-           "stop": None, "stop_pts": None, "tp": None, "tp_pts": None, "risk_pct": None, "detailed": False}
-    out["stop_pct"] = None
+           "stop": None, "stop_pts": None, "tp": None, "tp_pts": None, "risk_pct": None, "detailed": False, "stop_pct": None}
     m = STOP.search(re.sub(r"(\d),(\d{1,2})(?!\d)", r"\1.\2", t))  # ("1,5%" is 1.5)
     if m:  # (1.520: "סטופ 7%" is 7% from the price, never a price of 7; the owner: "as he says it")
         unit = m.group(2) or ""
@@ -248,66 +477,188 @@ def parse(text, context=None):
     out["side_said"] = shorts or longs
     if shorts and longs:
         out["both_sides"] = True
-    m = ABOVE.search(t)
-    if m:
-        out["trigger"] = {"dir": "above", "price": _num(m.group(1))}
-    m = BELOW.search(t)
-    if m and not out["trigger"]:
-        out["trigger"] = {"dir": "below", "price": _num(m.group(1))}
-    out["detailed"] = bool((out["stop"] or out["stop_pts"] or out["stop_pct"]) and (out["risk_pct"] or "כניסה" in t))
-    action = ("exit" if EXIT.search(t) else "reduce" if REDUCE.search(t)
-              else "enter" if ENTER.search(SIDE_OTHER.sub(" ", t)) else None)  # ("הדאו בשורט כבר" is no entry: 1.520)
-    # (1.510) his cancel comes first ("זהב ביטול שורט" names a side, never an entry); a way out said in the negative, or a
-    # cancel of his stop / target, is no action: it waits for the owner
-    if CANCEL.search(t) and not CANCEL_LEG.search(t):
-        action = "cancel" if TRADE.search(t) or len(t.strip()) <= 60 else None
-    if action == "exit" and out["size"] is not None and out["size"] < 1 and not re.search(r"הכל|מלאה|כולה|את כל", t):
-        action = "reduce"  # ("סוגר חצי": half of it closed, never all: 1.510)
-        out.update(part=out["size"], size=None)
-    if NEG.search(t) and action in ("exit", "reduce", "cancel"):
-        action = None
-    if action == "exit" and LAST.search(t):
-        out["last"] = True
-    elif action == "exit" and FIRST.search(t):  # (1.512: "עסקה ראשונה יש לסגור": his first trade(s) only)
-        m = FIRST.search(t)
-        out["first"] = int(m.group(1) or 1)
-    elif action == "reduce" and (LAST.search(t) or FIRST.search(t)):  # (a part of his last trade: not followed by itself)
-        action = None
-    if action == "enter" and ADD.search(t) and (out["detailed"] or out["side_said"] or out["size"] is not None):
-        out["add"] = True  # ("מחזיר סטופ לכניסה" is no add: an add names its side, its size, or is a detailed signal)
-    out["template"] = bool(("כניסה" in t or out["trigger"]) and (out["stop"] or out["stop_pts"] or out["stop_pct"]) and out["risk_pct"])
-    if action in (None, "enter") and not out["template"] and STOP_MOVE.search(t):
-        action = None  # (1.510: a stop moved is never an entry; it waits for the owner as "unclear", with its reason)
-        # (1.512: one with its stop said and its distance (points, or his entry itself) is a stop moved, "stop": for the
-        #  owner's yes in the mail, the level worked out for each of his trades it names)
-        pts = MOVE_PTS.search(t)
-        if re.search(r"סטופ|STOP", t, re.I) and (pts or BREAKEVEN.search(t)):
-            m = FIRST.search(t)
-            after = t[pts.end():pts.end() + 25] if pts else ""  # (1.522: the side his points are of, right after them)
-            out["move"] = {"pts": _num(pts.group(1)) if pts else 0.0,
-                           "dir": "above" if re.search(r"מעל", after) else "below" if re.search(r"מתחת", after) else None,
-                           "which": ("first", int(m.group(1) or 1)) if m else "last" if LAST.search(t) else "all"}
-            action = "stop"
-    rp = out["risk_pct"]
+    has_stop = bool(out["stop"] or out["stop_pts"] or out["stop_pct"])
+    # (1.527: how his entry goes in: a trigger (a long's above, a short's below), a limit (a long's below, a short's above),
+    #  "מעל / פריצה" above, "מתחת / שבירה" below, a zone or "בתיקון ל" a limit; "עם סגירת נר" its candle's close)
+    k = -1 if out["side"] == "short" else 1
+    trig = _block_num(lines, r"טריגר(?:\s+(?:לכניסה|כניסה|לונג|שורט))*")
+    lim = _block_num(lines, r"לימיט(?:\s+(?:למכירה|לקנייה|לקניה|בהמתנה))*")
+    zone, pull = ZONE.search(t), PULLBACK.search(t)
+    if lim is not None:
+        out["trigger"] = {"dir": "above" if k < 0 else "below", "price": lim, "via": "limit"}
+    elif trig is not None:
+        out["trigger"] = {"dir": "above" if k > 0 else "below", "price": trig, "via": "trigger"}
+    elif zone:
+        a, b = _num(zone.group(1)), _num(zone.group(2))
+        out["trigger"] = {"dir": "above" if k < 0 else "below", "price": min(a, b) if k < 0 else max(a, b), "via": "limit"}
+    elif pull:
+        out["trigger"] = {"dir": "above" if k < 0 else "below", "price": _num(pull.group(1)), "via": "limit"}
+    else:
+        m = ABOVE.search(t)
+        if m:
+            out["trigger"] = {"dir": "above", "price": _num(m.group(1)), "via": "above"}
+        m = BELOW.search(t)
+        if m and not out["trigger"]:
+            out["trigger"] = {"dir": "below", "price": _num(m.group(1)), "via": "below"}
+    c = CANDLE.search(t)
+    if out["trigger"] and c:  # ("בפריצת 3810 עם סגירת נר שעתי": an entry on the candle's close, never a close of his)
+        out["trigger"]["candle"] = {"יומי": "1d", "יום": "1d", "4 שעות": "4h", "ארבע שעות": "4h", "15 דקות": "15m",
+                                    "רבע שעה": "15m"}.get(c.group(1) or "", "1h")
+    out["detailed"] = bool(has_stop and (out["risk_pct"] or "כניסה" in t))
+    out["template"] = bool(("כניסה" in t or out["trigger"]) and has_stop and out["risk_pct"])
+    out["full"] = bool(out["side_said"] and has_stop and (re.search(r"כניסה|טריגר|לימיט", t) or out["trigger"]))
+    verb_at = 0
+    close, part_v = CLOSE_W.search(tn), PART_W.search(tn)
+    # (1.527, the chaos review: a template's "לבטל אם לא נתפס עד הערב" is his order's end, never a cancel of now)
+    tc = COND_LINE.sub(" ", tn) if out["full"] else tn
+    cancel = CANCEL_W.search(tc) and not CANCEL_LEG.search(tc) and not TP_OFF.search(tc)
+    add, flip = ADD_W.search(tn), FLIP_W.search(tn)
+    stop_v = STOP_V.search(tn) and not (out["full"] and not re.search(
+        r"לעדכן|עדכון|להזיז|לכניסה|הכוונה|תיקון|ברייק", tn))  # (a template's own "STOP\n3804" is no stop moved)
+    tp_v = TP_SET.search(tn) or TP_OFF.search(tn)
     out["review"] = ("סימן שאלה בהודעה" if "?" in t else "שלילה לפני הכיוון" if NEG_SIDE.search(t)
-                     else "מילים של הזזת סטופ" if STOP_MOVE.search(t) else "הודעה ארוכה: אולי נקטעה בדרך" if len(text or "") >= TRUNCATED
-                     else f"סיכון {rp:g}% מחוץ לטווח {RISK_RANGE[0]:g}-{RISK_RANGE[1]:g}%" if rp is not None and not RISK_RANGE[0] <= rp <= RISK_RANGE[1]
-                     else None)
-    if INFO.search(t) and not out["detailed"]:
+                     else "הודעה ארוכה: אולי נקטעה בדרך" if len(text or "") >= TRUNCATED else None)
+    rp = out["risk_pct"]
+    if rp is not None and not RISK_RANGE[0] <= rp <= RISK_RANGE[1]:  # (said only: since 1.522 it never sizes a trade)
+        out["risk_note"] = f"סיכון {rp:g}% מחוץ לטווח {RISK_RANGE[0]:g}-{RISK_RANGE[1]:g}% (לא משנה את הגודל)"
+    action = None
+    if NOT_CAUGHT.search(COND_LINE.sub(" ", t)) and re.search(r"טריגר|לימיט|STOP|סטופ", t, re.I):
+        # (1.527: "לבטל אם לא נתפס" is a condition (his template's own end): never "not caught" now)
+        out["note"] = "not_caught"  # ("הטריגר לונג ב 3804 לא נתפס": his pending order is off; information)
+        action = "info"
+    elif SIDE_FIX.search(t):
+        action, out["review"] = "unclear", "תיקון כיוון של הודעה קודמת: לא מבוצע לבד"
+    elif STOP_FIX.search(t) and not out["full"]:  # ("הכוונה הייתה לסטופ ב 3784. עודכן": his last lot's stop)
+        out["move"] = {"pts": 0.0, "dir": None, "level": _num(STOP_FIX.search(t).group(1)), "which": "last", "fix": True}
+        action = "stop"
+    elif out["full"] and (close or part_v) and not flip:
+        # (1.527, the chaos review: his template with an exit's / a reduce's words ("ביעד הראשון נממש חצי", "את הלונג
+        #  סגרתי"): not understood, what we hold tightened: never an exit, a reduce, or an entry beside it)
+        action, out["review"], out["exitish"] = "unclear", "תבנית כניסה עם מילים של יציאה / מימוש: לא מבוצע לבד", True
+    elif out["full"] and not (close or part_v or cancel or stop_v) or (out["full"] and flip):
+        action = "flip" if flip else "enter"
+    elif OPTIONAL.search(t):
+        action = "info"  # ("מי שרוצה יכול לממש חלק, אני נשאר", "עדיין בתוקף": for others, or as before)
+    elif STOPPED.search(tn) and not NOT_CAUGHT.search(t):
+        # ("הסטופ שלנו נתפס בעסקה האחרונה": he is out of it. 1.527, the chaos review: "אם הסטופ נתפס..." is a condition,
+        #  information; the lots his words name (his last, his first, all of them said), never a default: unsure, information)
+        sc_ = _scope(tn, t)
+        if COND.search(t):
+            action, out["note"] = "info", "stopped_if"
+        elif sc_["which"] == "all" and not ALL_SAID.search(t):
+            action, out["note"] = "info", "stopped_which"
+        else:
+            action, out["stopped"] = "exit", True
+    elif TRIG_MOVE.search(tn):
+        m = TRIG_MOVE.search(tn)
+        out["trigger_to"] = _num(m.group(1) or m.group(2))
+        action = "move_trigger"
+    elif PREV_MSG.search(t):
+        action, out["prev"] = "cancel", True
+    elif cancel and (TRADE.search(t) or re.search(r"טריגר|לימיט|הזמנה", t) or len(t.strip()) <= 60):
+        action = "cancel"
+    elif tp_v:
+        action = "tp"
+        m = TP_SET.search(tn)
+        out["tp_to"] = _num(m.group(1)) if m else None
+        out["tp_off"] = bool(TP_OFF.search(tn))
+    elif re.search(r"טרייל|ביטול (?:ה)?(?:סטופ|STOP)", tn, re.I) and re.search(r"סטופ|STOP|SL", tn, re.I):
+        action, out["review"], out["exitish"] = "unclear", "סטופ במילים שלא מבוצעות לבד (נגרר / ביטול)", True
+    elif stop_v and negated:
+        action = "info"  # ("לא להזיז סטופ לכניסה עדיין", "אל תזיזו": nothing he does)
+    elif stop_v and "?" in t:
+        action, out["review"] = "unclear", "סימן שאלה בהודעה"  # (a question: never moved; what we hold is tightened)
+    elif stop_v:
+        action = "stop"
+    elif close or part_v:
+        verb_at = (close or part_v).start()
+        action = "exit" if close and not part_v else "reduce"
+    elif negated:
+        action = "info"  # ("לא סוגרים עדיין, מחזיקים": nothing he does)
+    if action is None and (PASSIVE.search(t) or (INFO.search(t) and not out["detailed"])):
+        action = "info"
+    if action == "info":
         return out
+    if action is None and ENTER.search(SIDE_OTHER.sub(" ", tn)):
+        action = "enter"  # (his quick line: "IONQ כמות מלאה", "VRT מעל 240 אכנס חצי כמות"; "הדאו בשורט כבר" is none: 1.520)
     if (VIDEO.search(text or "") and action is None and not out["template"] and not out["detailed"] and not out["trigger"]
-            and out["size"] is None and not any(out[k] for k in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct"))):
+            and out["size"] is None and not any(out[k_] for k_ in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct"))):
         out["video"] = True  # (1.516: a video / live post with nothing of a trade in it: information, never entry buttons)
         return out
-    if not syms and context and action in ("exit", "reduce", "cancel", "stop"):
+    # (1.527, the owner: an exit / a reduce / a stop moved / a cancel never opens a position, whatever side word it has)
+    if action in ("exit", "reduce"):
+        part = _part(tn, verb_at)
+        if out["size"] is not None and re.search(r"כמות", t) and not re.search(r"(?<![א-ת])ל?חצי|שליש|רבע", t):
+            part = None  # (the quick line's "הפחתתי לכמות קטנה": down to that size, kept as before)
+        elif part is not None:
+            out["size"] = None
+        if part is not None and part >= 1 - 1e-9:
+            action = "exit"
+        elif part is not None:
+            action, out["part"] = "reduce", part
+        elif action == "exit" and re.search(r"(?<![א-ת])(?:חלק|קצת)(?![א-ת])", t):
+            action = "reduce"
+    if action in ("exit", "reduce", "stop", "cancel", "tp"):
+        sc = _scope(tn, t)
+        out["scope"] = sc
+        if sc.get("side"):
+            out.update(side=sc["side"], side_said=True)
+        else:
+            out.update(side="long", side_said=False)
+        if action == "exit" and sc["which"] == "last":
+            out["last"] = True
+        elif action == "exit" and sc["which"] == "first":
+            out["first"] = sc["n"]
+        elif action == "exit" and sc["which"] == "count":
+            out["count"] = sc["n"]
+    if action == "stop":
+        mv = out.get("move") or {}
+        if not mv:
+            pts = MOVE_PTS.search(tn)
+            lvl = STOP_LEVEL.search(tn)
+            if pts and re.search(r"סטופ|STOP|SL", tn, re.I):
+                after = tn[pts.end():pts.end() + 25]
+                mv = {"pts": _num(pts.group(1)),
+                      "dir": ("above" if re.search(r"מעל", after) else "below" if re.search(r"מתחת", after)
+                              else "profit" if re.search(r"רווח", after) else "loss" if re.search(r"הפסד", after) else None)}
+            elif lvl:
+                mv = {"pts": 0.0, "dir": None, "level": _num(lvl.group(1))}
+            elif BREAKEVEN.search(tn) and re.search(r"סטופ|STOP|SL|ברייק", tn, re.I):
+                mv = {"pts": 0.0, "dir": None}
+        if mv:
+            sc = out["scope"]
+            mv.setdefault("which", ("first", sc["n"]) if sc["which"] == "first" else "last" if sc["which"] == "last" else "all")
+            out["move"] = mv
+        else:
+            action, out["review"] = "unclear", "מילים של סטופ בלי רמה ברורה"
+    if action == "enter" and out.get("both_sides"):
+        action, out["review"] = "unclear", "גם לונג וגם שורט בהודעה"
+    if action == "enter" and out["review"] and not (out["review"].startswith("הודעה ארוכה") and out["full"]):
+        action = "unclear"  # (1.527: a question, a "not" before his side, cut off: never opens; said)
+    if action == "enter" and (close or part_v or cancel or stop_v):
+        action, out["review"] = "unclear", "מילים של יציאה / הזזת סטופ עם כניסה"
+    if action in ("enter", "flip") and ADD_W.search(tn) and (out["detailed"] or out["side_said"] or out["size"] is not None):
+        out["add"] = True  # ("מחזיר סטופ לכניסה" is no add: an add names its side, its size, or is a detailed signal)
+    if action == "flip" and (close or part_v):
+        out["close_only"] = True  # ("יוצאים מהשורט ועוברים ללונג": an exit's words: live, it only closes; 1.527)
+    if out["full"] and action in ("enter", "flip"):
+        out["lot"] = True  # (1.527: every template of his is a lot of its own, never "already in")
+    if action in ("exit", "reduce", "stop", "cancel", "tp", "move_trigger") and not out["full"] and len(every) > 1:
+        syms = every  # (1.527: two instruments named anywhere in an exit / a stop: not understood, below)
+    if not syms and context and action in ("exit", "reduce", "cancel", "stop", "tp", "move_trigger", "unclear"):
         syms = [context]
         out["assumed"] = context
     if not syms:
-        if out["detailed"] or (action == "enter" and any(out[k] for k in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct", "trigger", "size"))):
-            out.update(kind="unclear", no_symbol=True)
+        if action in ("enter", "flip") or out["detailed"] or (action is None and any(
+                out[k_] for k_ in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct", "trigger", "size"))):
+            out.update(kind="unclear", no_symbol=True, review=NO_SYMBOL)
+        elif action in ("exit", "reduce", "cancel", "stop", "tp", "move_trigger", "unclear"):
+            # (1.527, the owner: an exit naming no instrument goes only when exactly one of his is open; else not understood)
+            out.update(kind="unclear", review="יציאה / סטופ בלי נכס, ויותר מנכס אחד פתוח (או אף אחד): לא ברור על מה")
+            if action != "unclear":
+                out["exitish"] = True
         return out
-    # (1.512: "נסדק יש לסגור שורט, מעדיף להתמקד בזהב": a way out of the one he leaves; the one he turns to (right after the
-    #  focus word) is never it. More than one left: unclear, the owner's)
+    # (1.512: "נסדק יש לסגור שורט, מעדיף להתמקד בזהב": a way out of the one he leaves; the one he turns to is never it)
     focus = re.search(r"(?:להתמקד|מתמקד|נתמקד|אתמקד|מתמקדים)\s+ב", t)
     if len(syms) > 1 and focus and action in ("exit", "reduce", "cancel", "stop") and not out["detailed"]:
         turned = (tickers(t[focus.end():]) or [None])[0]
@@ -319,23 +670,31 @@ def parse(text, context=None):
     u = PROXY_ALIAS.get(syms[0], syms[0])
     if u in PROXIES:  # (traded through its ETF; his levels stay the underlying's: 1.493)
         out.update(symbol=PROXIES[u][0], asset="proxy", underlying=u, under_symbol=PROXIES[u][1])
-    if len(syms) > 1 and not out["detailed"]:
-        out.update(kind="unclear", symbols=syms)
+    if len(syms) > 1 and (not out["detailed"] or (action in ("exit", "reduce", "stop") and not out["full"])):
+        out.update(kind="unclear", symbols=syms, review=out.get("review") or "כמה נכסים בהודעה")
+        if action in ("exit", "reduce", "stop"):
+            out["exitish"] = True
         return out
+    if action in ("exit", "reduce", "stop", "cancel", "tp") or (action == "unclear" and (close or part_v or stop_v)):
+        out["exitish"] = True  # (an exit / a stop word: a not-understood one tightens, never exits: 1.527)
     out["kind"] = action or ("enter" if out["detailed"] else "unclear")
-    if out["kind"] == "enter" and out.get("both_sides"):  # (1.520: "לונג" and "שורט" both his words: the owner's side)
-        out.update(kind="unclear", review="גם לונג וגם שורט בהודעה: הכיוון שלך")
+    if out["kind"] == "unclear" and not out.get("review"):
+        out["review"] = "לא ברור מה לעשות"
+    if out["kind"] == "enter" and not out["side_said"] and not QUICK_IN.search(tn):
+        # (1.527: no side of his and no entry word of his ("זהב שורת" + his template, a typo): never a default long)
+        out.update(kind="unclear", review="אין כיוון (לונג / שורט) בהודעה")
     elif out["kind"] == "enter" and not out["side_said"] and SIDE_OTHER.search(t):
         # (1.520, the chaos review: "השורט שלי בזהב, מוסיף" / "עוברים להשורט": a side word not his own form is never a
         #  default long)
-        out.update(kind="unclear", review="הכיוון לא ברור מההודעה: הכיוון שלך")
+        out.update(kind="unclear", review="הכיוון לא ברור מההודעה")
     return out
 
 
 def describe(p):
     """What a parsed message means, in a line of Hebrew (for the page and the notes)."""
     if p["kind"] == "info":
-        return "מידע / עדכון: לא איתות"
+        return ("מידע: הכניסה שלו שחיכתה למחיר לא נתפסה (בוטלה אצלנו)" if p.get("note") == "not_caught"
+                else "מידע / עדכון: לא איתות")
     sym = p.get("symbol") or "?"
     if p.get("asset") == "proxy":  # ("ביטקוין → BITX"; his levels in bitcoin's price: 1.493)
         sym = f"{PROXY_NAMES.get(p['underlying'], p['underlying'])} → {sym}"
@@ -348,28 +707,49 @@ def describe(p):
         nums = [f"סיכון {p['risk_pct']:g}%" if p.get("risk_pct") else "", _his_stop_words(p),
                 f"יעד {p['tp'] or p['tp_pts']:g}" if p.get("tp") or p.get("tp_pts") else ""]
         return f"כניסה בלי סימבול ({' · '.join(x for x in nums if x) or 'בלי מספרים'}): {NO_SYMBOL}"
-    if p["kind"] == "unclear":
-        return f"{', '.join(p.get('symbols') or [sym])}: {p.get('review') or 'לא ברור מה לעשות'} (ממתין להחלטה שלך)"
+    if p["kind"] == "unclear":  # (1.527: never opens; an exit / a stop word tightens what we hold there)
+        return (f"❓ לא הובן · {', '.join(p.get('symbols') or [sym])}: {p.get('review') or 'לא ברור מה לעשות'}"
+                + (" · לא נפתח כלום; הסטופים של מה שמוחזק שם מהודקים" if p.get("exitish") else " · לא נפתח כלום"))
     said = f" (הסימבול מההודעה הקודמת שלו: {PROXY_NAMES.get(p['assumed'], p['assumed'])})" if p.get("assumed") else ""
     if p["kind"] == "cancel":
         side = (" השורט" if p["side"] == "short" else " הלונג") if p.get("side_said") else ""
         return f"ביטול{side} ב-{sym}: מה שעוד לא נשלח מבוטל (פוזיציה שכבר נכנסה לא נסגרת לבד){said}"
+    sc = p.get("scope") or {}
+    whose = ("" if not sc else " (" + ", ".join(x for x in (
+        "השורטים" if sc.get("side") == "short" else "הלונגים" if sc.get("side") == "long" else "",
+        "שנכנסה בטריגר" if sc.get("via_trigger") else "", "מאתמול" if sc.get("yesterday") else "",
+        "משבוע שעבר" if sc.get("before_week") else "", "שברווח" if sc.get("in_profit") else "",
+        "שבהפסד" if sc.get("losers") else "") if x) + ")")
+    whose = "" if whose == " ()" else whose
+    if p["kind"] == "move_trigger":
+        return f"הטריגר שלו ב-{sym} זז ל-{p.get('trigger_to') or 0:g}{said}"
+    if p["kind"] == "tp":
+        return (f"ביטול היעד ב-{sym}" if p.get("tp_off") else f"יעד חדש ב-{sym}: {p.get('tp_to') or 0:g}") + whose + said
+    if p["kind"] == "flip":
+        side = "שורט" if p["side"] == "short" else "לונג"
+        return (f"היפוך ל{side} ב-{sym}: יוצאים מהצד השני" + (" (במילים של יציאה: בלי כניסה)" if p.get("close_only")
+                                                            else ", ואז נכנסים") + said)
+    if p["kind"] == "exit" and p.get("stopped"):
+        return f"הסטופ שלו נתפס בעסקה האחרונה ב-{sym}: יוצאים ממנה{said}"
+    if p["kind"] == "exit" and p.get("count"):
+        return f"סגירת {p['count']} עסקאות שלו ב-{sym}{whose}{said}"
     if p["kind"] == "exit" and p.get("last"):
         return f"סגירת העסקה האחרונה שלו ב-{sym} בלבד{when}{said}"
     if p["kind"] == "exit" and p.get("first"):
         return f"סגירת {'העסקה הראשונה' if p['first'] == 1 else str(p['first']) + ' העסקאות הראשונות'} שלו ב-{sym}{when}{said}"
     if p["kind"] == "stop":
         mv = p.get("move") or {}
-        far = "לכניסה שלו" if not mv.get("pts") else f"{mv['pts']:g} נקודות {'מעל ' if mv.get('dir') == 'above' else 'מתחת ל' if mv.get('dir') == 'below' else 'מ'}הכניסה שלו"
+        far = (f"ל-{mv['level']:g}" if mv.get("level") else "לכניסה שלו" if not mv.get("pts") else
+               f"{mv['pts']:g} נקודות {'מעל ' if mv.get('dir') == 'above' else 'מתחת ל' if mv.get('dir') == 'below' else 'ברווח מ' if mv.get('dir') == 'profit' else 'בהפסד מ'}הכניסה שלו")
         which = mv.get("which")
         whose = ("בעסקה האחרונה שלו" if which == "last" else f"ב-{which[1]} העסקאות הראשונות שלו" if isinstance(which, (list, tuple))
                  else "בכל העסקאות הפתוחות שלו")
         return f"הזזת הסטופ ב-{sym}: {far}, {whose}{said}"
     if p["kind"] == "exit":
-        return f"יציאה מלאה מ-{sym}{when}{said}"
+        return f"יציאה מלאה מ-{sym}{whose}{when}{said}"
     if p["kind"] == "reduce" and p.get("part"):
         part = {0.5: "חצי", 0.25: "רבע"}.get(p["part"]) or ("שליש" if abs(p["part"] - 1 / 3) < 1e-6 else "שני שליש" if abs(p["part"] - 2 / 3) < 1e-6 else f"{p['part']:.0%}")
-        return f"סגירה של {part} מ-{sym}{when}{said}"
+        return f"סגירה של {part} מכל עסקה שלו ב-{sym}{whose}{when}{said}"
     if p["kind"] == "reduce":
         return f"הקטנה של {sym}{' ל' + size if size else ' (לחצי)'}{when}{said}"
     side = "שורט" if p["side"] == "short" else "לונג"
@@ -415,12 +795,12 @@ class Mentor:
     # (1.512: the same text again within this is the relay's second notification; later, his own again: "עסקה אחרונה יש
     #  לסגור" at 10:05 and at 11:34 on 04.12.2026 closed two trades, and a day's window threw the second away)
     DEDUPE = 120
-    MAX_LOTS = 3  # (1.510) his lots open in one instrument at most; more waits for the owner
+    MAX_LOTS = 3  # (1.510) his lots open in one instrument at most; more is skipped, said (1.527: never waits)
     # (1.512, the owner, 04.12.2026: no cap on his new lots a day: MAX_LOTS_DAY is gone)
     RATIO_EVERY = 1800  # (1.512) seconds between two measures of an underlying's ratio to its live fund (UNDER_LIVE)
     GO_RETRY = 300  # (1.512) seconds an entry to go now is tried again when it has no price yet (was: an error at once)
-    WAIT = 3600  # seconds a signal waits for the owner's yes (then it's stale: the price has moved)
-    TRIGGER_DAYS = 3  # a "מעל 240 אכנס" stays armed this many days
+    WAIT = 3600  # seconds a signal waits for the owner's yes ("באישור שלי" only, 1.527; then it's stale)
+    TRIGGER_DAYS = 3  # (one armed before 1.527: since, his pending order ends with his trading day, day_end)
     CONTEXT = 1800  # seconds his last symbol is what a message without one is about
     MAX_UNITS = 2.0  # (double, at most)
     POLL = 15  # seconds between two reads of an armed signal's price from Yahoo (an underlying's; a stock's outside the session)
@@ -433,7 +813,7 @@ class Mentor:
     RETRY_FOR = 3600  # seconds a queued / armed signal is tried again (no gateway, no fresh price; then an error, said)
     QUEUE_MAX = 72 * 3600  # seconds a queued signal may wait (1.496): an exit
     QUEUE_ENTRY_MAX = 6 * 3600  # and an entry (1.510, the chaos review: a Friday night's entry is not Monday's)
-    HIS_PCT = (0.3, 25.0)  # (1.520) his stop's distance the trailing stop takes alone; outside it waits for the owner
+    HIS_PCT = (0.3, 25.0)  # (1.520) his stop's distance the trailing stop takes; tighter starts here, wider: the setting's (1.527)
     MOVED = 0.03  # a queued / armed entry is let go when the price moved this much since (his message; an armed one's level)
     HIS_FOR = 3  # (1.512) seconds the price stays past HIS stop before his trade is taken out (one stray tick isn't it)
     WATCH_FOR = 120  # seconds the price may stay past a position's stop (and its limit) before the watchdog takes it out
@@ -458,6 +838,8 @@ class Mentor:
         self.fetch_at = fetch_at  # (a Yahoo symbol's price at a moment, from its minute bars; tests put their own)
         self.fetch = fetch_quote  # (the price now of a Yahoo symbol; tests put their own)
         self.fetch_daily = fetch_daily  # (its daily closes)
+        from .mentor_book import Book
+        self.book = Book(self)  # (1.527, stage 2: his mirror book, in the shadow: never an order)
 
     def _state(self):
         return self.a._get("mentor", {"msgs": [], "signals": {}})
@@ -519,57 +901,72 @@ class Mentor:
                 return {"duplicate": True, "id": msg_id}
             if msg_id in st["signals"]:
                 msg_id = f"{msg_id}-{int(now)}"
-            last = next((m for m in reversed(st["msgs"]) if m.get("symbol") and now - m["ts"] <= self.CONTEXT), None)
-            p = parse(text, last and last["symbol"])
+            ctx = self._one_open(st, now, S)
+            p = parse(text, ctx)
             # (a proxy's message is remembered by its underlying: his next line's price is bitcoin's, not BITX's)
             msg = {"id": msg_id, "h": h, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
                    "symbol": p.get("underlying") or p.get("symbol")}
             st["msgs"].append(msg)
             sig = {**p, "id": msg_id, "ts": now, "text": text[:600], "what": describe(p), "status": "info", "why": None,
                    "author": author}
+            # (1.527, the owner: everything automatic, never waiting for him. A message not understood never opens: it
+            #  tightens the trailing stops of what we hold in its instrument when it has an exit / a stop word, is mailed
+            #  to him at once ("❓ לא הובן") and kept in a list. Pending orders arm; an exit, a reduce, a stop moved, a
+            #  cancel never open a position)
             if author and who and who.lower() not in author.lower() and source == "inbox":
                 sig.update(status="ignored", why=f"לא של {who}")
             elif p["kind"] == "info":
-                pass
-            elif p.get("no_symbol"):  # (never by itself, whatever the settings: it waits for his correction, or the owner)
-                sig.update(status="waiting", why=NO_SYMBOL)
-            elif p["asset"] == "future" or (p["side"] == "short" and p["asset"] != "proxy"):
-                sig.update(status="unsupported", why="שורט במניות / חוזה בלי קרן: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין, "
+                if p.get("note") == "not_caught":
+                    self._not_caught(st, sig, now, ctx)
+            elif p["kind"] == "unclear":
+                sig.update(status="unclear", why=p.get("review") or "לא ברור מה לעשות")
+                if p.get("exitish") and p.get("symbol") and S.get("mentor_on", True):
+                    sig["tighten"] = True
+            elif p["asset"] == "future":
+                sig.update(status="unsupported", why="חוזה בלי קרן: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין, "
                            "אתריום, נאסד\"ק, S&P, דאו, ראסל ונפט כן, דרך ה-ETF)")
             elif p["kind"] == "cancel":  # (1.510: whatever the settings; it only ever takes off)
                 sig.update(self._cancel(st, sig, now, S))
-            elif p.get("last") and self._last_lot(st, sig, now):
-                pass  # (his last trade not sent yet: cancelled here; or never ours: nothing to close. Said in sig)
+            elif p["kind"] == "move_trigger":
+                sig.update(self._move_trigger(st, sig, now))
+            elif p["kind"] in ("exit", "reduce") and not p["trigger"] and self._pick(st, sig, now):
+                pass  # (his named lots: none open in his book, or not sent yet (cancelled here): said in sig)
             elif not S.get("mentor_on", True):
                 sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות")
-            elif p.get("underlying") == "OIL" and (p.get("stop_pts") or p.get("tp_pts") or (p.get("move") or {}).get("pts")):
-                # (1.522, the chaos review: oil's "points": dollars or cents? the owner's)
-                sig.update(status="waiting", why="נקודות בנפט: לא ברור אם בדולרים או בסנטים, ממתין להחלטה שלך")
-            elif p["kind"] == "stop" and S.get("mentor_auto", True) and self.clear_move(p, text):
-                # (1.522, the owner, 06.12.2026: "fix or raise the stop when he writes it", automatic, at IBKR too: his
-                #  entry ("STOPים לכניסה") or points with their side said ("20 נקודות מעל מחיר הכניסה"))
+            elif (p["kind"] == "enter" or (p["kind"] == "flip" and not p.get("close_only"))) and not S.get("mentor_auto", True):
+                # (the owner's own setting, "באישור שלי": his entries wait for him; exits and stops go by themselves)
+                sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך")
+            elif p["kind"] == "stop":
+                # (1.522 / 1.527, the owner: "fix or raise the stop when he writes it", automatic, at IBKR too; a side not
+                #  said is the loss side (his next "STOPים לכניסה" is a tightening), and only ever closer)
                 sig.update(status="running", why="הזזת סטופ: אוטומטית", started=now, auto_move=True)
-            elif p["kind"] == "stop":  # (1.512: his stop moved: the owner's yes in the mail, the level worked out for each trade)
-                sig.update(status="waiting", why="הזזת סטופ: ממתין להחלטה שלך")
-            elif p["kind"] == "unclear" or not S.get("mentor_auto", True):
-                sig.update(status="waiting", why=None if p["kind"] != "unclear" else p.get("review") or "לא ברור מה לעשות")
-            elif p["kind"] == "enter" and p.get("review"):
-                # (1.512, the owner, 04.12.2026: "the messages that aren't his full template: automatic". What still waits is
-                #  a message that may be misread: a question mark, a negation before the side, a stop's words, cut off,
-                #  a risk out of range)
-                sig.update(status="waiting", why=p["review"])
-            elif p["trigger"]:
-                sig.update(status="armed")
+            elif p["kind"] == "tp":
+                sig.update(status="running", why="היעד שלו: אוטומטית", started=now, auto_tp=True)
+            elif p["trigger"] and p["kind"] in ("enter", "flip"):
+                # (1.527: a trigger, a limit, "מעל / פריצה": armed, never at the market; off at his trading day's end (17:00
+                #  New York, the futures' daily close) or at his "לא נתפס")
+                sig.update(status="armed", expires=self.day_end(now))
+            elif p["trigger"] and p["kind"] in ("exit", "reduce"):
+                # ("XLAB מתחת 3.8 אסגור": his exit at his price, as before; 1.527, the chaos review: off at his trading
+                #  day's end too, as his pending entries)
+                sig.update(status="armed", expires=self.day_end(now))
             elif self.session(now) == "closed":
                 sig.update(status="queued", why=self.QUEUED)
             else:
                 sig.update(status="go")
+            if p["kind"] == "flip" and sig["status"] != "ignored":
+                self._flip_mark(st, sig, now)
             if sig.get("symbol") and sig["status"] not in ("info", "ignored", "unsupported"):
                 sig["ref"] = self._ref_now(sig, now)
             if sig.get("symbol") and p["kind"] == "enter" and sig["status"] != "ignored":
                 self._supersede(st, sig, now)
             st["signals"][msg_id] = sig
             self._save(st)
+            if sig["status"] == "unclear":  # (1.527: the list of what wasn't understood, his text as he wrote it)
+                U = self.a._get("mentor_unclear", []) or []
+                U.append({"id": msg_id, "ts": now, "text": text[:2000], "why": sig.get("why"), "symbol": sig.get("symbol"),
+                          "tighten": bool(sig.get("tighten"))})
+                self.a._set("mentor_unclear", U[-200:])
         if sig["status"] != "ignored":  # (a mail of it, by Atlas' mail settings: the owner, 02.11.2026)
             try:
                 with self.a.mentor_mail_lock:
@@ -577,7 +974,8 @@ class Mentor:
                     q.append({"ts": now, "text": text[:2000], "author": author, "symbol": sig.get("symbol"),
                               "status": sig["status"], "what": sig.get("what"), "why": sig.get("why"), "id": msg_id,
                               # (1.512, the owner: "every mail that needs my decision: approve / decline buttons in it")
-                              "choices": self.choices(sig) if sig["status"] == "waiting" else None})
+                              "choices": self.choices(sig) if sig["status"] == "waiting" else None,
+                              "urgent": sig["status"] == "unclear"})  # (1.527: "❓ לא הובן" goes at once)
                     self.a._set("mentor_mails", q[-50:])
             except Exception as e:
                 log.warning("mentor mail queue: %s", e)
@@ -590,6 +988,17 @@ class Mentor:
             if run:
                 threading.Thread(target=self._run_move, args=(msg_id, sig, signals, None, now), daemon=True,
                                  name="mentor-stop").start()
+        if sig.get("auto_tp") and sig["status"] == "running" and run:
+            threading.Thread(target=self._run_tp, args=(msg_id, sig, now), daemon=True, name="mentor-tp").start()
+        if sig.get("tighten") and run:
+            threading.Thread(target=self._run_tighten, args=(msg_id, sig, now), daemon=True, name="mentor-tighten").start()
+        if sig["status"] != "ignored" and getattr(self, "book", None) is not None:
+            # (1.527, stage 2: the mirror book's reading of it, in the shadow: never an order. The chaos review: after the
+            #  order's threads are on their way (its first seeding replays every message kept), never before them)
+            try:
+                self.book.observe(dict(sig), now)
+            except Exception as e:
+                log.warning("mentor book: %s", e)
         # (1.517, the owner's yes 06.12.2026: a video he links is kept for the tab's "his plan" card, INFORMATION only:
         #  after the order's thread is on its way, in memory (its own thread stores it); nothing of it ever comes back
         #  into a message's reading or any order)
@@ -644,12 +1053,12 @@ class Mentor:
         """His cancel (1.510; 04.12.2026, "זהב ביטול שורט" five minutes after the short, while it waited for the
         pre-market, and the short went at 04:00 all the same): his entries in the symbol (of the side he names) not sent
         yet, cancelled now, so the queue never sends them. An entry of ours at IBKR not filled yet: cancelled there
-        (execute, "go"). A position already in is never closed by itself on a cancel: it waits for the owner's yes
-        (then an exit). The signal's status and why."""
+        (execute, "go"). (1.527, the owner: a cancel never closes a lot already filled: it stays, under its stop, and
+        nothing waits for him.) The signal's status and why."""
         n = 0
         for s in st["signals"].values():
-            if (s.get("kind") == "enter" and s.get("symbol") == sig["symbol"] and s["status"] in UNSENT and s["id"] != sig["id"]
-                    and s["ts"] <= now and (not sig.get("side_said") or s.get("side") == sig["side"])):
+            if (s.get("kind") in ("enter", "flip") and s.get("symbol") == sig["symbol"] and s["status"] in UNSENT
+                    and s["id"] != sig["id"] and s["ts"] <= now and (not sig.get("side_said") or s.get("side") == sig["side"])):
                 s.update(status="cancelled", why=f"בוטל בהודעה שלו ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
                 n += 1
         sig["unsent"] = n
@@ -658,7 +1067,7 @@ class Mentor:
         if any(o["status"] == "sent" for o in mine):  # (at IBKR, not filled yet: cancelled there now)
             return {"status": "go", "why": said or None}
         if mine:
-            return {"status": "waiting", "why": (said + ". " if said else "") + self._held_why(mine)}
+            return {"status": "done" if n else "skipped", "why": (said + ". " if said else "") + self._held_why(mine)}
         return {"status": "done", "why": said} if n else {"status": "skipped", "why": "אין מה לבטל: אין איתות שלו שממתין ואין פוזיציה"}
 
     @staticmethod
@@ -668,42 +1077,367 @@ class Mentor:
     @staticmethod
     def _held_why(held):
         n = sum(o.get("filled") or 0 for o in held if o["status"] == "open")
-        return (f"ביטול אחרי שכבר נכנסנו ({n:g} מניות): הפוזיציה לא נסגרת לבד. 'בצע' = לסגור אותה")
+        return f"ביטול אחרי שכבר נכנסנו ({n:g} מניות): ביטול לא סוגר עסקה שהתמלאה, היא נשארת עם הסטופ שלה"
 
-    def _last_lot(self, st, sig, now):
-        """His "close the last trade" (1.510): the last entry of his in the symbol is the lot (each entry is a record of its
-        own at IBKR, its own bracket). Not sent yet: cancelled here, nothing to send (True). Never ours (skipped, refused,
-        declined...): nothing to close (True). Sent: sig["lot"] names it, and the exit closes that record only (False)."""
-        his = [s for s in st["signals"].values() if s.get("kind") == "enter" and s.get("symbol") == sig["symbol"]
-               and s["id"] != sig["id"] and s["ts"] <= now and s["status"] not in ("cancelled", "superseded", "ignored", "info")]
-        # (1.512, the chaos review: his "close the last trade" again is the one before it: a lot already closed (no record of
-        #  it left at IBKR) or that another close of his is on its way to, is not his last trade any more)
-        st_ib = self.a._get("ibkr", {"orders": {}})
-        alive = {o.get("signal") for o in st_ib["orders"].values() if o.get("strategy") == "mentor"
-                 and o["status"] in ("sent", "open") and not o.get("exit_sent")}
-        taken = {x.get("lot") for x in st["signals"].values() if x.get("lot") and x["id"] != sig["id"]
-                 and x["status"] in ("go", "queued", "armed", "waiting", "running")}
-        his = [s for s in his if not (s["status"] == "done" and s["id"] not in alive) and s["id"] not in taken]
-        if not his:
-            sig.update(status="skipped", why="לא נמצאה עסקה קודמת שלו בסימבול הזה: לא נסגר כלום")
+    # ---------- his lots, by his messages (1.527) ----------
+    LOT_DAYS = 10  # days a lot of his is taken to be open with no word of his on it (his stop may have taken it silently)
+
+    def _one_open(self, st, now, S=None):
+        """(1.527, the owner) The one instrument of his open now, or None (none, or more than one): an exit / a stop /
+        a "not caught" naming no instrument is about it, and only then. His: our records of his (in, or on their way
+        in), his entries armed / queued / on their way, and (the chaos review) his lots by his messages whatever ours
+        did (_his_lots: a lot of his we skipped is still his, and an exit of his may be about it)."""
+        S = S or self.a.settings()
+        mode = S.get("ibkr_mode", "paper")
+        names = set()
+        for o in self.a._get("ibkr", {"orders": {}})["orders"].values():
+            if (o.get("strategy") == "mentor" and o["status"] in ("sent", "open") and o.get("mode", "paper") == mode
+                    and not o.get("exit_sent")):
+                names.add((o.get("proxy") or {}).get("of") or o["symbol"])
+        for x in st["signals"].values():
+            if x.get("kind") in ("enter", "flip") and x["status"] in ("armed", "queued", "go", "running") and x.get("symbol"):
+                names.add(x.get("underlying") or x["symbol"])
+        for sym in {x["symbol"] for x in st["signals"].values() if x.get("kind") in ("enter", "flip") and x.get("symbol")}:
+            lots = self._his_lots(st, sym, None, now)
+            if lots:
+                names.add(lots[-1].get("underlying") or sym)
+        # (the mirror book's own lots are never read here: stage 2 decides nothing live)
+        return next(iter(names)) if len(names) == 1 else None
+
+    @staticmethod
+    def day_end(now):
+        """(1.527) His trading day's end after `now`: the next 17:00 New York on a weekday (the futures' daily close;
+        Friday evening's is Monday's)."""
+        t = dt.datetime.fromtimestamp(now, a_ny())
+        d = t.replace(hour=17, minute=0, second=0, microsecond=0)
+        if d <= t:
+            d += dt.timedelta(days=1)
+        while d.weekday() >= 5:
+            d += dt.timedelta(days=1)
+        return d.timestamp()
+
+    def _his_lots(self, st, sym, side, now, exclude=None):
+        """(1.527) His lots open in an instrument by his messages, oldest first: each entry of his (a template, an add, a
+        flip, a quick line) that went in on his side (not cancelled, superseded, an armed one never reached), that no
+        exit of his has closed since (his_closed), within LOT_DAYS. Whether ours went in or not: they are his."""
+        out = []
+        for x in st["signals"].values():
+            if (x.get("kind") not in ("enter", "flip") or x.get("symbol") != sym or x["id"] == exclude or x["ts"] > now
+                    or x["status"] in ("cancelled", "superseded", "ignored", "info", "unclear", "declined")
+                    or (x.get("trigger") and x["status"] in ("armed", "expired")) or x.get("his_closed")
+                    or now - x["ts"] > self.LOT_DAYS * 86400 or (side and (x.get("side") or "long") != side)):
+                continue
+            out.append(x)
+        return sorted(out, key=lambda x: x["ts"])
+
+    @staticmethod
+    def _ny_day(ts):
+        return dt.datetime.fromtimestamp(ts, a_ny()).date()
+
+    @staticmethod
+    def _his_week(ts):
+        """His trading week (the futures open Sunday 18:00 New York: Sunday's evening is Monday's week)."""
+        return (dt.datetime.fromtimestamp(ts, a_ny()) + dt.timedelta(hours=6)).isocalendar()[:2]
+
+    def _pick(self, st, sig, now):
+        """(1.527) His exit / reduce: the lots of his it names ("lots": his messages' ids; our records carry them), by
+        its scope: all, his last, his first N, N of them, the one that went in on a trigger, yesterday's, last week's, in
+        profit / at a loss (those two at the price, when it goes). His book is marked (his_closed) at once. Those not sent
+        yet: cancelled here. True when nothing more is to be done (said in sig)."""
+        sc = sig.get("scope") or {"which": "all"}
+        side = sc.get("side") or (sig.get("side") if sig.get("side_said") else None)
+        lots = self._his_lots(st, sig["symbol"], side, now, sig["id"])
+        if sc.get("via_trigger"):
+            lots = [x for x in lots if x.get("trigger")]
+        if sc.get("yesterday"):
+            lots = [x for x in lots if self._ny_day(x["ts"]) < self._ny_day(now)]
+        if sc.get("before_week"):
+            lots = [x for x in lots if self._his_week(x["ts"]) < self._his_week(now)]
+        w, n = sc.get("which") or "all", int(sc.get("n") or 1)
+        lots = lots[-1:] if w == "last" else lots[:n] if w == "first" else lots[-n:] if w == "count" else lots
+        plain = (w == "all" and not any(sc.get(f) for f in ("via_trigger", "yesterday", "before_week", "in_profit", "losers")))
+        sig["lots"] = [x["id"] for x in lots]
+        sig["plain"] = plain  # (all of his in it: every lot of ours there too, ours with no lot of his left (orphans) as well)
+        if w == "last" and lots:
+            sig["lot"] = lots[-1]["id"]
+        if not lots and not plain:
+            sig.update(status="skipped", why="אין עסקה פתוחה שלו שמתאימה למה שכתב (לפי ההודעות שלו): לא נסגר כלום")
             return True
-        lot = max(his, key=lambda s: s["ts"])
-        sig["lot"] = lot["id"]
-        if lot["status"] in UNSENT:
-            lot.update(status="cancelled", why=f"נסגרה בהודעה שלו לפני שנשלחה ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
-            sig.update(status="done", why=f"העסקה האחרונה שלו ({self._hm(lot['ts'])}) עוד לא נשלחה: בוטלה")
-            return True
-        if lot["status"] not in ("done", "running"):
-            sig.update(status="skipped", why=f"העסקה האחרונה שלו ({self._hm(lot['ts'])}) לא בוצעה אצלנו: אין מה לסגור")
+        filt = sc.get("in_profit") or sc.get("losers")
+        for x in lots:
+            if sig["kind"] == "exit" and not filt:
+                x["his_closed"] = sig["id"]
+            elif sig["kind"] == "reduce" and sig.get("part") and not filt:
+                x["his_left"] = round((x.get("his_left") or 1.0) * (1 - sig["part"]), 4)
+        unsent = [x for x in lots if x["status"] in UNSENT]
+        if sig["kind"] == "exit":
+            for x in unsent:
+                x.update(status="cancelled", why=f"נסגרה בהודעה שלו לפני שנשלחה ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
+        if lots and len(unsent) == len(lots) and sig["kind"] == "exit" and not plain:
+            sig.update(status="done", why=f"{len(unsent)} עסקאות שלו עוד לא נשלחו: בוטלו")
             return True
         return False
+
+    def _flip_mark(self, st, sig, now):
+        """(1.527) His flip ("יוצאים מהשורט ועוברים ללונג"): his lots of the other side closed in his book."""
+        other = "long" if sig.get("side") == "short" else "short"
+        for x in self._his_lots(st, sig["symbol"], other, now, sig["id"]):
+            x["his_closed"] = sig["id"]
+            if x["status"] in UNSENT:
+                x.update(status="cancelled", why=f"נסגרה בהיפוך שלו לפני שנשלחה ({self._hm(now)} ניו יורק)", cancelled_by=sig["id"])
+
+    def _not_caught(self, st, sig, now, ctx):
+        """(1.527) His "הטריגר ... לא נתפס": his pending entries of that side, in the instrument he means (named, or the one
+        of his open, or the only one armed), are off."""
+        cands = [x for x in st["signals"].values() if x.get("kind") in ("enter", "flip") and x["status"] == "armed"
+                 and x["ts"] < now and (not sig.get("side_said") or x.get("side") == sig["side"])]
+        names = {x.get("underlying") or x.get("symbol") for x in cands}
+        # (the chaos review: the instrument he names, and only it: never another one armed when his isn't; two named, none)
+        said = {PROXY_ALIAS.get(x, x) for x in tickers(_norm(sig.get("text") or ""))}
+        named = next(iter(said)) if len(said) == 1 else None
+        if said:
+            want = named if named in names else None
+        else:
+            want = ctx if ctx in names else next(iter(names)) if len(names) == 1 else None
+        hit = [x for x in cands if (x.get("underlying") or x.get("symbol")) == want] if want else []
+        for x in hit:
+            x.update(status="expired", why=f"הוא כתב שלא נתפס ({self._hm(now)} ניו יורק)", expired_by=sig["id"])
+        if hit:
+            sig.update(status="done", why=f"הוא כתב שלא נתפס: {len(hit)} כניסות שלו שחיכו למחיר בוטלו")
+        elif cands:
+            sig["why"] = "לא נתפס: לא ברור איזו כניסה ממתינה (יותר מנכס אחד): נשארות עד סוף יום המסחר שלו"
+
+    def _move_trigger(self, st, sig, now):
+        """(1.527) His trigger moved ("הטריגר הוזז ל 3810"): his armed entries in the instrument (of his side, when said)
+        wait for the new level."""
+        to = sig.get("trigger_to")
+        hit = [x for x in st["signals"].values() if x.get("kind") in ("enter", "flip") and x["status"] == "armed"
+               and x.get("symbol") == sig["symbol"] and x["id"] != sig["id"]
+               and (not sig.get("side_said") or x.get("side") == sig["side"])]
+        if not to or not hit:
+            return {"status": "skipped", "why": "אין כניסה שלו שממתינה למחיר בנכס הזה"}
+        for x in hit:
+            x["trigger"] = {**x["trigger"], "price": to, "moved_by": sig["id"]}
+            x["what"] = describe(x)
+        return {"status": "done", "why": f"{len(hit)} כניסות שלו ממתינות עכשיו ל-{to:g}"}
+
+    def _held_now(self, st_ib, sym, mode, sig=None):
+        recs = [o for o in self._orders(st_ib, sym, mode) if o["status"] == "open" and (o.get("filled") or 0) > 0]
+        return self._side(recs, sig) if sig else recs
+
+    # (1.527, the chaos review: a stop 0.5% from the price of a 2x fund was hit within the hour 74% of the time on BITX's
+    #  real 5-minute bars, its median in 15 minutes. Never closer than the fund's own 30 minutes' range (today's bars,
+    #  the median of its 30-minute windows), else these: the median of the daily medians on the funds' own 5-minute bars,
+    #  03-09.12.2026 (BITX 1.66-3.76, TQQQ 0.94-1.66, GLD 0.23-0.52); never inside twice the spread)
+    FLOOR = {"BITX": 2.2, "ETHU": 2.1, "TQQQ": 1.2, "AGQ": 1.2, "SPXL": 0.9, "UDOW": 0.7, "TNA": 0.9, "USO": 0.5, "GLD": 0.3}
+    FLOOR_LEV = 1.2  # (another fund of beta 2 or more, with no bars of today)
+    LEVERAGED = {"SOXL", "SOXS", "SQQQ", "LABU", "LABD", "TECL", "FNGU", "NVDL", "TSLL", "CONL", "MSTU", "MSTX", "UPRO",
+                 "SPXU", "TZA", "SDOW", "ZSL", "DUST", "NUGT", "JNUG", "BOIL", "KOLD", "UVIX", "UVXY", "YINN", "TMF", "TMV"}
+    RANGE_BARS = 12  # (today's 5-minute bars at least, an hour, for the range to be read from them)
+
+    def leveraged(self, sym):
+        """A fund of beta 2 or more: a proxy's 2x / 3x, or a known leveraged fund."""
+        fb = next((f for e, _, f in PROXIES.values() if e == sym), None)
+        return bool((fb and fb >= 2) or sym in self.LEVERAGED)
+
+    def range30(self, sym, now=None):
+        """The fund's typical 30 minutes' range now, in percent: the median of its 30-minute windows' (high - low) over
+        today's 5-minute bars (Atlas' / IBKR's quote); None with fewer than RANGE_BARS of them."""
+        q = self.a.quotes.get(sym) or {}
+        bars = [b for b in (q.get("bars") or []) if len(b) >= 5 and b[2] and b[3] and b[4]][-78:]
+        if len(bars) < self.RANGE_BARS:
+            return None
+        rs = sorted((max(b[2] for b in w) - min(b[3] for b in w)) / w[-1][4] * 100
+                    for w in (bars[i:i + 6] for i in range(len(bars) - 5)))
+        return rs[len(rs) // 2]
+
+    def floor_pct(self, sym, price, q=None, now=None):
+        """(1.527) The closest a stop of ours may be to the price, in percent: the fund's 30 minutes' range (else FLOOR /
+        FLOOR_LEV / HIS_PCT's bottom), never inside twice the spread."""
+        q = q if q is not None else (self.a.quotes.get(sym) or {})
+        r = self.range30(sym, now)
+        base = r if r is not None else self.FLOOR.get(sym, self.FLOOR_LEV if self.leveraged(sym) else self.HIS_PCT[0])
+        spread = ((q["ask"] - q["bid"]) / price * 100 if price and q.get("ask") and q.get("bid") and q["ask"] > q["bid"]
+                  else 0.0)
+        return round(max(base, 2 * spread, self.HIS_PCT[0]), 2)
+
+    def _trail_may(self, o, price, k):
+        """The trailing stop's percent, and where IBKR's may be now (the record's stop isn't IBKR's live one: ib_async
+        doesn't refresh a trail's stop; worked out from the best price seen since the entry, at its percent)."""
+        tp = float(o.get("trail_pct") or self.trail_pct())
+        seen = [x for x in (self.best.get(o["key"]), price, o.get("entry")) if x]
+        best = max(seen) if k > 0 else min(seen)
+        trailed = best * (1 - k * tp / 100)
+        may = trailed if not o.get("stop") or (trailed - o["stop"]) * k > 0 else o["stop"]
+        return tp, may
+
+    def _tight_level(self, o, price, k, now):
+        """(1.527, the chaos review) Where a lot's stop is tightened to (a message not understood, his level past the
+        price or outside HIS_PCT): in profit, to its entry and the spread's room (breakeven); else half the trailing
+        stop's distance now; never closer than floor_pct. (level, how said)."""
+        q = self.a.quotes.get(o["symbol"]) or {}
+        spread = q["ask"] - q["bid"] if q.get("ask") and q.get("bid") and q["ask"] > q["bid"] else 0.0
+        floor = price * self.floor_pct(o["symbol"], price, q, now) / 100
+        _, may = self._trail_may(o, price, k)
+        e = o.get("entry")
+        if e and (price - e) * k > 0:
+            level, how = e + k * spread, "לנקודת הכניסה (ברווח)"
+        else:
+            level, how = price - k * max(0.0, (price - may) * k) / 2, "לחצי המרחק של הנגרר"
+        if (price - level) * k < floor:
+            level, how = price - k * floor, how + f", לא קרוב מ-{floor / price * 100:.2f}% מהמחיר"
+        return _tick(level), how
+
+    def _unclear_later(self, sig, now):
+        """(1.527) A signal found not understood when it ran (his level outside HIS_PCT): in the list, and mailed at once."""
+        try:
+            U = self.a._get("mentor_unclear", []) or []
+            U.append({"id": sig["id"], "ts": now, "text": (sig.get("text") or "")[:2000], "why": sig.get("why"),
+                      "symbol": sig.get("symbol"), "tighten": True})
+            self.a._set("mentor_unclear", U[-200:])
+            with self.a.mentor_mail_lock:
+                q = self.a._get("mentor_mails", []) or []
+                q.append({"ts": now, "text": (sig.get("text") or "")[:2000], "author": sig.get("author"),
+                          "symbol": sig.get("symbol"), "status": "unclear", "what": sig.get("what"), "why": sig.get("why"),
+                          "id": sig["id"], "choices": None, "urgent": True})
+                self.a._set("mentor_mails", q[-50:])
+        except Exception as e:
+            log.warning("mentor unclear: %s", e)
+
+    def _run_tighten(self, sig_id, sig, now):
+        """(1.527) A message not understood with an exit / a stop word on an instrument we hold: the trailing stops of
+        our lots there tightened (never an exit), only ever closer: _tight_level (the chaos review: was 0.5% from the
+        price, hit within the hour on BITX 74% of the time)."""
+        try:
+            done = self._tighten(sig, now)
+        except Exception as e:
+            done = {"why": f"{type(e).__name__}: {e}"[:300]}
+        with self.lock:
+            st = self._state()
+            x = st["signals"].get(sig_id)
+            if x is not None:
+                x.update(tightened=done.get("why"), tightened_at=now)
+                self._save(st)
+        self.a.note("mentor", f"❓ המנטור · {sig.get('symbol')}", f"לא הובן: {done.get('why')}", now=now)
+        return done
+
+    def _tighten(self, sig, now):
+        mode = self.a.settings().get("ibkr_mode", "paper")
+        with self.a.ib_lock:
+            st_ib = self.a._get("ibkr", {"orders": {}})
+            # (his instruments in it: "זהב ונסדק יש לסגור הכל" tightens both)
+            syms = [sig["symbol"]] + [PROXIES[PROXY_ALIAS.get(x, x)][0] if PROXY_ALIAS.get(x, x) in PROXIES else x
+                                      for x in sig.get("symbols") or []]
+            recs = [o for x in dict.fromkeys(syms) for o in self._held_now(st_ib, x, mode, sig)]
+            if not recs:
+                return {"why": f"אין לנו עסקאות שלו ב-{', '.join(dict.fromkeys(syms))}: לא הוזז כלום"}
+            said, gw = [], None
+            try:
+                for o in recs:
+                    q = self.a.quotes.get(o["symbol"])
+                    price = q["price"] if q and now - q.get("ts", 0) <= 120 else None
+                    if not price:
+                        said.append(f"{o['symbol']}: אין מחיר עכשיו, לא הוזז")
+                        continue
+                    k = -1 if o.get("side") == "short" else 1
+                    target, how = self._tight_level(o, price, k, now)
+                    ib = self._move_ibkr(o, target, price, k, now, lambda: gw or self.a._gateway())
+                    gw = ib.get("gw") or gw
+                    said.append(f"{o.get('filled'):g}: {how}: {ib['said']}")
+            finally:
+                self.a._set("ibkr", st_ib)
+        return {"why": "הסטופים הודקו: " + "; ".join(said)}
+
+    def _run_tp(self, sig_id, sig, now):
+        try:
+            done = self._set_tp(sig, now)
+        except Exception as e:
+            done = {"status": "error", "why": f"{type(e).__name__}: {e}"[:300]}
+        with self.lock:
+            st = self._state()
+            sig.update(status=done.pop("status", "done"), why=done.pop("why", None), result=done, done=now)
+            st["signals"][sig_id] = sig
+            self._save(st)
+        self.a.note("mentor", f"{'✅' if sig['status'] == 'done' else '⏭️'} המנטור · {sig.get('symbol')}",
+                    f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
+        return sig
+
+    def _set_tp(self, sig, now):
+        """(1.527) His target moved ("יש לעדכן יעד ל 3900") or off ("ביטול היעד"): our lots' target legs at IBKR moved to it
+        (mapped to the fund as the entry's were) or cancelled. A target already past the price is not moved (said)."""
+        mode = self.a.settings().get("ibkr_mode", "paper")
+        with self.a.ib_lock:
+            st_ib = self.a._get("ibkr", {"orders": {}})
+            recs = self._held_now(st_ib, sig["symbol"], mode, sig)
+            if not recs:
+                return {"status": "skipped", "why": f"אין לנו עסקאות שלו ב-{sig['symbol']}"}
+            q = self.a.quotes.get(sig["symbol"])
+            price = q["price"] if q and now - q.get("ts", 0) <= 120 else None
+            said = []
+            try:
+                gw = self.a._gateway()
+                for o in recs:
+                    k = -1 if o.get("side") == "short" else 1
+                    tid = (o.get("ids") or {}).get("target")
+                    if sig.get("tp_off"):
+                        if tid:
+                            gw.cancel(tid)
+                            o["ids"]["target"], o["target"] = None, None
+                        said.append(f"{o.get('filled'):g}: היעד בוטל" if tid else f"{o.get('filled'):g}: אין יעד")
+                        continue
+                    lvl, px = sig.get("tp_to"), o.get("proxy") or {}
+                    level = ((o["entry"] * math.exp((px.get("beta") or 1.0) * math.log(lvl / under0(px)))
+                              if px.get("under") and o.get("entry") else None) if px else lvl)
+                    if not (level and price and tid) or (level - price) * k <= 0:
+                        said.append(f"{o.get('filled'):g}: " + ("אין רגל יעד באינטראקטיב" if not tid else
+                                                                  "היעד כבר מעבר למחיר / אין מחיר: לא הוזז"))
+                        continue
+                    gw.modify(tid, lmtPrice=_tick(level))
+                    o["target"] = _tick(level)
+                    if px:
+                        px["tp"] = lvl
+                    said.append(f"{o.get('filled'):g}: יעד {_tick(level):,.2f}")
+            finally:
+                self.a._set("ibkr", st_ib)
+        return {"status": "done", "why": "; ".join(said)}
+
+    def earnings_soon(self, sym, now):
+        """(1.527) Earnings within 2 trading sessions: True / False, None when unknown. The repo keeps no earnings
+        calendar yet (no Finnhub in the code): None, said on the short's record."""
+        return None
+
+    def _short_ok(self, gw, st_ib, sym, qty, mode, now):
+        """(1.527, the owner: "stock shorts enter too") A short on a regular stock: never beside another book's order in
+        it (Atlas', the owner's: one account nets them), never within 2 sessions before its earnings, and only when IBKR
+        lends it (generic tick 236: above 2.5 easy; 1.5-2.5 when it has 3x our shares to lend). (why not, note)."""
+        other = [o for o in st_ib["orders"].values() if o.get("symbol") == sym and o.get("strategy") != "mentor"
+                 and o.get("mode", "paper") == mode and o["status"] in ("sent", "open")]
+        if other:
+            return "יש הוראה / פוזיציה של ספר אחר (אטלס / ידני) במניה: שורט של המנטור לא נכנס לידה", None
+        e = self.earnings_soon(sym, now)
+        if e:
+            return "דוחות בתוך 2 ימי מסחר: לא נכנסים לשורט", None
+        note = "אין נתוני דוחות במערכת: לא נבדק" if e is None else None
+        fn = getattr(gw, "shortable", None)
+        try:
+            sh = fn(sym) if fn else None
+        except Exception as e_:
+            sh, note = None, f"{note or ''} · shortable: {type(e_).__name__}"
+        if not sh or sh.get("tick") is None:
+            return "אינטראקטיב לא אמר אם אפשר לשרט אותה: לא נכנסים", note
+        t, shares = float(sh["tick"]), sh.get("shares")
+        if t > 2.5:
+            return None, note
+        if t >= 1.5 and shares and shares >= 3 * qty:
+            return None, note
+        return f"אין מניות להשאלה באינטראקטיב (shortable {t:g}{f', {shares:g} מניות' if shares else ''}): לא נכנסים", note
 
     def _supersede(self, st, sig, now):
         """His correction (1.496): an entry of his without a symbol, still waiting, from the last CONTEXT seconds, with
         the same numbers as this one (every number either gives, the same): marked superseded by it, so the owner never
         approves both."""
         for s in st["signals"].values():
-            if not (s.get("no_symbol") and s["status"] == "waiting" and 0 <= now - s["ts"] <= self.CONTEXT and s["id"] != sig["id"]):
+            if not (s.get("no_symbol") and s["status"] in ("waiting", "unclear") and 0 <= now - s["ts"] <= self.CONTEXT and s["id"] != sig["id"]):
                 continue
             mine = {k: s.get(k) for k in self.NUMBERS if s.get(k) is not None}
             if mine and all(sig.get(k) is not None and abs(sig[k] - v) < 1e-9 for k, v in mine.items()):
@@ -728,88 +1462,107 @@ class Mentor:
             sig.update(status=done.pop("status", "done"), why=done.pop("why", None), result=done, done=now)
             st["signals"][sig_id] = sig
             self._save(st)
-        self.a.note("mentor", f"{'✅' if sig['status'] == 'done' else '⏭️'} המנטור · {sig.get('symbol')}",
-                    f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
+        if sig["status"] == "unclear":
+            self._unclear_later(sig, now)
+        self.a.note("mentor", f"{'✅' if sig['status'] == 'done' else '❓' if sig['status'] == 'unclear' else '⏭️'} המנטור · "
+                    f"{sig.get('symbol')}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
         return sig
 
     def _move_stops(self, signals, sig, choice, now):
-        """His stop moved (1.512), by the owner's yes: for each of his trades it names, open at IBKR, the level from his
-        entry (the underlying's price at his message; else ours at our entry) by his points, mapped to the fund as the
-        entry's stop was (the fund's price and the underlying's then, the beta), kept on the record ("his_stop"); the
-        watchdog (guard) takes the trade out when the price passes it. (1.522, the owner, 06.12.2026: IBKR's trailing stop
-        moves there too, still trailing, at the new distance; only ever closer: a trailing stop already past his new level
-        (above it in a long, below in a short) stays where it is. A level past the price now is the watchdog's.)"""
+        """His stop moved (1.512): for each of his lots it names that we hold at IBKR, the level (his price, or from his
+        entry (his trigger's level, else the underlying's price at his message; else ours at our entry) by his points),
+        mapped to the fund as the entry's stop was (the fund's price and the underlying's then, the beta), kept on the
+        record ("his_stop"); the watchdog (guard) takes the trade out when the price passes it. (1.522, the owner: IBKR's
+        trailing stop moves there too, still trailing, only ever closer.) (1.527: by itself always: his points with no side
+        said are on the loss side (his "STOPים לכניסה" after it is a tightening); his named lots ("2 ראשונות", the last)
+        by his messages, ours of them only; a level already past the price never exits. The chaos review: a level past the
+        price, or nearer / further than HIS_PCT, makes the message not understood: the trailing stop tightened instead
+        (_tight_level, never 0.5% from the price); his stop is never moved further from the price than it was.)"""
         mv = sig.get("move") or {}
         S = self.a.settings()
         mode = S.get("ibkr_mode", "paper")
-        auto = bool(sig.get("auto_move"))
         with self.a.ib_lock:
             st_ib = self.a._get("ibkr", {"orders": {}})
             q = self.a.quotes.get(sig["symbol"])
             price = q["price"] if q and now - q.get("ts", 0) <= 120 else None
-            recs = sorted([o for o in self._orders(st_ib, sig["symbol"], mode) if o["status"] == "open" and (o.get("filled") or 0) > 0],
-                          key=lambda o: o.get("sent") or 0)
+            side = (sig.get("scope") or {}).get("side") or (sig.get("side") if sig.get("side_said") else None)
+            recs = sorted([o for o in self._orders(st_ib, sig["symbol"], mode) if o["status"] == "open" and (o.get("filled") or 0) > 0
+                           and (not side or (o.get("side") or "long") == side)], key=lambda o: o.get("sent") or 0)
             which = mv.get("which")
             if which == "last" or isinstance(which, (list, tuple)):
-                # (1.522, the chaos review: "his first two" are HIS trades, by his messages, not ours: one of his we
-                #  skipped would move his third. Ours of his named ones; one of them not ours: by itself, it waits)
-                exits = [x["ts"] for x in signals.values() if x.get("symbol") == sig["symbol"] and x.get("kind") == "exit"
-                         and x["ts"] < sig["ts"]]
-                his = sorted([x for x in signals.values() if x.get("symbol") == sig["symbol"] and x.get("kind") == "enter"
-                              and x["ts"] < sig["ts"] and x["ts"] > max(exits, default=0)], key=lambda x: x["ts"])
+                his = self._his_lots({"signals": signals}, sig["symbol"], side, sig["ts"], sig["id"])
                 named = his[-1:] if which == "last" else his[:int(which[1])]
                 ids = {x["id"] for x in named}
-                ours = {o.get("signal") for o in recs}
-                if auto and (not named or not ids <= ours):
-                    return {"status": "waiting", "why": "הזזת סטופ לעסקאות מסוימות שלו, ולא כולן אצלנו: ממתין להחלטה שלך"}
                 recs = [o for o in recs if o.get("signal") in ids]
             if not recs:
-                return {"status": "skipped", "why": f"אין לנו עסקאות פתוחות שלו ב-{sig['symbol']}"}
+                return {"status": "skipped", "why": f"אין לנו עסקאות פתוחות שלו ב-{sig['symbol']} שהוא מתכוון אליהן"}
+            if not price:
+                return {"status": "skipped", "why": "אין מחיר עכשיו: הסטופ לא הוזז (השומר לא קיבל רמה חדשה)"}
             plan = []
             for o in recs:
                 k = -1 if o.get("side") == "short" else 1
                 px = o.get("proxy") or {}
                 his = signals.get(o.get("signal")) or {}
-                # (his entry: his trigger's level when it waited for one, else the price at his message; ours when neither)
-                trig = (his.get("trigger") or {}).get("price")
-                base_u = (trig or (his.get("ref") or {}).get("under") or px.get("under")) if px else (trig or o.get("entry") or o.get("ref"))
-                if not base_u:
-                    continue
-                pts = float(mv.get("pts") or 0)
-                d = mv.get("dir")
-                sgn = (1 if d == "above" else -1 if d == "below" else k if choice == "toward" else -k if choice == "away" else 0)
-                level_u = base_u + sgn * pts
+                if mv.get("level"):
+                    level_u = float(mv["level"])
+                else:
+                    # (his entry: his trigger's level when it waited for one, else the price at his message; ours when neither)
+                    trig = (his.get("trigger") or {}).get("price")
+                    base_u = ((trig or under0(his.get("ref"), px.get("symbol")) or under0(px)) if px
+                              else (trig or o.get("entry") or o.get("ref")))
+                    if not base_u:
+                        continue
+                    pts = float(mv.get("pts") or 0)
+                    d = mv.get("dir")
+                    sgn = (1 if d == "above" else -1 if d == "below" else k if d == "profit" else -k if d == "loss"
+                           else k if choice == "toward" else -k if choice == "away" else -k if pts else 0)
+                    level_u = base_u + sgn * pts
                 if level_u <= 0:
                     continue
-                level = ((o["entry"] * math.exp((px.get("beta") or 1.0) * math.log(level_u / px["under"]))
+                level = ((o["entry"] * math.exp((px.get("beta") or 1.0) * math.log(level_u / under0(px)))
                           if px.get("under") and o.get("entry") else None) if px else level_u)
-                if auto and (not price or not level or (price - level) * k <= price * 0.001):
-                    # (1.522, the chaos review: by itself, a level already past the price (a misread, oil's cents) never
-                    #  sells: the owner's)
-                    return {"status": "waiting", "why": "הרמה החדשה כבר מעבר למחיר עכשיו (או שאין מחיר): ממתין להחלטה שלך"}
                 plan.append((o, k, px, level_u, level))
-            moved, gw = [], None
+            moved, gw, odd, kept = [], None, [], []
             try:
                 for o, k, px, level_u, level in plan:
+                    dist = (price - level) * k / price * 100 if level else None
+                    if dist is None or not self.HIS_PCT[0] <= dist <= self.HIS_PCT[1]:
+                        # (past the price now (a misread, oil's cents, a level of his already gone), or nearer / further
+                        #  than HIS_PCT: not understood; never an exit: the trailing stop tightened (_tight_level), only closer)
+                        tl, how = self._tight_level(o, price, k, now)
+                        ib = self._move_ibkr(o, tl, price, k, now, lambda: gw or self.a._gateway())
+                        gw = ib.get("gw") or gw
+                        where = ("כבר מעבר למחיר" if dist is None or dist < 0.1 else
+                                 f"{dist:.2f}% מהמחיר, מחוץ לטווח {self.HIS_PCT[0]:g}-{self.HIS_PCT[1]:g}%")
+                        odd.append(f"{o.get('filled'):g}: הרמה שלו ({level_u:,.2f}) {where}: הודק {how} ({ib['said']})")
+                        continue
+                    old, old_u = o.get("his_stop"), (px.get("stop") if px else None)
+                    if (old and (level - old) * k < -1e-9) or (old_u and (level_u - old_u) * k < -1e-9):
+                        # (the chaos review: his stop only ever closer: one further than his last is kept where it was)
+                        kept.append(f"{o.get('filled'):g}: הרמה ({level_u:,.2f}) רחוקה יותר מהסטופ שלו "
+                                    f"({old_u if old_u else old:,.2f}): נשאר")
+                        continue
                     if px:  # (his level is the underlying's: kept in it; in the fund's price only when it can be mapped)
                         px["stop"] = round(level_u, 2)
-                    o.update(his_stop=_tick(level) if level else None, his_moved=now, his_moved_by=sig["id"])
-                    ib = self._move_ibkr(o, level and _tick(level), price, k, now, lambda: gw or self.a._gateway())
-                    if ib.get("gw"):
-                        gw = ib["gw"]
-                    moved.append(f"{o.get('filled'):g} ב-" + (f"{_tick(level):,.2f}" if level else "?")
-                                 + (f" ({level_u:,.2f})" if px else "") + f" ({ib['said']})")
+                    o.update(his_stop=_tick(level), his_moved=now, his_moved_by=sig["id"])
+                    ib = self._move_ibkr(o, _tick(level), price, k, now, lambda: gw or self.a._gateway())
+                    gw = ib.get("gw") or gw
+                    moved.append(f"{o.get('filled'):g} ב-{_tick(level):,.2f}" + (f" ({level_u:,.2f})" if px else "") + f" ({ib['said']})")
             finally:
                 self.a._set("ibkr", st_ib)
+        if odd:
+            return {"status": "unclear", "why": "רמת סטופ לא סבירה, לא הובן (הודק במקום): " + "; ".join(odd + moved + kept),
+                    "moved": len(moved), "tightened": len(odd)}
         if not moved:
-            return {"status": "skipped", "why": "אין מחיר כניסה שלו לחשב ממנו את הסטופ"}
-        return {"status": "done", "why": "הסטופ שלו הוזז: " + "; ".join(moved), "moved": len(moved)}
+            return {"status": "skipped", "why": "; ".join(kept) or "אין מחיר כניסה שלו לחשב ממנו את הסטופ"}
+        return {"status": "done", "why": "הסטופ שלו הוזז: " + "; ".join(moved + kept), "moved": len(moved)}
 
     def _move_ibkr(self, o, level, price, k, now, gateway):
         """(1.522) IBKR's trailing stop of a trade to his new level, only when it is closer than where IBKR's may be now
         (the record's stop isn't IBKR's live one: ib_async doesn't refresh a trail's stop; where it may be is worked out
-        from the best price seen since the entry, at its percent), and on the right side of the price now. It trails on
-        from there at its own percent (his first distance: never a 0.4% trail for the rest of the trade)."""
+        from the best price seen since the entry, at its percent), and on the right side of the price now. (1.527, the chaos
+        review: its trailing amount set too, never only trailStopPrice: the new distance, never under floor_pct nor over
+        the percent it had.)"""
         stop_id = (o.get("ids") or {}).get("stop")
         if not (level and stop_id):
             return {"said": "באינטראקטיב: אין סטופ להזיז"}
@@ -817,24 +1570,22 @@ class Mentor:
             return {"said": "באינטראקטיב: אין מחיר עכשיו, השומר שומר על הרמה"}
         if (price - level) * k <= price * 0.001:
             return {"said": "המחיר כבר עבר אותה: השומר יוצא"}
-        tp = float(o.get("trail_pct") or self.trail_pct())
-        seen = [x for x in (self.best.get(o["key"]), price, o.get("entry")) if x]
-        best = max(seen) if k > 0 else min(seen)
-        trailed = best * (1 - k * tp / 100)
-        may = trailed if not o.get("stop") or (trailed - o["stop"]) * k > 0 else o["stop"]
+        tp, may = self._trail_may(o, price, k)
         if (level - may) * k <= price * 0.001:
             return {"said": f"הנגרר כבר ב-{may:,.2f} בערך: נשאר"}
+        dist = (price - level) * k / price * 100
+        tp_new = round(min(tp, max(self.floor_pct(o["symbol"], price, None, now), dist)), 2)
         try:
             gw = gateway()
             mod = getattr(gw, "modify_checked", None) or gw.modify
-            ok = mod(stop_id, trailingPercent=tp, trailStopPrice=level)
+            ok = mod(stop_id, trailingPercent=tp_new, trailStopPrice=level)
         except Exception as e:
             self.a.ibkr_alert("הזזת הסטופ של המנטור", f"{type(e).__name__}: {e}", o["symbol"], now)
             return {"said": f"אינטראקטיב: {type(e).__name__}"}
         if not ok:
             return {"gw": gw, "said": "אינטראקטיב לא אישר: השומר שומר על הרמה"}
-        o.update(stop=level, stop_moved=now)
-        return {"gw": gw, "said": f"נגרר מ-{level:,.2f}, {tp:g}%"}
+        o.update(stop=level, stop_moved=now, trail_pct=tp_new)
+        return {"gw": gw, "said": f"נגרר מ-{level:,.2f}, {tp_new:g}%"}
 
     def _ref_now(self, sig, now):
         """The prices known in memory now (no I/O): the underlying's (a stock's own) and the ETF's / the stock's."""
@@ -843,10 +1594,10 @@ class Mentor:
         if sig.get("asset") == "proxy":
             u = self.uq.get(sig.get("under_symbol"))
             under = self._under_live(sig.get("under_symbol"), now) or (  # (1.512: the live fund's, the second's)
-                u["price"] if u and now - u["read"] <= 120 and now - u["ts"] <= self.UNDER_STALE else None)
+                his_px(sig.get("under_symbol"), u["price"]) if u and now - u["read"] <= 120 and now - u["ts"] <= self.UNDER_STALE else None)
         else:
             under = etf
-        return {"under": under, "etf": etf, "ts": now}
+        return {"under": under, "etf": etf, "ts": now, "basis": "his"}  # (1.527: on his basis, his_px)
 
     def decide(self, sig_id, yes, size=None, now=None, choice=None):
         """The owner on a signal that waits: do it (at the size he picks, for one that wasn't clear) or not. choice (1.512,
@@ -966,7 +1717,7 @@ class Mentor:
         y = self.uq.get(ysym)  # (the chaos review: a ratio gone wrong, a roll, never trusted 3% from Yahoo's own fresh price)
         if y and now - y["read"] <= 120 and now - y["ts"] <= self.UNDER_STALE and abs(live / y["price"] - 1) > 0.03:
             return None
-        return live
+        return his_px(ysym, live)
 
     def measure_ratio(self, ysym, now):
         """The underlying's price over its live fund's at the same minute (Yahoo's futures price, with its own time, and
@@ -980,7 +1731,35 @@ class Mentor:
         f = self.fetch_at(tr, x["ts"])
         if f and f > 0 and abs(now - x["ts"]) <= 3600:
             self.ratio[ysym] = {"r": x["price"] / f, "ts": now, "at": x["ts"]}
+            if ysym in CARRY:
+                try:
+                    self.carry_watch(ysym, x["price"] / f, now)
+                except Exception as e:
+                    log.warning("Mentor: carry watch: %s", e)
         return self.ratio.get(ysym)
+
+    def carry_watch(self, ysym, r, now):
+        """(1.527, the chaos review) The carry measured: the future over its live fund (GC=F / GLD; the fund follows spot,
+        its fee ~0.03% a month), its first measure since CARRY was fitted kept as the base. Off it by more than
+        CARRY_DRIFT (Yahoo's GC=F rolled to the next contract, or the carry itself moved): said on the page once a New
+        York day, CARRY to be fitted again. The drift (or None at the first measure)."""
+        W = self.a._get("mentor_carry", {}) or {}
+        w = W.get(ysym)
+        if not w or w.get("carry") != CARRY[ysym]:
+            W[ysym] = {"base": r, "ts": now, "carry": CARRY[ysym]}
+            self.a._set("mentor_carry", W)
+            return None
+        drift = r / w["base"] - 1
+        w.update(last=round(r, 6), last_ts=now, drift=round(drift, 5))
+        day = dt.datetime.fromtimestamp(now, a_ny()).date().isoformat()
+        if abs(drift) > CARRY_DRIFT and w.get("said") != day:
+            w["said"] = day
+            since = dt.datetime.fromtimestamp(w["ts"], a_ny()).strftime("%d.%m")
+            self.a.note("mentor", "⚠️ המנטור · הפער של הזהב", f"{ysym} מול הקרן שלו זז {drift:+.2%} מאז {since}: כנראה יאהו "
+                        f"עבר לחוזה הבא (או שהפער השתנה). המחירים שלו בזהב (CARRY {CARRY[ysym]:.2%}) כבר לא מדויקים: לכייל מחדש",
+                        "bad", now=now)
+        self.a._set("mentor_carry", W)
+        return drift
 
     def under_now(self, ysym, now, fetch=True):
         """An underlying's price now: from its live fund when there is one (1.512), else poll()'s last read when fresh,
@@ -999,7 +1778,7 @@ class Mentor:
             q = self.uq[ysym] = {"price": x["price"], "ts": x["ts"], "read": now}
         if now - q["ts"] > self.UNDER_STALE:
             raise NoPrice(f"אין מחיר עדכני ל-{ysym} (האחרון לפני {int((now - q['ts']) // 60)} דקות)")
-        return q["price"]
+        return his_px(ysym, q["price"])
 
     def beta(self, etf, now, fetch=True):
         """The ETF's beta to its underlying: the slope of their daily log returns over BETA_DAYS trading days, measured
@@ -1094,6 +1873,11 @@ class Mentor:
                 return sig
             was = sig["status"]
             S = self.a.settings()
+            # (1.527: his exit at his price: his lots named when it is reached, not before; the chaos review: the lots open at
+            #  his message, never one opened after it)
+            if sig["kind"] in ("exit", "reduce") and "lots" not in sig and self._pick(st, sig, sig["ts"]):
+                self._save(st)
+                return sig
             # (1.510, the chaos review: the queue and the armed honour the settings as they are now: off sends nothing,
             #  "באישור שלי" makes one the owner didn't approve wait for him. A cancel only ever takes off: it goes)
             if was in ("queued", "armed") and sig["kind"] != "cancel":
@@ -1101,7 +1885,7 @@ class Mentor:
                     sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות", done=now)
                     self._save(st)
                     return sig
-                if not S.get("mentor_auto", True) and not sig.get("decided"):
+                if not S.get("mentor_auto", True) and not sig.get("decided") and sig["kind"] in ("enter", "flip"):
                     sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך", wait_from=now)
                     self._save(st)
                     return sig
@@ -1169,26 +1953,51 @@ class Mentor:
             try:
                 mine = self._orders(st_ib, sym, mode)
                 have = sum(o.get("units") or 0 for o in mine)
-                if sig["kind"] == "enter":
+                if sig["kind"] == "flip":
+                    # (1.527: his flip: his lots of the other side out first; then, unless his words were an exit's
+                    #  ("יוצאים מהשורט ועוברים ללונג": live, only the exit), his new lot when the exit has filled)
+                    opp = [o for o in mine if (o.get("side") or "long") != sig["side"]]
+                    if opp:
+                        out = self._sell(gw, st_ib, opp, 1.0, now, {**sig, "kind": "exit"}, sess)
+                        if sig.get("close_only"):
+                            return {**out, "status": "done", "why": "היציאה מהצד השני נשלחה (ההודעה במילים של יציאה: לא נכנסים לבד)"}
+                        sig["flip_out"] = now
+                        raise NoPrice("היציאה מהצד השני נשלחה: הכניסה ההפוכה כשתתמלא")
+                    if sig.get("close_only"):
+                        return {"status": "skipped", "why": "אין לנו את הצד השני: לא נכנסים (ההודעה במילים של יציאה)"}
+                    mine = [o for o in mine if (o.get("side") or "long") == sig["side"]]
+                    out = self._enter(gw, st_ib, sig, mine, sum(o.get("units") or 0 for o in mine), mode, now, sess, was)
+                elif sig["kind"] == "enter":
                     out = self._enter(gw, st_ib, sig, mine, have, mode, now, sess, was)
                 else:
-                    if sig.get("lot"):  # (1.510: his last trade only: its own record)
+                    sc = sig.get("scope") or {}
+                    mine = self._side(mine, {"side_said": bool(sc.get("side") or sig.get("side_said")),
+                                             "side": sc.get("side") or sig.get("side")})
+                    # (1.527, the chaos review: never a lot of ours that went in after his message: his exit is not about it)
+                    born = {x["id"]: x["ts"] for x in self._state()["signals"].values()}
+                    mine = [o for o in mine if born.get(o.get("signal"), o.get("sent") or 0) <= sig["ts"] + 1e-6]
+                    if "lots" in sig and not sig.get("plain"):
+                        # (1.527: his named lots only, ours of them: never one he keeps)
+                        mine = [o for o in mine if o.get("signal") in set(sig["lots"])]
+                    elif sig.get("lot"):  # (before 1.527: his last trade only: its own record)
                         mine = [o for o in mine if o.get("signal") == sig["lot"]]
-                        if not mine:
-                            return {"status": "skipped", "why": "העסקה האחרונה שלו כבר לא פתוחה אצלנו"}
-                        have = sum(o.get("units") or 0 for o in mine)
                     elif sig.get("first"):  # (1.512: his first trade(s): our oldest lots in it)
                         lots = sorted({o.get("signal") for o in mine}, key=lambda i: min(x.get("sent") or 0 for x in mine if x.get("signal") == i))
                         keep_ids = set(lots[:int(sig["first"])])
                         mine = [o for o in mine if o.get("signal") in keep_ids]
-                        have = sum(o.get("units") or 0 for o in mine)
+                    if sc.get("in_profit") or sc.get("losers"):
+                        mine = self._by_profit(gw, mine, sym, now, sess, bool(sc.get("in_profit")))
+                    have = sum(o.get("units") or 0 for o in mine)
                     if not mine:
-                        return {"status": "skipped", "why": f"אין לנו פוזיציה של המנטור ב-{sym}"}
-                    keep = (0.0 if sig["kind"] == "exit" else have * (1 - sig["part"]) if sig.get("part")
-                            else sig["size"] if sig.get("size") is not None else have / 2)
-                    if keep >= have - 1e-9:
-                        return {"status": "skipped", "why": "כבר בכמות הזאת או פחות"}
-                    out = self._sell(gw, st_ib, mine, 1 - keep / have, now, sig, sess)
+                        return {"status": "skipped", "why": f"אין לנו עסקה של המנטור ב-{sym} מאלה שהוא מתכוון אליהן"}
+                    if sig["kind"] == "reduce" and sig.get("part"):
+                        # (1.527: "יש לצמצם חצי" is half of each of his lots, ours mapped to them; a half share rounds to selling)
+                        out = self._sell(gw, st_ib, mine, sig["part"], now, sig, sess, per_lot=True)
+                    else:
+                        keep = (0.0 if sig["kind"] == "exit" else sig["size"] if sig.get("size") is not None else have / 2)
+                        if keep >= have - 1e-9:
+                            return {"status": "skipped", "why": "כבר בכמות הזאת או פחות"}
+                        out = self._sell(gw, st_ib, mine, 1 - keep / have if have else 1.0, now, sig, sess)
             finally:  # (what was sent is recorded, even when a later step failed)
                 a._set("ibkr", st_ib)
             if isinstance(out, dict):
@@ -1219,9 +2028,32 @@ class Mentor:
         held = [o for o in mine if o["status"] == "open"]
         why = "; ".join(x for x in (f"בוטלו {sig['unsent']} איתותים שלו שעוד לא נשלחו" if sig.get("unsent") else "",
                                     f"בוטלו באינטראקטיב {n} כניסות שעוד לא התמלאו" if n else "") if x)
-        if held:
-            return {"status": "waiting", "why": (why + ". " if why else "") + self._held_why(held), "cancelled": n}
+        if held:  # (1.527: a cancel never closes a lot already in, and nothing waits for the owner)
+            return {"status": "done" if n or sig.get("unsent") else "skipped", "why": (why + ". " if why else "") + self._held_why(held),
+                    "cancelled": n}
         return {"status": "done" if n or sig.get("unsent") else "skipped", "why": why or "אין מה לבטל", "cancelled": n}
+
+    def _by_profit(self, gw, mine, sym, now, sess, profit):
+        """(1.527) His lots in profit ("כל מה שברווח", "שבתוך הכסף") / at a loss: by his price (a proxy's underlying now
+        against his level at the entry), else the fund's against our entry."""
+        out = []
+        try:
+            price = self._quote(gw, sym, now, sess)["price"]
+        except NoPrice:
+            price = None
+        for o in mine:
+            k = -1 if o.get("side") == "short" else 1
+            px = o.get("proxy") or {}
+            try:
+                u = self.under_now(px["symbol"], now, fetch=False) if px.get("symbol") and px.get("under") else None
+            except NoPrice:
+                u = None
+            gain = ((u - under0(px)) * k if u else (price - o["entry"]) * k if price and o.get("entry") else None)
+            if gain is None:
+                continue  # (not known: never closed on a guess)
+            if (gain > 0) == profit:
+                out.append(o)
+        return out
 
     def _enter(self, gw, st_ib, sig, mine, have, mode, now, sess, was="go"):
         from .ibkr import trail_offset
@@ -1235,12 +2067,16 @@ class Mentor:
         except Exception as e:
             raise NoGateway(f"קריאת הפוזיציות: {type(e).__name__}: {e}")
         pos = (held.get(sym) or (0.0,))[0]
+        if pos * k < 0 and sig.get("kind") == "flip" and sig.get("flip_out"):
+            raise NoPrice("ממתין שהיציאה מהצד השני תתמלא לפני הכניסה ההפוכה")
         if pos * k < 0:  # (a sale against a long held closes it, never opens a short; and a buy, a short's)
             return {"status": "skipped", "why": f"בחשבון יש {sym} בכיוון ההפוך ({pos:g} מניות): הוראה בכיוון הזה הייתה סוגרת אותה"}
-        if sig.get("add"):  # (1.510: "הוספה", "מוסיף", "מחזיר": a lot of its own beside the ones held, within the caps)
+        if sig.get("add") or sig.get("lot") is True or sig.get("kind") == "flip":
+            # (1.510: "הוספה", "מוסיף", "מחזיר": a lot of its own beside the ones held, within the caps. 1.527: every
+            #  template of his is a lot of its own too, never "already in"; past the caps: skipped, said, never waiting)
             add = min(self.MAX_UNITS, sig["size"] if sig.get("size") is not None else 1.0)
             if not sig.get("owner_ok") and len(mine) >= self.MAX_LOTS:
-                return {"status": "waiting", "why": f"הוספה: כבר {len(mine)} עסקאות פתוחות שלו ב-{sym} (עד {self.MAX_LOTS} לבד): ממתין לאישור שלך"}
+                return {"status": "skipped", "why": f"כבר {len(mine)} עסקאות פתוחות שלו ב-{sym} (עד {self.MAX_LOTS}): לא נכנסים לעוד אחת"}
         else:
             want = min(self.MAX_UNITS, sig["size"] if sig.get("size") is not None else 1.0)
             add = want - have
@@ -1256,14 +2092,16 @@ class Mentor:
         if was in ("queued", "armed"):
             now_u = lv["under"] if sig.get("asset") == "proxy" else price
             T = sig.get("trigger")
-            base = T["price"] if was == "armed" and T else (sig.get("ref") or {}).get("under")
+            base = T["price"] if was == "armed" and T else under0(sig.get("ref"), sig.get("under_symbol"))
             if not (now_u and base):  # (never skipped silently: no price to check against waits the retry hour, then goes)
                 if now - (sig.get("retry_from") or now) < self.RETRY_FOR:
                     raise NoPrice("אין עדיין מחיר מההודעה (או מעכשיו) לבדיקת התזוזה")
                 return {"status": "skipped", "why": "אין מחיר מההודעה: אי אפשר לבדוק כמה המחיר זז מאז, לא נכנסים"}
             # (1.510, the chaos review: his target reached since, or a run in his favour of more than his own stop's
             #  distance (1R), and it's late; with no stop of his, MOVED either way as before)
-            if lv["tp_under"] and (lv["tp_under"] - now_u) * k <= 0:
+            # (1.527: a target of his on the wrong side of his entry (07.12, "טריגר 3804 ... טייק פרופיט 3647") is no
+            #  target: the entry goes without one, never "reached")
+            if lv["tp_under"] and (lv["tp_under"] - base) * k > 0 and (lv["tp_under"] - now_u) * k <= 0:
                 return {"status": "skipped", "why": f"המחיר כבר הגיע ליעד שלו ({lv['tp_under']:,.2f}) מאז ההודעה: לא נכנסים באיחור"}
             R = abs(base - lv["his_under"]) if lv["his_under"] else None
             if R and (now_u - base) * k > R:
@@ -1282,23 +2120,29 @@ class Mentor:
             # (the chaos review: a distance inside the spread's room could put the stop past the fill: it waits)
             spread = (q["ask"] - q["bid"]) / price * 100 if q.get("ask") and q.get("bid") and q["ask"] > q["bid"] else 0.0
             lo = max(self.HIS_PCT[0], round(2 * spread, 2))
-            if not lo <= pct <= self.HIS_PCT[1] and not sig.get("owner_ok"):
-                return {"status": "waiting", "why": f"הסטופ שלו במרחק {pct:g}% מהמחיר ({his:,.2f} מול {price:,.2f}), מחוץ "
-                        f"ל-{lo:g}-{self.HIS_PCT[1]:g}%: ממתין לאישור שלך"}
-            pct = min(max(pct, self.HIS_PCT[0]), self.HIS_PCT[1])
+            if self.leveraged(sym):  # (1.527, the chaos review: a 2x / 3x fund's never inside its 30 minutes' range)
+                lo = max(lo, self.floor_pct(sym, price, q, now))
+            # (1.527: never waiting: a stop of his inside the spread's room starts at the room's edge; one further than
+            #  HIS_PCT's top (a misread level) trails at the setting's percent, his own level kept for the watchdog)
+            pct = base_pct if pct > self.HIS_PCT[1] else max(pct, lo)
         per = price * max(pct, base_pct) / 100  # (what a share may lose, for the size)
         # (1.522, the owner, 06.12.2026: "the trade's size is always $6,000": mentor_size a full one, his "חצי" half of it,
         #  his risk's percent no longer sizes it)
         size = float(S.get("mentor_size") or 6000.0)
         qty = int(size * add // price)
         cap = float(S.get("mentor_max_risk_pct") or 10.0)
-        if sig.get("add") and not sig.get("owner_ok") and qty >= 1:  # (his lots in it together, at the trailing stop's distance)
+        if mine and not sig.get("owner_ok") and qty >= 1:  # (his lots in it together, at the trailing stop's distance)
             worth = (a.status.get("ibkr_acct") or {}).get("net_liq") or 0
             held = sum((o.get("filled") or o.get("qty") or 0) * (o.get("entry") or o.get("ref") or price) * max(o.get("trail_pct") or base_pct, base_pct) / 100 for o in mine)
             if not worth or held + qty * per > worth * cap / 100 + 1e-6:
-                return {"status": "waiting", "why": f"הוספה: הסיכון שלו ב-{sym} יחד (${held + qty * per:,.0f}) מעל {cap:g}% מהתיק: ממתין לאישור שלך"}
+                return {"status": "skipped", "why": f"הוספה: הסיכון שלו ב-{sym} יחד (${held + qty * per:,.0f}) מעל {cap:g}% מהתיק: לא נכנסים"}
         if qty < 1:
             return {"status": "skipped", "why": f"פחות ממניה אחת: מניה עולה ${price:,.2f}, הסכום לטרייד ${size * add:,.0f}"}
+        short_note = None
+        if short and sig.get("asset") != "proxy":
+            no, short_note = self._short_ok(gw, st_ib, sym, qty, mode, now)
+            if no:
+                return {"status": "skipped", "why": no}
         stop = _tick(price * (1 - k * pct / 100))  # (where IBKR's trailing stop starts: his stop, when he gave one)
         offset = trail_offset(price)  # (its limit: this far past the stop)
         act = "SELL" if short else "BUY"
@@ -1318,8 +2162,8 @@ class Mentor:
                                 "sent": now, "units": round(add, 4),
                                 "signal_day": dt.datetime.fromtimestamp(now, a_ny()).date().isoformat(), "mode": mode,
                                 "manual": "mentor", "signal": sig["id"], "add": bool(sig.get("add")), "session": sess, "limit": limit, "ref": round(price, 4),
-                                "his_stop": lv["his_stop"], "ib_status": answer.get("status"),
-                                "proxy": {"of": sig["underlying"], "symbol": sig["under_symbol"], "under": lv["under"],
+                                "his_stop": lv["his_stop"], "ib_status": answer.get("status"), "short_note": short_note,
+                                "proxy": {"of": sig["underlying"], "symbol": sig["under_symbol"], "under": lv["under"], "basis": "his",
                                           "beta": lv["beta"], "beta_source": lv["beta_source"], "tp": lv["tp_under"],
                                           "stop": lv["his_under"]} if sig.get("asset") == "proxy" else None}
         log.warning("Mentor: %s %s %d shares (%s), trailing %.1f%% from %.2f%s", act, sym, qty, sess, pct, stop,
@@ -1328,7 +2172,7 @@ class Mentor:
                 "trail_pct": pct, "target": lv["tp"], "his_stop": lv["his_stop"], "limit": limit, "under": lv["under"],
                 "beta": lv["beta"], "at": "now" if sess == "open" else sess, "add": bool(sig.get("add"))}
 
-    def _sell(self, gw, st_ib, mine, part, now, sig, sess="open", market=False):
+    def _sell(self, gw, st_ib, mine, part, now, sig, sess="open", market=False, per_lot=False):
         """part of the mentor's shares in a symbol sold (a short's bought back; the latest first). In the session at the
         market, the stop and target then taken off (or made smaller), so nothing is ever sold twice. Before and after it
         a marketable limit in the bracket's OCA group (1.496): the stop and the target stay on the shares till it fills,
@@ -1370,6 +2214,13 @@ class Mentor:
             k = -1 if held[0].get("side") == "short" else 1
             total = min(total, max(0.0, pos * k))
         left = int(round(total * part)) if part < 1 - 1e-9 else int(total)
+        takes = None
+        if per_lot and part < 1 - 1e-9:  # (1.527: part of each lot, a half share rounded to selling; within what is held)
+            takes, room = {}, int(total)
+            for o in sorted(held, key=lambda x: -x["sent"]):
+                t_ = min(int(math.floor(o["filled"] * part + 0.5)), room)
+                takes[o["key"]], room = t_, room - t_
+            left = sum(takes.values())
         if left < 1 and not cancelled:
             return {"status": "skipped", "why": "פחות ממניה אחת למכור" if not held or total > 0 else "אין מניות שלו בחשבון (הסטופ כבר יצא?)"}
         # (in the regular session at the market, its stop and target then taken off or made smaller: 1.512's limit in the
@@ -1378,7 +2229,9 @@ class Mentor:
         for o in sorted(held, key=lambda x: -x["sent"]):
             if left <= 0:
                 break
-            take = min(o["filled"], left)
+            take = min(o["filled"], left) if takes is None else takes.get(o["key"], 0)
+            if take < 1:
+                continue
             act = "BUY" if o.get("side") == "short" else "SELL"
             limit = self.marketable(q, act) if q else None
             oca = o.get("oca") if limit is not None else None
@@ -1394,6 +2247,7 @@ class Mentor:
                         if o["ids"].get(leg):
                             gw.cancel(o["ids"][leg])
                 o["ids"]["exit"], o["exit_sent"], o["exit_why"], o["exit_limit"], o["exit_oca"] = sid, now, "mentor", limit, bool(oca)
+                o["exit_by"] = sig.get("id")  # (1.527: his message that took it out; the mirror book compares)
             else:  # (part of this order: its own record for the shares sold, the rest's stop made smaller)
                 rest = o["filled"] - take
                 if not oca:
@@ -1404,7 +2258,7 @@ class Mentor:
                 share = take / o["filled"]
                 st_ib["orders"][k] = {**o, "key": k, "qty": take, "filled": take, "units": round((o.get("units") or 0) * share, 4),
                                       "risk_usd": round((o.get("risk_usd") or 0) * share, 2), "of": o["key"],
-                                      "ids": {"parent": None, "exit": sid}, "exit_sent": now, "exit_why": "mentor",
+                                      "ids": {"parent": None, "exit": sid}, "exit_sent": now, "exit_why": "mentor", "exit_by": sig.get("id"),
                                       "exit_limit": limit, "exit_oca": bool(oca)}
                 o.update(filled=rest, qty=rest, units=round((o.get("units") or 0) * (1 - share), 4),
                          risk_usd=round((o.get("risk_usd") or 0) * (1 - share), 2))
@@ -1568,7 +2422,7 @@ class Mentor:
             if live:
                 return live
             q = self.uq.get(s.get("under_symbol"))
-            return q["price"] if q and now - q["read"] <= 60 and now - q["ts"] <= self.UNDER_STALE else None
+            return his_px(s.get("under_symbol"), q["price"]) if q and now - q["read"] <= 60 and now - q["ts"] <= self.UNDER_STALE else None
         q = self.a.quotes.get(s["symbol"])
         return q["price"] if q and now - q.get("ts", 0) <= 30 else None
 
@@ -1596,7 +2450,7 @@ class Mentor:
                     q = self._ibkr_quote(s["symbol"], now) or self.fetch(s["symbol"])
                     got["etf"] = q["price"]
                 if not got.get("under"):
-                    got["under"] = self.fetch(s["under_symbol"])["price"] if s.get("asset") == "proxy" else got["etf"]
+                    got["under"] = his_px(s["under_symbol"], self.fetch(s["under_symbol"])["price"]) if s.get("asset") == "proxy" else got["etf"]
             except Exception as e:
                 log.warning("Mentor: the prices of %s at its arrival: %s", s.get("symbol"), e)
             if got != ref:
@@ -1619,6 +2473,10 @@ class Mentor:
         sess = self.session(now)
         sigs = [s for s in self._state()["signals"].values() if s["status"] in ("armed", "queued", "waiting", "go", "running")]
         self._fill_refs(sigs, now)
+        try:  # (1.527: the mirror book, in the shadow: never an order)
+            self.book.tick(now)
+        except Exception as e:
+            log.warning("Mentor book: %s", e)
         if sess == "closed":
             self.breach.clear()
             return []
@@ -1839,14 +2697,26 @@ class Mentor:
                     elif live and now >= s.get("retry_at", 0):
                         due.append(s["id"])
                 elif s["status"] == "armed":
-                    if s["kind"] == "enter" and now - s["ts"] > self.TRIGGER_DAYS * 86400:
-                        s.update(status="expired", why=f"המחיר לא הגיע תוך {self.TRIGGER_DAYS} ימים")
+                    # (1.527: his pending order is off at his trading day's end, 17:00 New York (TRIGGER_DAYS for one
+                    #  armed before)); "לא נתפס" takes it off before (receive)
+                    if ((s["kind"] in ("enter", "flip") and now >= (s.get("expires") or s["ts"] + self.TRIGGER_DAYS * 86400))
+                            or (s.get("expires") and now >= s["expires"])):
+                        s.update(status="expired", why="המחיר לא הגיע עד סוף יום המסחר שלו (17:00 ניו יורק)"
+                                 if s.get("expires") else f"המחיר לא הגיע תוך {self.TRIGGER_DAYS} ימים")
                         changed = True
                         continue
+                    T = s["trigger"]
+                    edge = None
+                    if T.get("candle"):  # ("עם סגירת נר שעתי": looked at only as its candle closes)
+                        edge = self.candle_edge(T["candle"], now)
+                        if edge is None or s.get("candle_seen") == edge:
+                            continue
                     price = self._trigger_price(s, now) if live and now >= s.get("retry_at", 0) else None
                     if price is None:
                         continue
-                    T = s["trigger"]
+                    if edge is not None:
+                        s["candle_seen"] = edge
+                        changed = True
                     if (T["dir"] == "above" and price > T["price"]) or (T["dir"] == "below" and price < T["price"]):
                         due.append(s["id"])
             if changed:
@@ -1856,6 +2726,26 @@ class Mentor:
         for sid in due:
             self.execute(sid, now)
         return due
+
+    CANDLE_SEEN = 120  # seconds after a candle's close its price is taken for the close (1.527)
+
+    @classmethod
+    def candle_edge(cls, size, now):
+        """(1.527) The close of his candle that `now` is just after (within CANDLE_SEEN seconds), as a time, else None:
+        15 minutes / an hour on the clock of New York, 4 hours from the futures' 18:00 open, a day at 17:00."""
+        t = dt.datetime.fromtimestamp(now, a_ny())
+        if size == "15m":
+            e = t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
+        elif size == "4h":
+            e = t.replace(minute=0, second=0, microsecond=0)
+            e -= dt.timedelta(hours=(e.hour - 18) % 4)
+        elif size == "1d":
+            e = t.replace(hour=17, minute=0, second=0, microsecond=0)
+            if e > t:
+                e -= dt.timedelta(days=1)
+        else:
+            e = t.replace(minute=0, second=0, microsecond=0)
+        return e.timestamp() if 0 <= now - e.timestamp() <= cls.CANDLE_SEEN else None
 
     # ---------- the page ----------
     def pending(self, orders, now=None):
@@ -1897,7 +2787,15 @@ class Mentor:
                 "count": len(st["msgs"]), "inbox": bool(os.environ.get("MENTOR_INBOX_TOKEN")),
                 "trail_pct": self.trail_pct(), "beta": self.a._get("mentor_beta", {}) or {},
                 "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()},
-                "videos": self._videos_view()}
+                "videos": self._videos_view(), "book": self._book_view(),
+                "unclear": list(reversed((self.a._get("mentor_unclear", []) or [])[-20:]))}
+
+    def _book_view(self):
+        try:
+            return self.book.view()
+        except Exception as e:
+            log.warning("mentor book view: %s", e)
+            return None
 
     def _videos_view(self):
         """(1.517) His videos' card, information only (mentor_video.py)."""

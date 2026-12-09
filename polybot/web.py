@@ -248,7 +248,7 @@ def make_handler(engine, password=None):
                     db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
                     try:
                         kv = {k: json.loads(v) for k, v in db.execute(
-                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos')").fetchall()}
+                            "SELECT key, value FROM atlas_kv WHERE key IN ('ibkr', 'paper', 'notes', 'shadow_pb', 'settings', 'mentor', 'ibkr_alerts', 'shadow_preclose', 'shadow_preclose_days', 'mentor_videos', 'mentor_book', 'mentor_unclear')").fetchall()}
                     finally:
                         db.close()
                     trim = lambda d: {k: (v[-400:] if isinstance(v, list) else v) for k, v in (d or {}).items()} if isinstance(d, dict) else d
@@ -261,6 +261,8 @@ def make_handler(engine, password=None):
                                      "shadow_preclose_days": kv.get("shadow_preclose_days") or {},
                                      "mentor": kv.get("mentor") or {},  # (1.502: his messages and what became of each)
                                      "mentor_videos": kv.get("mentor_videos") or {},  # (1.517: his videos, information only)
+                                     # (1.527: the mirror book in the shadow, and what wasn't understood)
+                                     "mentor_book": kv.get("mentor_book") or {}, "mentor_unclear": kv.get("mentor_unclear") or [],
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})

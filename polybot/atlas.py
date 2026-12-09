@@ -2239,6 +2239,9 @@ class Atlas:
     def _send_bracket(self, gw, st, key, t, qty, now, why):
         """One bracket for qty shares of a simulation trade, at the market now during the session, at the
         next open otherwise; its stop and target the simulation's (the stop then follows the simulation's)."""
+        mentor = self.mentor_holds(t["symbol"], orders=st["orders"])
+        if mentor:  # (1.527, the chaos review)
+            raise ValueError(mentor)
         entry = ("market", None) if self._session(now) else None
         trail = round(max(0.01, t.get("best", t["entry"]) - t["stop"]), 2)  # (from where the simulation's is now)
         ids = gw.place_bracket(t["symbol"], qty, None, t.get("target"), t["stop"], entry, trail=trail)
@@ -2844,6 +2847,8 @@ class Atlas:
         # problem stays in the table of the future trades, with why"). The owner's own button goes past the open limit.)
         guard = ((None if by == "owner" else self._live_guard(acc, orders, now))
                  or (self.day_loss(now) if intraday else None)) if mode == "live" else None
+        # (1.527, the chaos review: never beside the mentor's trade in the symbol, the owner's button neither)
+        guard = self.mentor_holds(sym, mode, orders) or guard
         if guard:
             if held is not None:
                 held[key] = {"why": guard, "ts": now}
@@ -3353,6 +3358,17 @@ class Atlas:
                 del pts[:-5000]
                 self._set("ibkr_values", hist)
         return acc
+
+    def mentor_holds(self, sym, mode=None, orders=None):
+        """(1.527, the chaos review) Why Atlas' books (its simulation's orders, the owner's buttons on them, the four, the
+        live lab) never trade a symbol now: a mentor record in it sent or open in this mode (one account nets them: a
+        buy of ours would close his short, a sale his long). None when there's none."""
+        mode = mode or self.settings().get("ibkr_mode", "paper")
+        orders = orders if orders is not None else self._get("ibkr", {"orders": {}})["orders"]
+        if any(o.get("strategy") == "mentor" and o.get("symbol") == sym and o.get("status") in ("sent", "open")
+               and o.get("mode", "paper") == mode for o in orders.values()):
+            return f"יש עסקה של המנטור ב-{sym} (נשלחה / פתוחה): ספר אחר לא נכנס לידה (אותו חשבון)"
+        return None
 
     def _live_guard(self, acc, orders, now):
         """Why real money takes no new trade at the next open (None: it can): the owner's open limit. (The daily loss is

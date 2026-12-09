@@ -377,6 +377,11 @@ class Real:
                     orders[key] = {"key": key, "variant": k, "symbol": r["symbol"], "status": "skipped", "why": held,
                                    "sent": now, "day": day}
                     continue
+                mentor = self.a.mentor_holds(r["symbol"]) if getattr(self.a, "mentor_holds", None) else None
+                if mentor:  # (1.527, the chaos review: never beside the mentor's trade in the symbol)
+                    orders[key] = {"key": key, "variant": k, "symbol": r["symbol"], "status": "skipped", "why": mentor,
+                                   "sent": now, "day": day}
+                    continue
                 limit = round(r["entry"] + max(0.02, 0.0005 * r["entry"]), 2)
                 try:
                     ids = gw.place_bracket(r["symbol"], int(r["shares"]), None, None, r["stop"], ("limit", limit))

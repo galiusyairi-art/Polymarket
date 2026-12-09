@@ -530,6 +530,42 @@ class IbGateway:
                     "bid": side(getattr(t, "bid", None)), "ask": side(getattr(t, "ask", None)), "last": side(getattr(t, "last", None))}
         return self.call(go, timeout=25)
 
+    def shortable(self, symbol):
+        """(1.527) Whether IBKR lends the stock for a short now: {"tick": its shortable tick (generic tick 236: above 2.5
+        easy to borrow, 1.5-2.5 hard, below 1.5 not available), "shares": the shares it has to lend (or None)}; None when
+        IBKR said nothing in a few seconds. (The chaos review: never a second reqMktData on the quote line's contract:
+        ib_async keeps one Ticker a contract, so a second request took over the quote line's and its cancel ended the
+        line's stream, and a value from before could be read as now's. A request of its own instead, on its own request
+        id and a Ticker of its own, so whatever it reads arrived after this call began; cancelled by that id only. IBKR
+        takes no generic tick on a snapshot (error 321): a stream, a few seconds.)"""
+        import math
+
+        def go(ib):
+            from ib_async import Stock, Ticker
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            w = ib.wrapper
+            t = Ticker(contract=c, defaults=w.defaults)  # (its own: nan until IBKR answers this request)
+            rid = ib.client.getReqId()
+            w.reqId2Ticker[rid] = t
+            try:
+                ib.client.reqMktData(rid, c, "236", False, False, [])
+                for _ in range(8):
+                    ib.sleep(0.5)
+                    v = getattr(t, "shortableShares", None)
+                    tick = getattr(t, "shortable", None)
+                    if tick is not None and not math.isnan(tick):
+                        sh = v if v is not None and not math.isnan(v) else None
+                        return {"tick": float(tick), "shares": sh}
+                return None
+            finally:
+                try:
+                    ib.client.cancelMktData(rid)
+                except Exception:
+                    pass
+                w.reqId2Ticker.pop(rid, None)
+        return self.call(go, timeout=15)
+
     # ---------- the live lab (livelab.py): the market's scanner, many bars at once, minutes followed ----------
     def scanner(self, code, rows=50, above_price=10.0, above_volume=None):
         """IBKR's own market scanner (its servers scan every US stock): the symbols of `code` (HOT_BY_VOLUME,

@@ -787,6 +787,10 @@ class Big4:
             if S["settings"]["mode"] == "live":
                 if now - (x["ts"] + 60) > LIVE_FRESH:
                     o["note"] = "האיתות ישן (המערכת עלתה מחדש): נרשם בסימולציה בלבד"
+                elif getattr(self.atlas, "mentor_holds", None) and self.atlas.mentor_holds(sym):
+                    # (1.527, the chaos review: TQQQ and BITX are the mentor's funds too: never beside his trade, one
+                    #  account nets them; this entry in the simulation only, real money stays on)
+                    o["note"] = self.atlas.mentor_holds(sym) + ": נרשם בסימולציה בלבד"
                 else:
                     live = self._live_in(S, sym, x, size, now)
                     if live:

@@ -288,12 +288,13 @@ class AtlasMail:
                 return
             # (1.512: a message that waits for the owner's decision goes at once, quiet hours or not, with its buttons: it
             #  waits an hour at most; and even when his messages' mails are off)
-            ask = any(m.get("choices") for m in q)
+            # (1.527: a message not understood goes at once too ("urgent"): its text is the owner's to read now)
+            ask = any(m.get("choices") or m.get("urgent") for m in q)
             if can and not ask and s["mentor_msgs"] and (self.quiet_now(now, s, "_live") or now - max(m["ts"] for m in q) < self.MENTOR_GATHER):
                 return
             self.atlas._set("mentor_mails", [])
         if not s["mentor_msgs"]:
-            q = [m for m in q if m.get("choices")]
+            q = [m for m in q if m.get("choices") or m.get("urgent")]
         if not (q and can):
             return
         self.n._attempt(lambda: self.n.send(*self.mentor_mail(q)), "atlas mentor")
@@ -644,7 +645,7 @@ class AtlasMail:
 
     def mentor_mail(self, msgs):
         tz = ZoneInfo(self.n.cfg.timezone)
-        ST = {"go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
+        ST = {"unclear": "❓ לא הובן", "go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
               "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה",
               "running": "⚙️ מבוצע אוטומטית"}
         cards = []

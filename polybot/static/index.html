@@ -2008,6 +2008,8 @@ html.atlas-on .tk-fab { display: block; }
           <textarea id="mn-text" placeholder="למשל: VRT מעל 240 אכנס חצי כמות"></textarea>
           <div class="eq-actions" style="justify-content:flex-start"><button class="btn" id="mn-dry">🔎 מה המערכת מבינה?</button><button class="btn primary" id="mn-send">📤 שלח כאיתות</button></div>
           <div id="mn-dry-out" class="help" style="margin-top:6px"></div></details>
+        <!-- (1.527: the mirror book of his lots, in the shadow (never an order), and what wasn't understood) -->
+        <div id="ad-mbook" style="margin-top:14px"></div>
         <!-- (1.517, the owner's yes 06.12.2026: his videos' plan, information only: nothing of it reaches an order) -->
         <div id="ad-mvid" style="margin-top:14px"></div>
         <details class="mn-paste"><summary><b>📋 הדבק תמליל של סרטון</b> <small class="muted">כשיוטיוב חוסם את השרת: מתחת לסרטון ← "...עוד" ← "הצגת תמליל", מסמנים הכל ומעתיקים</small></summary>
@@ -5930,7 +5932,8 @@ const MN_ST = { done: ["✅ בוצע", "proven"], armed: ["⏳ ממתין למח
   go: ["📤 נשלח", "promising"], running: ["📤 נשלח", "promising"], skipped: ["⏭️ דולג", "collecting"], error: ["⚠️ תקלה", "losing"],
   queued: ["🕓 בתור לפרה-מרקט", "promising"], superseded: ["↪️ תוקן בהודעה הבאה", "collecting"], cancelled: ["🚫 בוטל על ידו", "collecting"],
   unsupported: ["🚧 עוד לא נתמך", "collecting"], info: ["ℹ️ מידע", "collecting"], ignored: ["לא שלו", "collecting"],
-  off: ["כבוי", "collecting"], declined: ["ויתרת", "collecting"], expired: ["פג תוקף", "collecting"] };
+  off: ["כבוי", "collecting"], declined: ["ויתרת", "collecting"], expired: ["פג תוקף", "collecting"],
+  unclear: ["❓ לא הובן", "losing"] };
 function mnUnits(u) {
   const k = Math.round(u * 1000) / 1000;
   return ({ 2: "כמות כפולה", 1: "כמות מלאה", 0.5: "חצי כמות", 0.25: "כמות קטנה", 0.333: "שליש כמות", 0.667: "שני שליש", 0.75: "שלושה רבעים" })[k] || `${Math.round(u * 100)}% מכמות מלאה`;
@@ -5944,7 +5947,10 @@ function renderMentor(A) {
   $("ad-mentor-n").textContent = M.last ? `הודעה אחרונה ${clock(M.last)}` : "";
   // (1.518: on the screen only the title; what waits for the owner said in it, so nothing is missed)
   const nWait = sigs.filter((x) => x.status === "waiting").length;
-  setHtml($("ad-mentor-wait"), nWait ? `<span class="chip promising">🟡 ${nWait} ממתינים להחלטה שלך</span>` : "");
+  // (1.527: what wasn't understood today, said on the title too: never opened, mailed at once)
+  const nUnc = sigs.filter((x) => x.status === "unclear" && Date.now() / 1000 - x.ts < 86400).length;
+  setHtml($("ad-mentor-wait"), (nWait ? `<span class="chip promising">🟡 ${nWait} ממתינים להחלטה שלך</span>` : "")
+    + (nUnc ? ` <span class="chip losing">❓ ${nUnc} לא הובנו היום</span>` : ""));
   const S = A.settings || {};
   const head = !S.mentor_on ? '<div class="a-banner" style="margin-bottom:8px">המסחר לפי המנטור כבוי (הגדרות ← החיבור למערכת המסחר). ההודעות נרשמות, לא נכנסים.</div>'
     : !M.inbox ? '<div class="a-banner" style="margin-bottom:8px">עוד לא מחובר מקור של הודעות מהדיסקורד (חסר MENTOR_INBOX_TOKEN בשרת). בינתיים אפשר להדביק הודעה למטה.</div>' : "";
@@ -5974,6 +5980,29 @@ function renderMentor(A) {
         + ig.map((x) => `<div class="mn-sig"><div class="mn-head"><small class="muted">${clock(x.ts)} · ${esc(x.author || "בלי שם")}</small></div><div class="mn-text" dir="auto">${esc(x.text || "")}</div></div>`).join("")
         + "</details>" : ""; })());
   renderMentorVideos(M.videos);
+  renderMentorBook(M.book, M.unclear);
+}
+// (1.527) The mirror book (mentor_book.py), in the shadow: his lots from his messages alone, what it WOULD do to ours
+// beside what the live path DID, and the rule to offer it to the owner. Nothing here reaches an order.
+function renderMentorBook(B, U) {
+  const el = $("ad-mbook"); if (!el) return;
+  if (!B) { setHtml(el, ""); return; }
+  const side = (s) => s === "short" ? "שורט" : "לונג";
+  const w = (x) => !x ? "—" : [x.open && x.open.length ? `פותח ${x.open.length}` : "", Object.keys(x.close || {}).length ? `סוגר ${Object.keys(x.close).length} שלנו` : "",
+    (x.closed_his || []).length ? `סוגר ${x.closed_his.length} שלו` : "", (x.stop || []).length ? `סטופ ב-${x.stop.length}` : "",
+    (x.cancel || []).length ? `מבטל ${x.cancel.length} ממתינות` : "", x.tighten ? "מהדק" : ""].filter(Boolean).join(" · ") || "כלום";
+  const d = (x) => !x ? "עוד לא" : [x.open ? "פתח" : "", Object.keys(x.close || {}).length ? `סגר ${Object.keys(x.close).length}` : "", x.stop ? "הזיז סטופ" : "",
+    x.tighten ? "הידק" : ""].filter(Boolean).join(" · ") || `כלום (${esc(x.status || "")})`;
+  const verdict = B.go ? `✅ ${B.messages} הודעות מסחר, אף אי-הסכמה שמוסיפה סיכון: אפשר לשאול אותך אם להעביר אליו את המסחר`
+    : `אוסף: ${B.messages}/${B.go_msgs} הודעות מסחר, ${B.risk} אי-הסכמות שמוסיפות סיכון (צריך 0)`;
+  const rows = (B.rows || []).slice(0, 15).map((r) => `<div class="mn-sig"><div class="mn-head"><span class="chip ${r.agree ? "proven" : r.risk ? "losing" : r.agree === false ? "promising" : "collecting"}">${r.agree ? "מסכים" : r.risk ? "⚠️ מוסיף סיכון" : r.agree === false ? "בטוח יותר" : "ממתין"}</span>
+    <span class="mn-what">ספר: ${esc(w(r.would))} · בפועל: ${d(r.did)}</span><small class="muted">${clock(r.ts)}</small></div><div class="mn-text" dir="auto">${esc(r.text || "")}</div></div>`).join("");
+  const lots = (B.lots || []).map((x) => `${esc(x.inst)} ${side(x.side)}${x.status === "pending" ? ` ממתין ל-${x.level}` : ""}${x.left < 1 ? ` (${Math.round(x.left * 100)}%)` : ""}`).join(" · ");
+  const orph = (B.orphans || []).map((o) => `<div class="a-banner" style="margin:4px 0">יתומה: ${esc(o.symbol)} ${side(o.side)} ${o.qty} מניות · ${esc(o.why)}</div>`).join("");
+  const unc = (U || []).slice(0, 10).map((x) => `<div class="mn-sig st-unclear"><div class="mn-head"><span class="chip losing">❓ לא הובן</span><span class="mn-what">${esc(x.why || "")}${x.tighten ? " · הסטופים הודקו" : ""}</span><small class="muted">${clock(x.ts)}</small></div><div class="mn-text" dir="auto">${esc(x.text || "")}</div></div>`).join("");
+  setHtml(el, `<h3 style="margin:0 0 4px">📒 הספר שלו (צל) <small class="muted" style="font-weight:500">לא שולח פקודות: מה היה עושה מול מה שנעשה</small></h3>
+    <div class="help">${esc(verdict)} · מסכים ${B.agree}/${B.settled} · בטוח יותר ${B.safer}${lots ? ` · פתוחות אצלו: ${lots}` : ""}</div>${orph}
+    ${rows ? `<div class="mn-list">${rows}</div>` : ""}${unc ? `<details style="margin-top:8px"><summary><b>❓ לא הובנו (${(U || []).length})</b></summary>${unc}</details>` : ""}`);
 }
 // (1.517) His videos (mentor_video.py): what he plans, each item his own words and its minute in the video. Information
 // only: nothing here reaches an order. The card's verdict rules were set before its data (STATUS.md, 06.12.2026).

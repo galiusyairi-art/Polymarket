@@ -1,8 +1,59 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.526. The owner is in Vienna. Polymarket pays the
+Last updated 09.12.2026, at version 1.527. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.527 (09.12.2026): the mentor, in sync with what he says (the owner's rules of 09.12, real money; NOT pushed yet)
+- Stage 1, LIVE (only what takes risk away): one grammar of his words (`mentor.parse`, his 46 messages and the chaos
+  review's 60 phrasings as tests). An exit / reduce / stop moved / cancel never opens (every verb form; "יש לצמצם חצי" /
+  "לממש חצי" = half of each lot of his we hold, "להפחית לשליש" keeps a third; we hold none: nothing). His lots by his
+  messages (each order carries his message's id): the last, the first N, N of them, the long / the short, the one that
+  went in on a trigger, yesterday's, last week's, in profit / at a loss.
+- His pending orders arm, never at the market: "טריגר לכניסה / N" (a long above, a short below), "לימיט למכירה / בהמתנה"
+  (a long below, a short above), "מעל / פריצה", a zone, "בתיקון ל"; "עם סגירת נר" is an entry condition looked at only
+  as its candle closes. They end at his trading day's end (17:00 New York, a weekday) or at his "לא נתפס".
+- His gold is spot: his price = GC=F / (1 + 0.0064) (`mentor.CARRY`), fitted on his own 07-08.12 statements (3804 not
+  caught at GC=F's 3826.3 high; 3784 filled; his 3804 stop untouched). GC=F was then the February 2027 contract
+  (GCG27); Yahoo rolls it to April around late January and the carry about doubles: fit it again then. `carry_watch`
+  says on the page when GC=F/GLD drifts 0.25% from its first measure. Records carry `basis: "his"`; older ones (GC=F's
+  own price) are converted when read (`mentor.under0`). The other futures: no evidence, no carry.
+- A target on the wrong side of his entry: in without a target. A cancel never closes a filled lot. An exit naming no
+  instrument goes only when exactly one of his is open. Nothing waits for the owner any more (the caps skip, said; his
+  stop too tight starts at 0.3% / the spread's room, too wide (>25%) trails at the setting's 5%; his points with no side
+  are the loss side, only ever closer; a level past the price or outside 0.3-25% is not understood and tightens, never
+  exits; his stop is never moved further than it was; oil's points are dollars). "באישור שלי" (mentor_auto off) still holds his entries for the owner; exits and stops go.
+- Not understood (❓ לא הובן): never opens; with an exit / stop word on an instrument we hold, its trailing stops are
+  tightened (`_tight_level`: in profit to the entry + the spread, else half the trailing stop's distance; never closer
+  than the fund's 30-minute range / `FLOOR` / 2x the spread; the trailing amount set with it), never an exit; mailed at
+  once (quiet hours or not) and listed (`mentor_unclear`). His trailing stop in words, a side misspelled, two instruments in one exit, a side
+  corrected: not understood by design.
+- Stock shorts enter as a long would ($6,000, his stop trailing, his target) when IBKR lends the stock (generic tick 236:
+  above 2.5; 1.5-2.5 with 3x our shares to lend), never beside another book's order in it (one account nets them).
+  Earnings: the repo has no calendar yet (`Mentor.earnings_soon` returns None, said on the record). Atlas never trades
+  a symbol the mentor holds (`Atlas.mentor_holds`: its signals, the owner's buttons, the four (TQQQ / BITX: simulation
+  only), the live lab).
+- Stage 2, SHADOW (decides nothing live): `polybot/mentor_book.py`, his lots per instrument and side from his messages
+  alone (seeded from the stored messages once), his pending fills and stops on his price; for each new message what the
+  book WOULD do to our lots beside what the live path DID. Card in the mentor's popup ("📒 הספר שלו (צל)"), orphans (ours
+  with no open lot of his) flagged. The rule, set now: after 30 trading messages live with 0 risk-adding disagreements
+  (the book opens where the live path didn't, or keeps a lot it closed), ask the owner whether to switch it on.
+- Replay (tests `Mentor1527Test`, `tests/mentor_replay.json`): all 46 read as labelled; live path and book agree on 39
+  of 39 trading messages, 0 risk-adding; 28 (the BTC 49,850 limit) armed and expired, 42 (3804) armed and off at "לא
+  נתפס", 45 a reduce with no new short. 60 phrasings: 0 risk-adding, 0 closes of a lot he keeps, 5 not understood.
+- The chaos review of 1.527 (fixed before the push, each with a test in `Mentor1527ChaosTest`): an exit / stop naming
+  a second instrument on another line (a line with the parser's own words of a trade, `_acts`; an instrument alone on
+  its line with the next line's) is not understood (it sold TQQQ for "נסדק ממשיכים
+  להחזיק / זהב יש לסגור"); his template with an exit's / a reduce's words is not understood (the safer of the two: an
+  entry beside it would add a lot); "אם הסטופ נתפס" is information, "the stop hit" goes only for the lots he names
+  (none named: information); his lots ours skipped count for "one instrument open"; "2 העסקאות" is never a level;
+  his exit at his price ends at his day's end and never sells a lot that came after his message; the borrow check on
+  its own request id (never the quote line's); "לא נתפס" only for the instrument he names; a 2x / 3x fund's tight stop
+  starts at its floor; the book reads each message only after its order's thread is on its way, its exits
+  pruned at his day's end. On the funds' real 5-minute bars (03-09.12):
+  a stop 0.5% away was hit within the hour 81% (BITX) / 58% (TQQQ) of the time; at the new floor 26% / 15%.
+- Not done: his hedge book (a long and a short of one fund at once) cannot be held in one account: the second side is
+  skipped, said, as before. SSR, a short's borrow fee, earnings data: not checked.
 
 ## 1.526 (09.12.2026): the Deribit tab, real money only while it is on (the owner's ask, 09.12)
 - With real money on: the strip's fourth tile is the real orders (not the paper's edge); the daily and monthly charts are
@@ -10,7 +61,7 @@ portfolio value until then.
   the paper's daily chart, the signals, the cards) is one section at the very bottom, "🔬 המחקר (על הנייר, ברקע)".
   Display only. Off: the tab as before.
 
-## The mentor sync project (09.12.2026, research done, build pending the chaos review and the owner's yes)
+## The mentor sync project (09.12.2026, research done; built in 1.527, above: not pushed, waits for the owner's yes)
 - The owner, 09.12: "understand exactly what he says and do it at once, everything automatic", and NO paid model.
 - Replay of his 46 messages (03.12-08.12; nothing earlier exists): 4 of 39 trading messages fully in sync, 23
   mismatches; today's parser still misreads 11 (triggers and his sell limit entered at market, "יש לצמצם/לממש חצי",
