@@ -1062,6 +1062,8 @@ class Mentor:
         self.multi = Shadow(atlas)  # (1.530: the multi-instrument splitter, in the shadow: never an order)
         from .mentor_relay import Relay
         self.relay = Relay(self)  # (1.531: the relay's heartbeat and canary: detection only, never a trade)
+        from .mentor_night import Night
+        self.night = Night(self)  # (1.533: his messages at night against the 04:00 order, in the shadow: never an order)
 
     def _state(self):
         return self.a._get("mentor", {"msgs": [], "signals": {}})
@@ -2803,6 +2805,10 @@ class Mentor:
             self.book.tick(now)
         except Exception as e:
             log.warning("Mentor book: %s", e)
+        try:  # (1.533: his messages at night, IBKR's quote at them and the 04:00 order's price; never an order)
+            self.night.tick(now)
+        except Exception as e:
+            log.warning("Mentor night: %s", e)
         if sess == "closed":
             self.breach.clear()
             return []
@@ -3113,7 +3119,7 @@ class Mentor:
                 "count": len(st["msgs"]), "inbox": bool(os.environ.get("MENTOR_INBOX_TOKEN")),
                 "trail_pct": self.trail_pct(), "beta": self.a._get("mentor_beta", {}) or {},
                 "proxies": {u: {"etf": e, "under": y, "name": PROXY_NAMES[u]} for u, (e, y, _) in PROXIES.items()},
-                "videos": self._videos_view(), "book": self._book_view(), "multi": self._multi_view(),
+                "videos": self._videos_view(), "book": self._book_view(), "multi": self._multi_view(), "night": self._night_view(),
                 "relay": self._relay_view(now=None),
                 "unclear": list(reversed((self.a._get("mentor_unclear", []) or [])[-20:]))}
 
@@ -3122,6 +3128,13 @@ class Mentor:
             return self.relay.view(now)
         except Exception as e:
             log.warning("mentor relay view: %s", e)
+            return None
+
+    def _night_view(self):
+        try:
+            return self.night.view()
+        except Exception as e:
+            log.warning("mentor night view: %s", e)
             return None
 
     def _multi_view(self):

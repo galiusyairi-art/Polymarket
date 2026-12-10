@@ -10503,7 +10503,7 @@ class MentorVideoTest(unittest.TestCase):
                   "מידע בלבד: לא נוגע בפקודות"):
             self.assertIn(s, page)
         web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
-        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay', 'mentor_inbox_log')", web)
+        self.assertIn("'mentor_videos', 'mentor_book', 'mentor_unclear', 'mentor_multi', 'mentor_relay', 'mentor_inbox_log', 'mentor_night')", web)
 
     def test_a_mail_with_each_video_read(self):
         """1.519 (the owner, 06.12.2026: "a mail with our summary of his videos", whichever way it was read)."""
@@ -22757,3 +22757,161 @@ class MentorLotsBatteryTest(unittest.TestCase):
                 if not ok:
                     misses.append((c["text"], c["kind"], c["lots"], kind, live, book, sold, s.get("why")))
         self.assertEqual(misses, [], f"{len(misses)} of {len(cases)} missed")
+
+
+class MentorNightTest(unittest.TestCase):
+    """1.533, the owner's yes (10.12.2026): his messages at night, in the SHADOW. Each one queued for the pre-market is kept
+    with IBKR's quote of its ETF at his message and the price the 04:00 order paid; never an order of its own."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _fill_all = MentorRulesTest._fill_all
+
+    @staticmethod
+    def ny(*a):
+        from zoneinfo import ZoneInfo
+        return dt.datetime(*a, tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+    class A:
+        def __init__(self, up=True):
+            self.kv = {}
+            self.ibkr = types.SimpleNamespace(connected=lambda: up)
+
+        def _get(self, k, d=None):
+            return self.kv.get(k, d)
+
+        def _set(self, k, v):
+            self.kv[k] = json.loads(json.dumps(v))
+
+    def _night(self, sigs, quote=None, up=True):
+        from polybot.mentor import Mentor
+        from polybot.mentor_night import Night
+        a = self.A(up)
+        m = types.SimpleNamespace(a=a, QUEUED=Mentor.QUEUED, _state=lambda: {"signals": sigs},
+                                  _ibkr_quote=lambda sym, now: quote(sym, now) if quote else None)
+        return Night(m), a
+
+    def test_the_windows_of_the_night(self):
+        """The exchanges' night session (21:00-04:00 New York) belongs to the next trading day: Sunday night is one, Friday
+        night isn't, a holiday's eve isn't, the holiday's own evening is; 20:00-21:00 (and Sunday from 18:00) is IBKR's
+        early session."""
+        from polybot.mentor_night import window
+        W = lambda *a: window(self.ny(*a))
+        self.assertEqual(W(2026, 12, 6, 22, 0), "night")  # (Sunday)
+        self.assertEqual(W(2026, 12, 7, 2, 0), "night")  # (Monday morning)
+        self.assertEqual(W(2026, 12, 10, 23, 30), "night")  # (Thursday night: Friday trades)
+        self.assertEqual(W(2026, 12, 11, 22, 0), "none")  # (Friday night)
+        self.assertEqual(W(2026, 12, 12, 2, 0), "none")  # (Saturday)
+        self.assertEqual(W(2026, 12, 24, 22, 0), "none")  # (Christmas eve: the 25th doesn't trade)
+        self.assertEqual(W(2026, 11, 26, 22, 0), "night")  # (Thanksgiving's evening opens the 27th)
+        self.assertEqual(W(2026, 12, 8, 20, 30), "early")
+        self.assertEqual(W(2026, 12, 6, 19, 0), "early")  # (Sunday from 18:00)
+        self.assertEqual(W(2026, 12, 12, 10, 0), "none")
+
+    def test_a_queued_entry_at_night_against_the_0400_order_never_an_order(self):
+        """The real path: his entry on a Sunday night is queued; the card reads IBKR's bid / ask at once (no order); at
+        04:00 the live path's order is sent as always; once it fills, the card compares: a buy at the night ask (50.10)
+        against the fill (50.00) is 0.2% worse at night."""
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            gw.prices["IONQ"], gw.book["IONQ"] = 50.0, (49.9, 50.1)
+            night = self.ny(2026, 11, 1, 23, 0)
+            s = A.mentor.receive("IONQ כמות מלאה", "Raz Gamliel", now=night)
+            self.assertEqual(s["status"], "queued")
+            A.mentor.poll(night + 2)
+            A.mentor.poll(night + 40)
+            self.assertEqual(gw.mentor_orders, [])  # (the card never sends anything)
+            r = A._get("mentor_night")["rows"][0]
+            self.assertEqual((r["id"], r["window"], r["q"]["bid"], r["q"]["ask"], r["q_done"]), (s["id"], "night", 49.9, 50.1, True))
+            self.assertEqual(r["q"]["spread_bp"], 40.0)
+            mon = self.ny(2026, 11, 2, 4, 0, 20)
+            self.assertEqual(A.mentor.tick(mon), [s["id"]])
+            self._fill_all(A, gw, mon + 30)
+            A.mentor.night.tick(mon + 60)
+            r = A._get("mentor_night")["rows"][0]
+            self.assertEqual((r["closed"], r["action"], r["would"], r["did"]), ("done", "BUY", 50.1, 50.0))
+            self.assertAlmostEqual(r["gain"], -0.1996, places=3)
+            v = A.mentor.view()["night"]
+            self.assertEqual((v["night"], v["quoted"], v["comparable"], v["verdict"]), (1, 1, 1, "collecting"))
+
+    def test_an_exit_at_night_settles_on_its_fills(self):
+        """His exit of a long: a sale at the night bid (49.0) against the 04:00 sales (two lots, 49.5 average): 1% better
+        at 04:00; a short's exit is a buy."""
+        from polybot.mentor_night import gain_pct
+        t = self.ny(2026, 12, 8, 22, 0)
+        sigs = {"x1": {"id": "x1", "ts": t, "kind": "exit", "symbol": "GLD", "status": "queued", "why": None}}
+        from polybot.mentor import Mentor
+        sigs["x1"]["why"] = Mentor.QUEUED
+        N, a = self._night(sigs, quote=lambda s, n: {"price": 49.1, "bid": 49.0, "ask": 49.2, "last": 49.1, "ts": n})
+        N.tick(t + 5)
+        sigs["x1"].update(status="done", done=t + 6 * 3600, result={"sold": 30})
+        a.kv["ibkr"] = {"orders": {"o1": {"side": "long", "exit_by": "x1", "exit": 49.0, "filled": 10},
+                                   "o2": {"side": "long", "exit_by": "x1", "exit": 49.75, "filled": 20}}}
+        N.tick(t + 6 * 3600 + 60)
+        r = a.kv["mentor_night"]["rows"][0]
+        self.assertEqual((r["closed"], r["action"], r["did"], r["shares"]), ("done", "SELL", 49.5, 30.0))
+        self.assertAlmostEqual(r["gain"], gain_pct("SELL", 49.0, 49.5))
+        self.assertLess(r["gain"], 0)
+        self.assertGreater(gain_pct("BUY", 49.0, 49.5), 0)  # (a buy cheaper at night: night better)
+
+    def test_no_night_price_no_gateway_and_never_executed(self):
+        """IBKR shows nothing at night: after 10 minutes the row says so and counts against the cover; the gateway away
+        is kept apart (not IBKR's night price); a message the 04:00 order never executed is "not_done" with its why."""
+        from polybot.mentor import Mentor
+        t = self.ny(2026, 12, 8, 22, 0)
+        mk = lambda i: {"id": i, "ts": t, "kind": "enter", "symbol": "TQQQ", "status": "queued", "why": Mentor.QUEUED}
+        sigs = {"a": mk("a")}
+        N, a = self._night(sigs, quote=lambda s, n: {"price": 50.0, "ts": n})  # (a last price, no bid / ask)
+        N.tick(t + 1)
+        N.tick(t + 700)
+        r = a.kv["mentor_night"]["rows"][0]
+        self.assertEqual((r["q_done"], r["q"], r["last_only"], r["no_gw"]), (True, None, True, False))
+        sigs["a"].update(status="expired", why="חיכה בתור יותר מ-6 שעות")
+        N.tick(t + 800)
+        r = a.kv["mentor_night"]["rows"][0]
+        self.assertEqual((r["closed"], r["why"]), ("not_done", "חיכה בתור יותר מ-6 שעות"))
+        N2, a2 = self._night({"b": mk("b")}, up=False)
+        N2.tick(t + 1)
+        N2.tick(t + 700)
+        v = N2.view(t + 800)
+        self.assertEqual((v["night"], v["judged"], v["cover"]), (1, 0, None))
+        self.assertTrue(a2.kv["mentor_night"]["rows"][0]["no_gw"])
+
+    def test_his_stop_crossed_at_night_is_flagged(self):
+        """A night entry whose stop (his underlying's) was crossed before the 04:00 order: flagged, a night order would
+        have been in a trade he was out of."""
+        from polybot.mentor import Mentor
+        t = self.ny(2026, 12, 8, 22, 0)
+        sigs = {"g": {"id": "g", "ts": t, "kind": "enter", "symbol": "GLD", "asset": "proxy", "side": "long", "stop": 3800.0,
+                      "under_symbol": "BTC-USD", "status": "queued", "why": Mentor.QUEUED, "ref": {"under": 3850.0}}}
+        N, a = self._night(sigs, quote=lambda s, n: {"price": 350.0, "bid": 349.9, "ask": 350.1, "ts": n})
+        N.bars = lambda y: [(t + 3600, 3840.0, 3790.0), (t + 7200, 3860.0, 3830.0)]
+        N.tick(t + 1)
+        sigs["g"].update(status="done", done=t + 6 * 3600, result={"order": "k"})
+        a.kv["ibkr"] = {"orders": {"k": {"side": "long", "entry": 349.0, "filled": 10, "status": "open"}}}
+        N.tick(t + 6 * 3600 + 60)
+        r = a.kv["mentor_night"]["rows"][0]
+        self.assertTrue(r["his_stop_night"])
+        self.assertLess(r["gain"], 0)  # (04:00 bought cheaper, after the drop)
+
+    def test_the_verdict_rule_set_before_its_data(self):
+        """20 compared night messages over 14 days: a mean of +0.10% and a median of 0 or more is "go" (the owner asked
+        about a paper test); less is "no"; IBKR's night price under 80% of them is "no"; over 25% not executed is "look"."""
+        from polybot.mentor_night import Night, KEY
+        t0 = self.ny(2026, 12, 7, 22, 0)
+
+        def view(gains, noq=0, nd=0):
+            rows = [{"id": f"r{i}", "ts": t0 + i * 86400 * 0.8, "window": "night", "q_done": True, "closed": "done",
+                     "q": {"bid": 1, "ask": 1, "spread_bp": 10}, "gain": g, "gain_usd": g} for i, g in enumerate(gains)]
+            rows += [{"id": f"n{i}", "ts": t0, "window": "night", "q_done": True, "q": None} for i in range(noq)]
+            rows += [{"id": f"d{i}", "ts": t0, "window": "night", "q_done": True, "q": {"bid": 1, "ask": 1}, "closed": "not_done"}
+                     for i in range(nd)]
+            N, a = self._night({})
+            a.kv[KEY] = {"rows": rows}
+            return N.view(t0 + 16 * 86400)["verdict"]
+        self.assertEqual(view([0.2] * 20), "go")
+        self.assertEqual(view([0.2] * 19), "collecting")
+        self.assertEqual(view([0.05] * 20), "no")
+        self.assertEqual(view([1.0] * 9 + [-0.01] * 11), "no")  # (the median below 0)
+        self.assertEqual(view([0.2] * 20, noq=6), "no")  # (IBKR's night price for 20/26 < 80%)
+        self.assertEqual(view([0.2] * 20, nd=8), "look")

@@ -1,8 +1,32 @@
 # Polybot: where things stand
 
-Last updated 09.12.2026, at version 1.532. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.533. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.533 (10.12.2026): his messages at night, a research card in the SHADOW (the owner's yes, 10.12; never an order)
+- **Why:** since 06.12.2026 Nasdaq and NYSE Arca trade 21:00-04:00 New York (23x5) and IBKR's "outside RTH" is said to
+  reach it. The live path still queues his night messages for 04:00 (15 of his first 59 came at night, 10 of them entries;
+  his 00:52 entry and 02:47 exit of 08.12 both ran at 04:00).
+- **The team's review (09.12, 4 researchers with a chaos one):** a software stop / re-routing the stops at night is
+  BLOCKED (on 2.4 years of GC/NQ nights the mean cost of waiting to 04:00 is ~0 on weeknights, 55-60% of nights that cross
+  his stop distance come back by 04:00, a 0.62% trail would fire on 61-85% of nights; a double sale from re-routing; the
+  23:45 gateway restart and IBKR's reset inside the night; our ib_async 2.1.0 / Gateway 10.50 can't send includeEarly).
+  His explicit messages at night were the one candidate: this card, then a paper test, then the owner's yes.
+- **What it does (`polybot/mentor_night.py`):** each message of his queued at night (enter / exit / reduce) is kept with
+  its window (night 21:00-04:00 of a trading day / early 20:00-21:00 / none), IBKR's bid and ask of its ETF within 10
+  minutes of it (or "only a last price" / "no night price" / "gateway away"), and, once the 04:00 order fills, the price a
+  night order WOULD have paid (ask for a buy, bid for a sale) against what the 04:00 order DID pay, in % and $; for an
+  entry, whether his stop (his underlying) was crossed before 04:00. Card 🌙 on the mentor's popup; `mentor_night` in
+  the research export. It only reads IBKR's quote and the orders' records.
+- **The verdict rule (set before its data):** on night-session messages the 04:00 order executed: ≥ 20 compared, over
+  ≥ 14 days; IBKR's night bid / ask for ≥ 80% of the night messages (less: "no", IBKR gives us no night price); ≤ 25% of
+  the night messages not executed at 04:00 (more: "look"); the night price better by ≥ +0.10% of the amount on average
+  and ≥ 0 at the median: "go" = the owner is asked about a paper test of night orders. Never live by itself.
+- **Open, from the same review:** a read-only check (10.12 08:50 UTC) whether our GTC outsideRth TRAIL LIMITs already
+  act at night since 06.12 (if so the GLD 0.62% trail would fire on most nights: a card of its own); the TRAIL LIMIT's 1%
+  offset is only ~0.33% of NQ on TQQQ (a gap at 04:00 triggers it without a fill in ~15% of night hits); ib_async's
+  claim that IBKR requires Gateway 10.51+ in December 2026 (we run 10.50.1h; unconfirmed by IBKR).
 
 ## 1.532 (09.12.2026): two of tonight's messages read as he means (live parse)
 - "זהב יש לסגור, מפרסם טריגר לכניסה לשורט": read as an exit of the gold SHORTS (none held: nothing sold, his long kept).

@@ -2012,6 +2012,8 @@ html.atlas-on .tk-fab { display: block; }
         <!-- (1.527: the mirror book of his lots, in the shadow (never an order), and what wasn't understood) -->
         <div id="ad-mbook" style="margin-top:14px"></div>
         <div id="ad-mmulti" style="margin-top:14px"></div>
+        <!-- (1.533, the owner's yes 10.12.2026: his messages at night against the 04:00 order, in the shadow) -->
+        <div id="ad-mnight" style="margin-top:14px"></div>
         <!-- (1.517, the owner's yes 06.12.2026: his videos' plan, information only: nothing of it reaches an order) -->
         <div id="ad-mvid" style="margin-top:14px"></div>
         <details class="mn-paste"><summary><b>📋 הדבק תמליל של סרטון</b> <small class="muted">כשיוטיוב חוסם את השרת: מתחת לסרטון ← "...עוד" ← "הצגת תמליל", מסמנים הכל ומעתיקים</small></summary>
@@ -5988,6 +5990,7 @@ function renderMentor(A) {
   renderMentorVideos(M.videos);
   renderMentorBook(M.book, M.unclear);
   renderMentorMulti(M.multi);
+  renderMentorNight(M.night);
 }
 // (1.531) The relay's state, on the mentor's card: the phone's last beat, the canary's last return and its delay; red when
 // either is out. Detection only: nothing here trades.
@@ -6036,6 +6039,29 @@ function renderMentorMulti(X) {
   setHtml(el, `<h3 style="margin:0 0 4px">✂️ פיצול הודעה עם כמה נכסים (צל) <small class="muted" style="font-weight:500">לא שולח פקודות: הודעה כזו עדיין רק נשלחת במייל</small></h3>
     <div class="help">${esc(verdict)} · נכון ${X.right} · בטוח יותר ${X.safer}. הכלל: לפחות ${R.messages} הודעות ו-${R.days} ימים, ו-0 שתייגת כמוסיפות סיכון.</div>
     ${rows ? `<div class="mn-list">${rows}</div>` : '<p class="muted">עוד לא הגיעה הודעה כזו.</p>'}`);
+}
+// (1.533) His messages at night (mentor_night.py), in the shadow: IBKR's quote at his message against the price the
+// 04:00 order paid, and the rule set before its data. Nothing here reaches an order.
+function renderMentorNight(X) {
+  const el = $("ad-mnight"); if (!el) return;
+  if (!X) { setHtml(el, ""); return; }
+  const R = X.rule || {}, pct = (v) => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+  const verdict = { collecting: `אוסף: ${X.comparable}/${R.rows} הודעות לילה שהושוו, ${X.days}/${R.days} ימים`,
+    go: "✅ הלילה היה טוב יותר: אפשר לשאול אותך על בדיקה בחשבון הדמו (לא לייב)",
+    no: "❌ לא עבר את הכללים: נשאר כמו היום (04:00)", look: "🔎 יותר מדי הודעות לילה לא בוצעו ב-04:00: צריך מבט נוסף" }[X.verdict] || "";
+  const W = { night: "סשן לילה", early: "20:00-21:00", none: "אין סשן", other: "ערב קצר" };
+  const rows = (X.rows || []).slice(0, 12).map((r) => {
+    const q = r.q ? `באינטראקטיב: ${r.q.bid} / ${r.q.ask} (${r.q.spread_bp}bp)` : r.q_done ? (r.no_gw ? "הגייטוויי לא היה מחובר" : r.last_only ? "רק מחיר אחרון, בלי ביד/אסק" : "אין מחיר לילה") : "קורא מחיר…";
+    const res = r.closed === "done" ? (r.gain != null ? `לילה ${r.would} · 04:00 ${r.did} · ${pct(r.gain)} ($${r.gain_usd})` : `04:00 ${r.did}`)
+      + (r.his_stop_night ? " · ⚠️ הסטופ שלו נחצה בלילה" : "") : r.closed === "not_done" ? `לא בוצע ב-04:00: ${esc(r.why || "")}` : r.closed ? esc(r.closed) : "ממתין ל-04:00";
+    const chip = r.gain == null ? "collecting" : r.gain >= 0 ? "proven" : "losing";
+    return `<div class="mn-sig"><div class="mn-head"><span class="chip ${chip}">${W[r.window] || ""}</span><span class="mn-what">${esc(r.what || r.symbol)}</span><small class="muted">${clock(r.ts)}</small></div>
+      <small class="muted">${q}</small><br><small>${res}</small></div>`;
+  }).join("");
+  setHtml(el, `<h3 style="margin:0 0 4px">🌙 הודעות בלילה (צל) <small class="muted" style="font-weight:500">לא שולח פקודות: מה היה קורה אם היינו מבצעים בלילה מול 04:00</small></h3>
+    <div class="help">${esc(verdict)} · הודעות ${X.messages} (לילה ${X.night}, 20-21 ${X.early}, בלי סשן ${X.none}) · מחיר לילה מאינטראקטיב ${X.cover == null ? "—" : Math.round(X.cover * 100) + "%"} (צריך ${Math.round((R.cover || 0) * 100)}%)
+    · ממוצע ${pct(X.mean)} חציון ${pct(X.median)} (צריך ${pct(R.gain)}+) · סה"כ $${X.gain_usd} · מרווח חציוני ${X.spread_bp ?? "—"}bp · לא בוצעו ${X.not_done}${X.stopped_at_night ? ` · הסטופ שלו נחצה בלילה ב-${X.stopped_at_night}` : ""}</div>
+    ${rows ? `<div class="mn-list">${rows}</div>` : '<p class="muted">עוד לא הגיעה הודעה בלילה.</p>'}`);
 }
 // (1.527) The mirror book (mentor_book.py), in the shadow: his lots from his messages alone, what it WOULD do to ours
 // beside what the live path DID, and the rule to offer it to the owner. Nothing here reaches an order.
