@@ -1,8 +1,15 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.544. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.545. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.545 (10.12.2026): the shared locks' long holds and waits, measured (read only)
+1.544's numbers: the Deribit tab's requests stall 5-20 s about once a minute (/api/deribit/wins median 8.2 s), and the
+research route's Deribit view stalls at the same moments: something holds the research zone's shared lock (papertests'
+lock, which the Deribit pilot and strategy 1 share) for seconds. papertests' and FairBot's locks are now a `TimedLock`
+(`polybot/locktime.py`, an RLock underneath) that keeps every hold or wait of 0.5 s or more: thread, line, ms, in
+`?view=perf` -> `locks`.
 
 ## 1.544 (10.12.2026): why the Deribit and Neon tabs are slow, measured first (the owner's ask, 10.12)
 Read only, nothing else changed: every request's time is kept (the last 5,000) and `?view=perf` on the research API

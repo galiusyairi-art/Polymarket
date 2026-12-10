@@ -319,7 +319,8 @@ class FairBot:
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
         self.db.executescript(SCHEMA)
         self.db.commit()
-        self.lock = threading.RLock()
+        from .locktime import TimedLock
+        self.lock = TimedLock("fairbot")  # (1.545: an RLock that keeps its long holds and waits)
         self.trader = trader
         self.mail = mail
         self.http = http or _http

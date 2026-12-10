@@ -1180,7 +1180,8 @@ class PaperTests:
             self.db.execute("INSERT OR IGNORE INTO mm_rew SELECT cid, 'mid', day, minutes, reward, contested FROM mm_rewards")
             self.set_meta("rew_moved", 1)
         self.db.commit()
-        self.lock = threading.RLock()
+        from .locktime import TimedLock
+        self.lock = TimedLock("papertests")  # (1.545: an RLock that keeps its long holds and waits)
         self.mm = {}  # cid -> {"m": the market, "mid", "t": last read, "others", "last_print", "v": {var: {"quote", "net"}}}
         self.pending = []  # fills still waiting for a mark
         self.status = {"mm": {}, "ladder": {}, "arb": {}}

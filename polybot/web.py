@@ -70,7 +70,8 @@ def perf_view(now=None):
             "cpu_total_s": round(total, 1), "cpu_by_thread_s": dict(sorted(((k, round(v, 1)) for k, v in cpu.items()), key=lambda kv: -kv[1])),
             "cpu_since_last_look": None if since is None else {"seconds": round(now - prev_at, 1),
                                                                "by_thread_s": dict(sorted(since.items(), key=lambda kv: -kv[1])[:25])},
-            "loadavg": os.getloadavg() if hasattr(os, "getloadavg") else None, "cpus": os.cpu_count()}
+            "loadavg": os.getloadavg() if hasattr(os, "getloadavg") else None, "cpus": os.cpu_count(),
+            "locks": __import__("polybot.locktime", fromlist=["view"]).view(now)}
 PAGE = {}  # the page, read and compressed once (web._page)
 COOKIE = "polybot_session"
 SESSION_DAYS = 30
