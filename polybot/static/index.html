@@ -7414,6 +7414,43 @@ const rzTone = (k) => k === "push" || k === "keep" ? "good" : k === "hold" || k 
 const RZ_ORDER = ["push", "keep", "hold", "esc", "unclear"];
 const rzDm = (ts) => { const d = new Date(ts * 1000); return `${d.getDate()}.${d.getMonth() + 1}`; };
 const rzDay0 = (ts) => { const d = new Date(ts * 1000); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; };
+// (1.548) The early sale's shadow (Deribit): one card for the research zone and the 🐸 tab, its push after a GO.
+const DX_V = { collecting: ["run", "🔬 אוסף נתונים"], extend: ["run", "⏳ הוארך עד 80"], go: ["ok", "✅ הוכח: לדחוף"], drop: ["bad", "✗ לא עדיף על החזקה"] };
+function drbExitItem(X, now) {
+  const v = DX_V[X.verdict] || DX_V.collecting, N = X.need || {}, done = X.verdict === "go" || X.verdict === "drop";
+  const H = X.hold || {}, R = X.rules || [];
+  const rl = (r) => `כלל ${r.key} (+${Math.round(r.x * 100)}%)`;
+  const lead = !X.n ? `עוד אין אותות שהוכרעו (${X.tracked || 0} במעקב, ${X.watching || 0} פתוחים מול הספר)`
+    : R.map((r) => `${rl(r)}: <b class="${r.adv > 0 ? "pos" : r.adv < 0 ? "neg" : ""}"><span dir="ltr">${signedUsd(r.adv)}</span></b> מול החזקה`).join(" · ");
+  const ok = (b) => b ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>';
+  const rows = R.map((r) => `<tr><td>${rl(r)}</td><td dir="ltr">${signedUsd(r.pnl)} (${r.taken})</td><td dir="ltr">${signedUsd(r.adv)} ${ok(r.ok.adv)}</td>
+    <td>${r.p == null ? "–" : Math.round(r.p * 100) + "%"} ${r.p == null ? "" : ok(r.ok.p)}</td><td dir="ltr">${r.halves ? r.halves.map(signedUsd).join(" / ") : "–"} ${r.halves ? ok(r.ok.halves) : ""}</td>
+    <td dir="ltr">${r.drop_best == null ? "–" : signedUsd(r.drop_best)} ${r.drop_best == null ? "" : ok(r.ok.drop_best)}</td><td dir="ltr">${r.no_big == null ? "–" : signedUsd(r.no_big)} ${r.no_big == null ? "" : ok(r.ok.no_big)}</td>
+    <td>${r.fill == null ? "–" : Math.round(r.fill * 100) + "%"} (${r.fired}/${r.seen}) ${r.fill == null ? "" : ok(r.ok.fill)}</td><td><span class="rc-chip ${(DX_V[r.verdict] || DX_V.collecting)[0]}">${(DX_V[r.verdict] || DX_V.collecting)[1]}</span></td></tr>`).join("");
+  const facts = `${lead}.<br><b>החזקה עד הסוף</b> (אותו תקציב): <b class="${H.pnl > 0 ? "pos" : H.pnl < 0 ? "neg" : ""}"><span dir="ltr">${signedUsd(H.pnl)}</span></b> על ${H.taken || 0} אותות${H.mean_cents == null ? "" : ` · ${H.mean_cents}¢ לחוזה, t ${H.t == null ? "–" : H.t}`}
+    <div style="overflow-x:auto;margin-top:6px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>כלל</th><th>רווח (נלקחו)</th><th>יתרון</th><th>סיכוי ≤0</th><th>שני החצאים</th><th>בלי הקבוצה הטובה</th><th>בלי ימי תנועה &gt;${Math.round((N.big_move || 0.05) * 100)}%</th><th>אפשר למכור</th><th>הכרעה</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">הכללים נקבעו מראש: הכרעה אחרי ${N.n} אותות שהוכרעו, ${N.groups} קבוצות של מטבע ומועד ו-${N.days} ימים. עובר: יתרון חיובי, סיכוי של עד ${Math.round((N.p_go || 0.1) * 100)}% שהוא ≤0, חיובי בשני החצאים, לא שלילי בלי הקבוצה הכי טובה ובלי ימים שביטקוין זז בהם יותר מ-${Math.round((N.big_move || 0.05) * 100)}%, ולפחות ${Math.round((N.fill || 0.8) * 100)}% מהפעמים אפשר היה באמת למכור הכול. נכשל: יתרון ≤0 או סיכוי מעל ${Math.round((N.p_fail || 0.25) * 100)}%. אחרת מוארך פעם אחת עד ${N.n_max}.</p>
+    ${(X.sold || []).length ? `<p style="margin:6px 0 0;font-size:13px"><b>נמכרו בכסף אמיתי:</b> ${X.sold.map((x) => `${x.rule} · <span dir="ltr">${signedUsd(x.pnl)}</span>`).join(" · ")}</p>` : ""}`;
+  const win = R.find((r) => r.key === X.winner);
+  const tag = X.live_rule ? `<span class="rc-chip live">💵 כלל ${esc(X.live_rule)} מוכר בכסף האמיתי</span> <button class="btn small" data-drb-exit="">⏹ להפסיק למכור מוקדם</button>`
+    : win ? `<button class="btn primary" data-drb-exit="${esc(win.key)}">🚀 דחוף את ${rl(win)} לכסף האמיתי</button>` : '<span class="rc-chip">🔬 רק בצל, המסחר לא משתנה</span>';
+  const step = done ? "הוכרע" : !X.since ? "מתחיל עם האות הבא" : `${X.n}/${X.verdict === "extend" ? N.n_max : N.n} אותות · ${X.groups}/${N.groups} קבוצות · יום ${Math.min(N.days, Math.floor(X.days) + 1)} מתוך ${N.days}`;
+  return { id: "drb:exit", src: "🐸 דרביט · בצל", name: "מכירה מוקדמת ברווח", decided: done, kind: X.verdict === "go" ? "push" : X.verdict === "drop" ? "hold" : "",
+    what: "המחקר של 10.12 מצא שאף כלל יציאה לא מנצח החזקה עד הסוף בעסקה בודדת, אבל עם התקציב, מכירה ברווח משחררת כסף לעוד אותות. בצל, ליד הפיילוט: כל אות חדש נבדק מול ההצעות האמיתיות בספר כל 2 דקות. כלל A מוכר כשהמכירה של כל המניות, אחרי העמלה, מחזירה את ההשקעה ועוד 10%; כלל B ועוד 30%. התקציב של הפיילוט ($30, $15 למטבע ומועד) מורץ מחדש על כל כלל ומושווה להחזקה.",
+    chip: `<span class="rc-chip ${v[0]}">${v[1]}</span>`, progress: done ? 1 : X.progress || 0, tone: X.verdict === "go" ? "good" : X.verdict === "drop" ? "bad" : "",
+    ends: X.ends || now + 21 * 86400, step, live: !!X.live_rule, find: lead + ".", facts, tag };
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-drb-exit]");
+  if (!b) return;
+  e.preventDefault();
+  const rule = b.dataset.drbExit || null;
+  if (rule && !(await confirmDialog(`לדחוף את כלל ${rule} לכסף האמיתי?`, `<p>מעכשיו, כל עסקה פתוחה של פיילוט הדרביט תימכר מוקדם כשמכירת כל המניות שלה, לפי ההצעות שיש בספר ואחרי העמלה, מחזירה את מה ששולם ועוד ${rule === "A" ? "10%" : "30%"}.</p><p>הוראה של הכול או כלום, אף פעם לא מתחת למחיר שבדקנו. הקנייה, התקציב והמתג לא משתנים. אפשר להפסיק בלחיצה.</p>`, { okText: "כן, לדחוף", okClass: "danger" })))
+    return;
+  b.disabled = true;
+  if (await post("/api/deribit/exit", { rule, confirm: !!rule })) { toast(rule ? `🚀 כלל ${rule} מוכר מוקדם בכסף האמיתי` : "⏹ המכירה המוקדמת כבויה"); if (currentTab === "deribit") drbLoad(); else paperLoad(); }
+  b.disabled = false;
+});
 // The cards of the research, one shape for all: the brain's ideas, the shadow's guards and the safe way.
 function rzItems(w, now) {
   const V = w.brain || {}, C = V.compare || {}, U = V.use || {}, S = w.safe_card, out = [];
@@ -7451,6 +7488,7 @@ function rzItems(w, now) {
       live: !!S.on, find, facts: find,
       tag: K.proven && !S.on ? '<button class="btn primary" data-safe="on">🛡️ דחוף את הגרסה הבטוחה</button>' : "" });
   }
+  if (w.drb_exit) out.push(drbExitItem(w.drb_exit, now));
   return out;
 }
 // The upcoming cards by their decision date: days close to each other together ("6–8.12"), and a later month by its name.
@@ -8099,18 +8137,19 @@ function drbRender() {
         <div style="font-size:13px"><b>הכלל:</b> ${esc(k.rule)}</div>
         <div style="font-size:13px;margin-top:4px"><b>עכשיו:</b> <span dir="auto">${val(k)}</span> · ${k.n} ${k.key === "live" ? "הוראות" : "אותות"}${k.pass ? ' · <span class="pos">עומד בכלל</span>' : ""}</div></div>`).join("")}
     </div></div>`;
+  const exitCard = D.exit ? `<div class="card"><h2 style="margin:0 0 8px">🧪 מכירה מוקדמת · מחקר בצל</h2>${rzRow(drbExitItem(D.exit, D.now), D.now)}</div>` : "";
   if (real) {  // (1.526: real money above, from the day it went on; the research, paper and all, at the very bottom)
     const research = `<div class="drb-research"><h2 style="margin:24px 0 4px">🔬 המחקר (על הנייר, ברקע)</h2>
       <p class="help" style="margin:0 0 10px">ממשיך לרוץ ברקע ולא משפיע על המספרים שלמעלה, שהם רק של הכסף האמיתי.</p>
       <div class="card"><h2 style="margin:0 0 10px">הנייר</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
         ${tile("אותות היום", S.signals_today, `בערך ${S.per_day} ביום · ${S.signals} מאז שהתחיל`)}${paperTiles}</div></div>
-      <div class="card"><h2 style="margin:0 0 8px">📅 הנייר, יום אחרי יום</h2>${drbBars(D.daily, { keep: 30, paperOnly: true })}</div>${sigs}${cards}</div>`;
+      <div class="card"><h2 style="margin:0 0 8px">📅 הנייר, יום אחרי יום</h2>${drbBars(D.daily, { keep: 30, paperOnly: true })}</div>${sigs}${exitCard}${cards}</div>`;
     setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · כסף אמיתי</h2>${drbBars(D.daily, { keep: 30, since: since || D.now })}</div>${now}${orders}
       <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי · כסף אמיתי</h2>${drbBars(D.monthly, { months: true, keep: 12, since: since || D.now })}</div>${research}`);
     return;
   }
   setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${orders}${sigs}
-    <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי</h2>${drbBars(D.monthly, { months: true, keep: 12 })}</div>${cards}`);
+    <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי</h2>${drbBars(D.monthly, { months: true, keep: 12 })}</div>${exitCard}${cards}`);
 }
 document.addEventListener("click", async (e) => {
   const sv = e.target.closest("[data-drb-save]"), lv = e.target.closest("[data-drb-live]");

@@ -1026,6 +1026,14 @@ def make_handler(engine, password=None):
                         res = engine.papertests.deribit.set(live=body.get("live"), stake=num("stake"), budget=num("budget"),
                                                             per_expiry=num("per_expiry"))
                     self._send(400 if "error" in res else 200, res)
+                elif self.route == "/api/deribit/exit":
+                    # (1.548: the early sale's push, after its shadow card's verdict; the owner's click is the confirmation)
+                    rule = body.get("rule") or None
+                    if rule is not None and not body.get("confirm"):
+                        res = {"error": "כסף אמיתי רק באישור"}
+                    else:
+                        res = engine.papertests.deribit.exit_push(rule)
+                    self._send(400 if "error" in res else 200, res)
                 elif self.route in ("/api/paper_tests/winner", "/api/paper_tests/winner_set"):
                     # (the research zone: a research found made a strategy; its money, real money or not, removed; 17.11.2026)
                     T = engine.papertests

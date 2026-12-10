@@ -17825,6 +17825,181 @@ class PaperTestsTest(unittest.TestCase):
             self.assertIn("נעצר לבד", s["off_why"])
             self.assertIn("error", T.deribit.set(live=True, now=now + 8 * 86400))
 
+    def test_the_early_sales_shadow_watches_real_bids_and_replays_the_budget(self):
+        """1.548 (the owner, 10.12.2026: "open the shadow card"): each new signal watched against the book's real bids; a
+        rule fires only when every share could be sold, less the fee, for the stake and x on top; the budget replayed."""
+        from polybot import deribit as D
+        self.assertEqual(D.walk_bids([(0.60, 4.0), (0.55, 10.0)], 10.0, 0.0), (4 * 0.60 + 6 * 0.55, 0.55))
+        self.assertIsNone(D.walk_bids([(0.60, 4.0)], 10.0, 0.0))  # (the bids don't hold them all)
+        got, low = D.walk_bids([(0.5, 10.0)], 10.0, 0.07)
+        self.assertAlmostEqual(got, 10 * (0.5 - 0.07 * 0.25))
+        # the budget: a $5 one each hour, losing at the end; held, six fill the $30; sold at once, all are taken
+        held = [(h * 3600, ("BTC", h), 5.0, 10 * 86400, -5.0) for h in range(10)]
+        self.assertEqual(D.replay(held, 30.0, 15.0), (-30.0, 6))
+        sold = [(h * 3600, ("BTC", h), 5.0, h * 3600 + 60, 0.6) for h in range(10)]
+        self.assertAlmostEqual(D.replay(sold, 30.0, 15.0)[0], 6.0)
+        self.assertEqual(D.replay([(0, "g", 5.0, 9e9, 0.0)] * 4, 30.0, 15.0)[1], 3)  # (one coin and expiry: $15)
+        bids = {"b": 0.50}
+
+        def get(url, body=None, **k):
+            if url.endswith("/books"):
+                return [{"asset_id": x["token_id"], "bids": [{"price": str(bids["b"]), "size": "8"}, {"price": "0.40", "size": "100"}],
+                         "asks": []} for x in body]
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            now = 1796600000.0
+            T.deribit.exit_enroll(now)
+            self.assertEqual(T.deribit.exit_state()["since"], now)
+            for i, size in enumerate((100.0, 1.0)):
+                T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (now + 60, "BTC", "c%d" % i, now + 86400, 90000.0, "yes", 0.40, size, 0.5, 0.1, 24, 0.0, "t%d" % i))
+            T.db.commit()
+            T.deribit.exit_enroll(now + 120)
+            rows = T.db.execute("SELECT want, shares FROM drb_exit ORDER BY sig_id").fetchall()
+            self.assertEqual(rows, [(5.0, 12.5), (0.4, 1.0)])  # (min(stake, the depth); under $1: not watched)
+            T.deribit.exit_watch(now + 240)  # (8 at 50c + 4.5 at 40c = $5.80: +16% on $5)
+            r = T.db.execute("SELECT a_seen, a_ts, a_got, b_seen, b_ts, checks FROM drb_exit WHERE token='t0'").fetchone()
+            self.assertEqual((r[0], r[1], r[3], r[4], r[5]), (now + 240, now + 240, None, None, 1))
+            self.assertAlmostEqual(r[2], 5.8)
+            bids["b"] = 0.70  # (8 x 70c + 4.5 x 40c = $7.40: B too; A is not moved)
+            T.deribit.exit_watch(now + 360)
+            r = T.db.execute("SELECT a_ts, b_ts, b_got, b_bid, b_size FROM drb_exit WHERE token='t0'").fetchone()
+            self.assertEqual((r[0], r[1], r[3], r[4]), (now + 240, now + 360, 0.70, 8.0))
+            self.assertAlmostEqual(r[2], 7.4)
+            T.db.execute("UPDATE ld_signals SET outcome = 0.0")
+            T.db.commit()
+            c = T.deribit.exit_card(now + 2 * 86400, fresh=True)
+            self.assertEqual((c["n"], c["verdict"], c["hold"]["pnl"]), (1, "collecting", -5.0))
+            self.assertEqual({r["key"]: r["adv"] for r in c["rules"]}, {"A": 5.8, "B": 7.4})
+            self.assertIsNone(c["rules"][0]["p"])  # (the bootstrap waits for the verdict's day)
+            self.assertIn("error", T.deribit.exit_push("A"))  # (only a rule the research passed)
+
+    def test_the_early_sales_verdict_kept_and_pushed_to_the_pilots_real_positions(self):
+        from polybot import deribit as D
+        bid = {"p": 0.62}
+
+        def get(url, body=None, **k):
+            if url.endswith("/books"):
+                return [{"asset_id": x["token_id"], "bids": [{"price": str(bid["p"]), "size": "50"}], "asks": []} for x in body]
+            if "get_tradingview_chart_data" in url:
+                return {"result": {"ticks": [], "open": [], "close": []}}
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            t0 = 1796600000.0
+            T.set_meta("deribit_exit", {"since": t0})
+            # 44 signals, one each twelve hours, each its own coin and expiry: held, every one lost; A sold each an hour in
+            for i in range(44):
+                ts = t0 + i * 43200
+                T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token,outcome) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (ts, "BTC", "c%d" % i, ts + 3 * 86400, 90000.0 + i, "yes", 0.5, 100.0, 0.6, 0.1, 72, 0.0, "t%d" % i, 0.0))
+                sid = T.db.execute("SELECT id FROM ld_signals WHERE cid=?", ("c%d" % i,)).fetchone()[0]
+                T.db.execute("INSERT INTO drb_exit (sig_id, ts, cid, cur, expiry, side, price, fee, token, want, shares, a_seen, a_ts, a_got) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (sid, ts, "c%d" % i, "BTC", ts + 3 * 86400, "yes", 0.5, 0.0, "t%d" % i, 5.0, 10.0,
+                                                                      ts + 3600, ts + 3600, 5.6))
+            T.db.commit()
+            now = t0 + 25 * 86400
+            c = T.deribit.exit_card(now, fresh=True)
+            A = c["rules"][0]
+            self.assertEqual((c["n"], c["groups"], A["verdict"], A["fill"], A["p"]), (44, 44, "go", 1.0, 0.0))
+            self.assertAlmostEqual(A["adv"], 44 * 0.6 + 30.0)  # (held: six lost $30 and the budget was gone)
+            self.assertEqual(c["rules"][1]["verdict"], "drop")  # (B never fired: no better than holding)
+            self.assertEqual((c["verdict"], c["winner"]), ("go", "A"))
+            T.deribit.exit_judge(now)
+            self.assertEqual(T.deribit.exit_state()["verdict"]["A"]["verdict"], "go")
+            # the push: the pilot's open real positions sold when the bids bring back the cost and 10%
+            sells = []
+
+            class Trader:
+                _balance = None
+
+                def configured(self):
+                    return True
+
+                def stopped(self):
+                    return None
+
+                def balance(self):
+                    return 100.0
+
+                def token_balance(self, token):
+                    return 9.996
+
+                def sell(self, token, shares, min_price):
+                    sells.append((token, shares, min_price))
+                    return "filled", round(shares * min_price, 2), shares, None
+            T.trader = Trader()
+            T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (now, "ETH", "e1", now + 86400, 3000.0, "yes", 0.5, 100.0, 0.6, 0.1, 24, 0.0, "te1"))
+            sid = T.db.execute("SELECT id FROM ld_signals WHERE cid='e1'").fetchone()[0]
+            T.db.execute("INSERT INTO drb_live (ts, sig_id, cid, cur, strike, expiry, side, price, fee, shares, paid, status) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,'filled')", (now, sid, "e1", "ETH", 3000.0, now + 86400, "yes", 0.5, 0.0, 10.0, 5.0))
+            T.db.commit()
+            T.deribit.exit_live(now + 60)
+            self.assertEqual(sells, [])  # (not pushed: nothing sold)
+            self.assertTrue(T.deribit.exit_push("A")["ok"])
+            bid["p"] = 0.54  # (9.99 x 54c = $5.39: under $5.50)
+            T.deribit.exit_live(now + 120)
+            self.assertEqual(sells, [])
+            bid["p"] = 0.56
+            T.deribit.exit_live(now + 180)
+            self.assertEqual(sells, [("te1", 9.99, 0.56)])  # (what is held, rounded down; never under the bid read)
+            r = T.db.execute("SELECT sold, sold_rule, pnl, redeemed FROM drb_live WHERE cid='e1'").fetchone()
+            self.assertEqual((r[0], r[1], r[3]), (now + 180, "A", now + 180))
+            self.assertAlmostEqual(r[2], round(9.99 * 0.56, 2) - 5.0)
+            T.db.execute("UPDATE ld_signals SET outcome = 0.0 WHERE cid='e1'")
+            T.db.commit()
+            T.deribit.tick(now + 2 * 86400)  # (settling does not undo the sale)
+            self.assertAlmostEqual(T.db.execute("SELECT pnl FROM drb_live WHERE cid='e1'").fetchone()[0], round(9.99 * 0.56, 2) - 5.0)
+            self.assertEqual(T.deribit.view(now + 2 * 86400)["exit"]["live_rule"], "A")
+            self.assertTrue(T.deribit.exit_push(None)["ok"])
+            self.assertIsNone(T.deribit.exit_state().get("live_rule"))
+
+    def test_a_real_sale_never_rounds_the_shares_up(self):
+        from polybot.live import LiveTrader
+        L = LiveTrader.__new__(LiveTrader)
+        import threading
+        L._order_lock = threading.Lock()
+        L.configured = lambda: True
+        sent = []
+
+        class C:
+            def place_market_order(self, **k):
+                sent.append(k["shares"])
+                return types.SimpleNamespace(ok=True, status="matched", making_amount=k["shares"], taking_amount=5.0)
+        L._client = lambda: C()
+        self.assertEqual(L.sell("t", 9.996, 0.5)[0], "filled")
+        self.assertEqual(sent, [9.99])
+
+    def test_the_research_card_lets_go_of_the_lock_between_its_pieces(self):
+        """1.548 (the live lock timings of 10.12.2026: the card held the researches' lock 8-12 s in one piece, and the
+        maker's own loops waited all of it): each research, the maker's line and each winner behind the lock on its own."""
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            inner, depth, marks = T.lock, [0], []
+
+            class Lock:
+                def __enter__(self):
+                    inner.__enter__()
+                    depth[0] += 1
+                    marks.append(depth[0])
+
+                def __exit__(self, *a):
+                    depth[0] -= 1
+                    marks.append(depth[0])
+                    return inner.__exit__(*a)
+            T.lock = Lock()
+            of = T._view_of
+            T._view_of = lambda *a: (marks.append("V"), of(*a))[1]
+            out = T._view(1796600000.0)
+            self.assertEqual(len(out["research"]), len(P.KEYS))
+            at = [i for i, m in enumerate(marks) if m == "V"]
+            self.assertEqual(len(at), len(P.KEYS))
+            for a, b in zip(at, at[1:]):
+                self.assertIn(0, marks[a:b])  # (let go between one research and the next)
+            self.assertEqual(depth[0], 0)
+
     def test_the_deribit_tab_never_waits_behind_the_research_lock(self):
         """1.546 (the owner: "the Deribit and Neon tabs take ages to load"; 1.545 measured the research card holding the
         shared lock 9-30 s): the tab's reads go on their own read-only connection; what was committed is what it shows."""

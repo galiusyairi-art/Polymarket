@@ -5655,19 +5655,23 @@ class PaperTests:
         return hit[1]
 
     def _view(self, now):
-        with self.lock:
-            out = {"days": DAYS, "research": [], "mm": {}, "winners": {}}
-            for key in KEYS:
+        """The card's numbers. Worked out a piece at a time, each behind the researches' lock on its own (1.548): it was
+        one hold of 8-12 seconds (the live lock timings of 10.12.2026), and the maker's own loops (its fills, its real
+        orders) waited all of it. Each piece still reads under the lock; between pieces they go on."""
+        out = {"days": DAYS, "research": [], "mm": {}, "winners": {}}
+        for key in KEYS:
+            with self.lock:
                 since = self.started(key)
                 v = self._view_of(key, since, now)
-                status = {"go": "found", "nogo": "not_found", "unclear": "not_found"}.get(v.get("verdict"), "investigating")
-                n = LENGTH.get(key, DAYS)
-                out["research"].append({"key": key, "title": TITLES[key], "since": since, "day": (now - since) / 86400, "days": n,
-                                        "progress": min(1.0, max(0.0, (now - since) / (n * 86400))), "status": status})
-                if key.startswith("mm:"):
-                    out["mm"][key[3:]] = dict(v, name=MM_NAMES[key[3:]])
-                else:
-                    out[key] = v
+            status = {"go": "found", "nogo": "not_found", "unclear": "not_found"}.get(v.get("verdict"), "investigating")
+            n = LENGTH.get(key, DAYS)
+            out["research"].append({"key": key, "title": TITLES[key], "since": since, "day": (now - since) / 86400, "days": n,
+                                    "progress": min(1.0, max(0.0, (now - since) / (n * 86400))), "status": status})
+            if key.startswith("mm:"):
+                out["mm"][key[3:]] = dict(v, name=MM_NAMES[key[3:]])
+            else:
+                out[key] = v
+        with self.lock:
             st = self.status["mm"]
             out["mm_info"] = {"markets": len(self.mm), "pools": round(sum(s["m"]["rate"] for s in self.mm.values()), 0),
                               "quoting": {var: sum(1 for s in self.mm.values() if s["v"][var]["quote"]) for var in MM_NAMES},
@@ -5676,9 +5680,11 @@ class PaperTests:
                               "variants": [{"var": v[0], "name": v[3], "frac": v[1], "cool": v[2]} for v in MM_VARIANTS],
                               "rules": {"capital": MM_CAPITAL, "min_rate": MM_MIN_RATE, "min_days": MM_MIN_DAYS, "max": MM_MAX,
                                         "exposure": MM_EXPOSURE}}
-            for key, w in self.winners().items():
+            winners = list(self.winners().items())
+        for key, w in winners:
+            with self.lock:
                 out["winners"][key] = self.winner_view(key, w, now)
-            return out
+        return out
 
     def winner_view(self, key, w, now):
         """A winner in the simulation: the research's numbers from its creation on; with real money, its own trades."""
@@ -5709,6 +5715,8 @@ class PaperTests:
                 out["imp"] = self.improve_view(now)
                 out["safe_card"] = self.safe_view(now)
                 out["brain"] = self.brain_view(now)
+                if getattr(self, "deribit", None) is not None:  # (1.548: the early sale's shadow card, in the research zone too)
+                    out["drb_exit"] = self.deribit.exit_card(now, kept=True)
             out.update(markets=n, need=round(stake * n, 2), real=self.live_real(key, now), book=book, mkts=mkts,
                        per_day=round(sum(m["per_day"] or 0.0 for m in mkts), 2), cool=cool, now=now,
                        held=held and {"reason": held.get("reason"), "ts": held.get("ts")},

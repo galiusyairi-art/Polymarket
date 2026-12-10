@@ -24,9 +24,11 @@ GO is DROP. The real-money card is judged on its own orders: the fill rate, and 
 what didn't (the slow taker's curse, the crypto rounds' lesson).
 """
 
+import heapq
 import json
 import logging
 import math
+import random
 import threading
 import time
 
@@ -51,6 +53,24 @@ LIVE_MIN_N = 40
 MARK_TTL = 10.0  # s: the open positions' prices read again at most this often (the tab asks every 15 s)
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
+DERIBIT = "https://www.deribit.com/api/v2/public"
+# The early sale's shadow (1.548; the owner, 10.12.2026: "yes, open the shadow card": the research of 10.12.2026 found no
+# exit rule better than holding a trade, but with the budget a sale at a profit frees money for more signals). Paper
+# only, beside the pilot: each new signal watched against the book's real bids; a rule fires when selling every share at
+# the bids there are, less Polymarket's fee, would bring the stake back with x on top. The rules and the verdict were
+# set before any of its data:
+EXIT_RULES = (("A", 0.10), ("B", 0.30))
+EXIT_N = 40  # settled signals, at least, for a verdict
+EXIT_N_MAX = 80  # extended once, to this; then go or drop
+EXIT_CLUSTERS = 15  # coin-and-expiry groups, at least
+EXIT_DAYS = 21
+EXIT_P_GO = 0.10  # the bootstrap's chance the advantage is <= 0, at most, for GO
+EXIT_P_FAIL = 0.25  # over it: DROP
+EXIT_FILL = 0.80  # of the rule's triggers, at least this share could really be sold whole
+EXIT_BIG_MOVE = 0.05  # a day Bitcoin moved more than this: the advantage must hold without such days
+EXIT_BOOT = 300
+EXIT_CARD_TTL = 300.0
+EXIT_RETRY = 600.0  # s: a refused real sale tried again after this
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS drb_live (id INTEGER PRIMARY KEY, ts REAL, sig_id INTEGER, cid TEXT, cur TEXT, strike REAL,
@@ -58,7 +78,43 @@ CREATE TABLE IF NOT EXISTS drb_live (id INTEGER PRIMARY KEY, ts REAL, sig_id INT
     order_id TEXT, status TEXT, why TEXT, outcome REAL, pnl REAL, settled REAL, redeemed REAL, redeem_error TEXT);
 CREATE INDEX IF NOT EXISTS drb_live_cid ON drb_live (cid);
 CREATE TABLE IF NOT EXISTS drb_recheck (sig_id INTEGER PRIMARY KEY, ts REAL, best REAL, shares REAL, ok INTEGER);
+CREATE TABLE IF NOT EXISTS drb_exit (sig_id INTEGER PRIMARY KEY, ts REAL, cid TEXT, cur TEXT, expiry REAL, side TEXT, price REAL,
+    fee REAL, token TEXT, want REAL, shares REAL, checks INTEGER DEFAULT 0, last_check REAL, last_bid REAL,
+    a_seen REAL, a_ts REAL, a_bid REAL, a_size REAL, a_got REAL, b_seen REAL, b_ts REAL, b_bid REAL, b_size REAL, b_got REAL);
 """
+
+
+def walk_bids(bids, shares, rate):
+    """Selling shares into the bids there are, best first: (dollars received less Polymarket's fee, the lowest price
+    reached), or None when the bids don't hold them all."""
+    left, got, low = shares, 0.0, None
+    for p, z in sorted(bids, reverse=True):
+        if left <= 1e-9:
+            break
+        take = min(left, z)
+        got += take * (p - rate * p * (1 - p))
+        left -= take
+        low = p
+    return None if left > 1e-9 else (got, low)
+
+
+def replay(items, budget, per_expiry):
+    """The pilot's budget, replayed: items (ts, group, want, closed at, pnl) in time order; each taken when the realised
+    loss and the open cost leave room for it, and its own coin and expiry too. (the pnl of all taken, how many taken)"""
+    live, real, opn, by, total, n = [], 0.0, 0.0, {}, 0.0, 0
+    for ts, g, want, close, pnl in sorted(items, key=lambda x: x[0]):
+        while live and live[0][0] <= ts:  # (what closed by then: its money back, its pnl realised)
+            _, p, w, k = heapq.heappop(live)
+            real, opn = real + p, opn - w
+            by[k] -= w
+        if max(0.0, -real) + opn + want > budget + 1e-9 or by.get(g, 0.0) + want > per_expiry + 1e-9:
+            continue
+        heapq.heappush(live, (close, pnl, want, g))
+        opn += want
+        by[g] = by.get(g, 0.0) + want
+        total += pnl
+        n += 1
+    return total, n
 
 
 def win_of(side, outcome):
@@ -92,6 +148,16 @@ class Deribit:
         self._marks = (0.0, None, {})  # (read at, the ids read, {id: mark})
         from .roread import ReadSide
         self._read = ReadSide(getattr(tests, "path", None), self.db, self.lock)  # (1.546: the tab's reads, never behind the lock)
+        with self.lock:
+            for col in ("sold REAL", "sold_got REAL", "sold_rule TEXT"):  # (1.548: a position sold early, by a pushed rule)
+                try:
+                    self.db.execute(f"ALTER TABLE drb_live ADD COLUMN {col}")
+                except Exception:
+                    pass
+            self.db.commit()
+        self._exit_card = (0.0, None)
+        self._big = (0.0, None)
+        self._sell_tried = {}
 
     # --- the owner's settings ---
     def settings(self):
@@ -237,6 +303,11 @@ class Deribit:
         if now - self._redeemed_at >= REDEEM_EVERY:
             self._redeemed_at = now
             self._redeem(now)
+        for step in (self.exit_enroll, self.exit_watch, self.exit_live, self.exit_judge):
+            try:
+                step(now)
+            except Exception:
+                log.exception("deribit: the early sale's %s", step.__name__)
 
     def _redeem(self, now):
         t = self.T.trader
@@ -335,6 +406,278 @@ class Deribit:
                     "n": len(tried), "fill_rate": None if fr is None else round(fr, 3), "filled": {"n": len(filled), "cents": cents(mf)},
                     "missed": {"n": len(missed), "cents": cents(mm)}, "pass": ok5, "verdict": v5})
         return {"start": CARDS_START, "days": round(days, 2), "need_days": CARDS_DAYS, "max_days": CARDS_MAX, "need_n": CARDS_MIN_N, "cards": out}
+
+    # --- the early sale: its shadow, its verdict, and (once the owner pushes a rule that passed) the real sale ---
+    def exit_state(self):
+        r = self._read("SELECT value FROM meta WHERE key='deribit_exit'")
+        return (json.loads(r[0][0]) if r else None) or {}
+
+    def _exit_save(self, st):
+        with self.lock:
+            self.T.set_meta("deribit_exit", st)
+        self._exit_card = (0.0, None)
+
+    def exit_enroll(self, now):
+        """Each new signal from the shadow's start on, sized as the pilot would buy it: min(stake, the book's depth at the
+        signal's price)."""
+        st = self.exit_state()
+        if not st.get("since"):
+            st["since"] = now
+            self._exit_save(st)
+        stake = self.settings()["stake"]
+        with self.lock:
+            new = self.db.execute("SELECT s.id, s.ts, s.cid, s.cur, s.expiry, s.side, s.price, s.fee, s.token, s.size FROM ld_signals s "
+                                  "LEFT JOIN drb_exit e ON e.sig_id = s.id WHERE s.ts >= ? AND e.sig_id IS NULL AND s.token IS NOT NULL",
+                                  (st["since"],)).fetchall()
+            for i, ts, cid, cur, exp, side, price, fee, tok, size in new:
+                want = math.floor(min(stake, (size or 0.0) * price) * 100) / 100
+                self.db.execute("INSERT OR IGNORE INTO drb_exit (sig_id, ts, cid, cur, expiry, side, price, fee, token, want, shares) "
+                                "VALUES (?,?,?,?,?,?,?,?,?,?,?)", (i, ts, cid, cur, exp, side, price, fee or 0.0, tok, want,
+                                                                   want / price if price > 0 else 0.0))
+            if new:
+                self.db.commit()
+
+    @staticmethod
+    def _rate(price, fee):
+        return (fee or 0.0) / (price * (1 - price)) if 0 < price < 1 else 0.0
+
+    def _books(self, tokens):
+        out = {}
+        for i in range(0, len(tokens), 100):
+            for b in self.T.get(f"{CLOB}/books", [{"token_id": t} for t in tokens[i:i + 100]], timeout=10) or []:
+                out[b.get("asset_id")] = [(float(x["price"]), float(x["size"])) for x in b.get("bids") or []]
+        return out
+
+    def exit_watch(self, now):
+        """The open shadow positions against the bids now (each pass of the research's loop, two minutes). A rule is
+        "seen" when the best bid alone would do it; it fires when every share could be sold into the bids there are."""
+        with self.lock:
+            rows = self.db.execute("SELECT sig_id, token, price, fee, want, shares, a_seen, a_ts, b_seen, b_ts FROM drb_exit "
+                                   "WHERE expiry > ? AND want >= ? AND (a_ts IS NULL OR b_ts IS NULL)", (now, MIN_BUY)).fetchall()
+        if not rows:
+            return
+        books = self._books(sorted({r[1] for r in rows}))
+        with self.lock:
+            for sid, tok, price, fee, want, sh, a_seen, a_ts, b_seen, b_ts in rows:
+                if tok not in books:
+                    continue
+                bids = books[tok]
+                rate = self._rate(price, fee)
+                cost = want + sh * (fee or 0.0)
+                best = max(bids, default=None)
+                upd = {"checks": "checks + 1", "last_check": now, "last_bid": best[0] if best else None}
+                walk = walk_bids(bids, sh, rate)
+                for k, x in EXIT_RULES:
+                    seen, fired = (a_seen, a_ts) if k == "A" else (b_seen, b_ts)
+                    if fired is not None:
+                        continue
+                    if best and seen is None and sh * (best[0] - rate * best[0] * (1 - best[0])) - cost >= x * want:
+                        upd[f"{k.lower()}_seen"] = now
+                    if walk and walk[0] - cost >= x * want:
+                        upd.update({f"{k.lower()}_seen": seen or now, f"{k.lower()}_ts": now, f"{k.lower()}_bid": best[0],
+                                    f"{k.lower()}_size": best[1], f"{k.lower()}_got": walk[0]})
+                sets = ", ".join(f"{c} = {v}" if c == "checks" else f"{c} = ?" for c, v in upd.items())
+                self.db.execute(f"UPDATE drb_exit SET {sets} WHERE sig_id = ?", [v for c, v in upd.items() if c != "checks"] + [sid])
+            self.db.commit()
+
+    def _big_days(self, now):
+        """The days (UTC) Bitcoin moved more than EXIT_BIG_MOVE from open to close, from Deribit's daily candles; kept an hour.
+        None when they can't be read."""
+        at, days = self._big
+        if days is not None and now - at < 3600:
+            return days
+        since = self.exit_state().get("since") or now
+        try:
+            r = (self.T.get(f"{DERIBIT}/get_tradingview_chart_data?instrument_name=BTC-PERPETUAL&resolution=1D"
+                            f"&start_timestamp={int((since - 2 * 86400) * 1000)}&end_timestamp={int((now + 86400) * 1000)}", timeout=10)
+                 or {}).get("result") or {}
+            days = {time.strftime("%Y-%m-%d", time.gmtime(t / 1000)) for t, o, c in zip(r["ticks"], r["open"], r["close"])
+                    if o and abs(c / o - 1) > EXIT_BIG_MOVE}
+        except Exception as e:
+            log.warning("deribit: Bitcoin's daily candles: %s", e)
+            return days
+        self._big = (now, days)
+        return days
+
+    def exit_rows(self):
+        return self._read("SELECT e.sig_id, e.ts, e.cur, e.expiry, e.side, e.price, e.fee, e.want, e.shares, e.a_seen, e.a_ts, e.a_got, "
+                          "e.b_seen, e.b_ts, e.b_got, s.outcome, e.checks, e.last_bid, e.a_bid, e.b_bid FROM drb_exit e "
+                          "JOIN ld_signals s ON s.id = e.sig_id WHERE e.want >= ? ORDER BY e.ts", (MIN_BUY,))
+
+    def exit_card(self, now=None, fresh=False, kept=False):
+        """The shadow's card: for hold and each rule, the pilot's budget replayed on the settled signals; the verdict by the
+        rules set beforehand. Worked out every EXIT_CARD_TTL at most (its bootstrap); kept=True (the tabs): the one worked
+        out last, however old (the research's loop works it out again)."""
+        now = now or time.time()
+        at, card = self._exit_card
+        if card is not None and not fresh and (kept or now - at < EXIT_CARD_TTL):
+            return card
+        st = self.exit_state()
+        s = self.settings()
+        budget, per_exp = s["budget"], s["per_expiry"]
+        rows = self.exit_rows()
+        settled = [r for r in rows if r[15] is not None]
+        since = st.get("since")
+        days = max(0.0, (now - since) / 86400) if since else 0.0
+        grp = lambda r: (r[2], round(r[3]))
+
+        def item(r, k):
+            win = win_of(r[4], r[15])
+            hold = r[8] * win - r[7] - r[8] * (r[6] or 0.0)
+            if k is not None:
+                ts, got = (r[10], r[11]) if k == "A" else (r[13], r[14])
+                if ts is not None and ts < r[3]:
+                    return (r[1], grp(r), r[7], ts, got - r[7] - r[8] * (r[6] or 0.0))
+            return (r[1], grp(r), r[7], r[3], hold)
+
+        def adv(rs, k):
+            return replay([item(r, k) for r in rs], budget, per_exp)[0] - replay([item(r, None) for r in rs], budget, per_exp)[0]
+        groups = sorted({grp(r) for r in settled})
+        big = self._big_days(now) if settled else set()
+        span = lambda r: {time.strftime("%Y-%m-%d", time.gmtime(t)) for t in range(int(r[1]), int(r[3]) + 1, 86400)} | \
+            {time.strftime("%Y-%m-%d", time.gmtime(r[3]))}
+        hold_pnl, hold_n = replay([item(r, None) for r in settled], budget, per_exp)
+        xs = [item(r, None)[4] for r in settled]
+        hm, ht = cluster_t(xs, [grp(r) for r in settled]) if xs else (None, None)
+        gate = len(settled) >= EXIT_N and len(groups) >= EXIT_CLUSTERS and days >= EXIT_DAYS
+        rules = []
+        for k, x in EXIT_RULES:
+            pnl, n_taken = replay([item(r, k) for r in settled], budget, per_exp)
+            a = pnl - hold_pnl
+            fired = [r for r in settled if (r[10] if k == "A" else r[13]) is not None and (r[10] if k == "A" else r[13]) < r[3]]
+            seen = [r for r in settled if (r[9] if k == "A" else r[12]) is not None]
+            fill = len(fired) / len(seen) if seen else None
+            p = halves = drop_best = no_big = None
+            if len(groups) >= 2:
+                rng = random.Random(11)
+                by = {}
+                for r in settled:
+                    by.setdefault(grp(r), []).append(r)
+                if gate:  # (the bootstrap, seconds of work: only once there is a verdict to give)
+                    le0 = 0
+                    for _ in range(EXIT_BOOT):
+                        pick = [r for g in (groups[rng.randrange(len(groups))] for _ in groups) for r in by[g]]
+                        le0 += adv(pick, k) <= 0
+                    p = le0 / EXIT_BOOT
+                half = len(settled) // 2
+                halves = [round(adv(settled[:half], k), 2), round(adv(settled[half:], k), 2)]
+                drop_best = round(min(adv([r for r in settled if grp(r) != g], k) for g in groups), 2)
+            if big is not None:
+                no_big = round(adv([r for r in settled if not (span(r) & big)], k), 2)
+            ok = {"adv": a > 0, "p": p is not None and p <= EXIT_P_GO, "halves": bool(halves) and min(halves) > 0,
+                  "drop_best": drop_best is not None and drop_best >= 0, "no_big": no_big is not None and no_big >= 0,
+                  "fill": fill is not None and fill >= EXIT_FILL}
+            passed = all(ok.values())
+            if not gate:
+                v = "collecting"
+            elif passed:
+                v = "go"
+            elif a <= 0 or (p is not None and p > EXIT_P_FAIL) or len(settled) >= EXIT_N_MAX:
+                v = "drop"
+            else:
+                v = "extend"
+            rules.append({"key": k, "x": x, "pnl": round(pnl, 2), "taken": n_taken, "adv": round(a, 2), "p": p, "halves": halves,
+                          "drop_best": drop_best, "no_big": no_big, "fired": len(fired), "seen": len(seen),
+                          "fill": None if fill is None else round(fill, 3), "ok": ok, "verdict": v})
+        frozen = st.get("verdict") or {}
+        for r in rules:  # (a verdict once given stays)
+            if r["key"] in frozen:
+                r.update(verdict=frozen[r["key"]]["verdict"], at=frozen[r["key"]]["at"], then=frozen[r["key"]].get("then"))
+        go = [r for r in rules if r["verdict"] == "go"]
+        win = max(go, key=lambda r: r["adv"])["key"] if go else None
+        vs = {r["verdict"] for r in rules}
+        verdict = "go" if go else "drop" if vs == {"drop"} else "extend" if "extend" in vs else "collecting"
+        need = EXIT_N_MAX if verdict == "extend" else EXIT_N
+        progress = 1.0 if verdict in ("go", "drop") else min(len(settled) / need, len(groups) / EXIT_CLUSTERS,
+                                                             days / EXIT_DAYS if since else 0.0, 1.0)
+        open_ = [r for r in rows if r[15] is None]
+        card = {"since": since, "days": round(days, 2), "now": now, "n": len(settled), "groups": len(groups), "tracked": len(rows),
+                "open": len(open_), "watching": sum(1 for r in open_ if r[3] > now), "checks": sum(r[16] or 0 for r in rows),
+                "need": {"n": EXIT_N, "n_max": EXIT_N_MAX, "groups": EXIT_CLUSTERS, "days": EXIT_DAYS, "p_go": EXIT_P_GO,
+                         "p_fail": EXIT_P_FAIL, "fill": EXIT_FILL, "big_move": EXIT_BIG_MOVE},
+                "budget": budget, "per_expiry": per_exp, "big_days": None if big is None else sorted(big),
+                "hold": {"pnl": round(hold_pnl, 2), "taken": hold_n, "mean_cents": None if hm is None else round(hm * 100, 2),
+                         "t": None if ht is None else round(ht, 2)},
+                "rules": rules, "verdict": verdict, "winner": win, "progress": round(progress, 4),
+                "ends": (since + EXIT_DAYS * 86400) if since else None,
+                "live_rule": st.get("live_rule"), "pushed_at": st.get("pushed_at"),
+                "sold": [{"id": r[0], "ts": r[1], "rule": r[2], "got": r[3], "pnl": r[4]} for r in
+                         self._read("SELECT id, sold, sold_rule, sold_got, pnl FROM drb_live WHERE sold IS NOT NULL ORDER BY sold DESC LIMIT 20")]}
+        self._exit_card = (now, card)
+        return card
+
+    def exit_judge(self, now):
+        """A verdict, once given, kept (the card would otherwise move with each new signal). Every EXIT_CARD_TTL."""
+        st = self.exit_state()
+        c = self.exit_card(now)
+        frozen = st.get("verdict") or {}
+        new = {r["key"]: {"verdict": r["verdict"], "at": now, "then": {k: r[k] for k in ("adv", "p", "halves", "drop_best", "no_big", "fill")}
+                          | {"n": c["n"], "groups": c["groups"]}}
+               for r in c["rules"] if r["verdict"] in ("go", "drop") and r["key"] not in frozen}
+        if new:
+            st["verdict"] = dict(frozen, **new)
+            self._exit_save(st)
+            log.warning("DERIBIT early sale's verdict: %s", new)
+
+    def exit_push(self, rule, now=None):
+        """The owner's push (his click is the confirmation): the rule that passed sells the pilot's real positions early.
+        Only a rule whose verdict is GO; rule None switches it off."""
+        now = now or time.time()
+        st = self.exit_state()
+        if rule is None:
+            st.pop("live_rule", None)
+            st["off_at"] = now
+            self._exit_save(st)
+            return {"ok": True, "card": self.exit_card(now, fresh=True)}
+        if (st.get("verdict") or {}).get(rule, {}).get("verdict") != "go":
+            return {"error": "אפשר לדחוף רק כלל שהמחקר אישר"}
+        st.update(live_rule=rule, pushed_at=now)
+        self._exit_save(st)
+        log.warning("DERIBIT early sale pushed: rule %s", rule)
+        return {"ok": True, "card": self.exit_card(now, fresh=True)}
+
+    def exit_live(self, now):
+        """The pushed rule on the pilot's real positions: when selling all of a position's shares into the bids there are,
+        less the fee, brings back what it cost and x on top, sell it (fill-or-kill, at the lowest bid that walk reached:
+        never below). The shares sold are the ones held, rounded down."""
+        rule = self.exit_state().get("live_rule")
+        x = dict(EXIT_RULES).get(rule)
+        t = self.T.trader
+        if x is None or not (t and t.configured()):
+            return
+        try:
+            if t.stopped():
+                return
+        except Exception:
+            return
+        with self.lock:
+            rows = self.db.execute("SELECT d.id, s.token, d.shares, d.paid, d.price, d.fee FROM drb_live d JOIN ld_signals s ON s.id = d.sig_id "
+                                   "WHERE d.status='filled' AND d.pnl IS NULL AND d.sold IS NULL AND d.expiry > ? AND s.token IS NOT NULL",
+                                   (now,)).fetchall()
+        rows = [r for r in rows if now - self._sell_tried.get(r[0], 0.0) >= EXIT_RETRY]
+        if not rows:
+            return
+        books = self._books(sorted({r[1] for r in rows}))
+        for i, tok, sh, paid, price, fee in rows:
+            if tok not in books:
+                continue
+            held = t.token_balance(tok) if hasattr(t, "token_balance") else None
+            n = math.floor(min(sh, held if held is not None else sh) * 100 + 1e-9) / 100
+            walk = walk_bids(books[tok], n, self._rate(price, fee)) if n > 0 else None
+            if not walk or walk[0] - paid < x * paid:
+                continue
+            self._sell_tried[i] = now
+            status, got, sold, err = t.sell(tok, n, walk[1])
+            if status != "filled":
+                log.warning("DERIBIT early sale refused (%s): %s", i, err)
+                continue
+            with self.lock:
+                self.db.execute("UPDATE drb_live SET sold=?, sold_got=?, sold_rule=?, pnl=?, settled=?, redeemed=? WHERE id=?",
+                                (now, got, rule, got - paid, now, now, i))
+                self.db.commit()
+            log.warning("DERIBIT early sale (rule %s): position %s, %.2f shares for $%.2f (paid $%.2f)", rule, i, sold, got, paid)
+            if getattr(t, "_balance", None):
+                t._balance = None
 
     # --- the tab ---
     def wins(self, now=None, days=2):
@@ -505,6 +848,7 @@ class Deribit:
             "skips": {"n": sum(1 for r in L if r[13] == "skipped"), "recent": [row(r) for r in L if r[13] == "skipped"][-5:][::-1]},
             "signals": recent_sig,
             "cards": self.cards(now),
+            "exit": self.exit_card(now, kept=True),
             "scan": {"last": st.get("last"), "error": st.get("error") if (st.get("error_at") or 0) > (st.get("last") or 0) else None},
             "rules": {"stake": STAKE, "budget": BUDGET, "per_expiry": PER_EXPIRY, "recheck_s": RECHECK_AFTER},
         }

@@ -663,9 +663,13 @@ class LiveTrader:
         them at min_price or better, or nothing. (status, dollars received, shares sold, error)."""
         if not self.configured():
             return "rejected", 0.0, 0.0, "הארנק לא מחובר"
+        # (1.548: rounded down, never up: 9.996 shares held went as 10.00, more than held, and Polymarket refused the sale)
+        shares = math.floor(shares * 100 + 1e-9) / 100
+        if shares <= 0:
+            return "rejected", 0.0, 0.0, "פחות ממאית מניה"
         with self._order_lock:
             try:
-                resp = self._client().place_market_order(token_id=token, side="SELL", shares=round(shares, 2),
+                resp = self._client().place_market_order(token_id=token, side="SELL", shares=shares,
                                                          min_price=min_price, order_type="FOK")
             except Exception as e:
                 return "rejected", 0.0, 0.0, f"{type(e).__name__}: {e}"

@@ -1,8 +1,26 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.547. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.548. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.548 (10.12.2026): the early sale's shadow card (Deribit), and the maker no longer waits behind the research card (the owner's yes to both, 10.12)
+- **The maker:** the research zone's card (`papertests._view`) held the researches' lock in one piece of 8-12 s (the live
+  lock timings), and the maker's own loops (its fills, its real orders, aiscan) waited all of it. Now each research, the
+  maker's line and each winner take the lock on their own; between them the maker goes on. Only the page's read path
+  changed; no trading decision. To check after the deploy: `?view=perf` locks.
+- **🐸 The early sale, a research card in the SHADOW** (research zone and the 🐸 tab, with a progress bar). From its start
+  each new signal is sized as the pilot buys it (min $5, the book's depth) and watched against the book's real bids every
+  2 minutes. Rule A sells when selling every share into the bids there are, less the fee, brings back the stake +10%;
+  rule B +30%. The pilot's budget ($30, $15 a coin and expiry) is replayed for hold, A and B on the settled signals.
+  - Verdict rules (set before any data): at least 40 settled signals, 15 coin-and-expiry groups and 21 days. GO: the
+    advantage over hold > 0, the cluster bootstrap's P(≤0) ≤ 10%, positive in both halves, ≥ 0 without the best group
+    and without days Bitcoin moved > 5%, and ≥ 80% of the triggers sellable in full. DROP: advantage ≤ 0 or P > 25%.
+    Otherwise extended once, to 80. A verdict once given is kept. The card also shows whether hold itself earns.
+  - After a GO, a "🚀 push" button (the owner's click is the confirmation) makes the pilot sell its real open positions by
+    that rule: fill-or-kill, never below the bid it read, the shares held rounded down. Off by a click. Dormant until then.
+  - `live.sell` rounds the shares down (it rounded up: 9.996 held went as 10.00 and was refused).
+- Open: the card's verdict (21 days at the soonest, ~31.12).
 
 ## 1.546 (10.12.2026): the Deribit and Neon tabs never wait behind the research lock (the owner's ask, 10.12)
 1.545's lock record (4 minutes, live): the research card's rebuild (`papertests._view`, every 20 s when the page asks,
