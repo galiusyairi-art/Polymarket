@@ -5635,7 +5635,8 @@ class PaperTests:
             return self.mm_view(key[3:], since, now)
         return self.ladder_view(since, now) if key == "ladder" else self.arb_view(since, now)
 
-    VIEW_KEEP = 20  # seconds the card's numbers are kept
+    VIEW_KEEP = 120  # seconds the card's numbers are kept (1.552: was 20; its rebuild holds the lock the maker waits on, ~4-6 s for
+    #                  the brain's part; the owner's own changes still drop it at once, and a push works out its own fresh view)
 
     def view(self, now=None):
         """The card, never waited for once it was worked out a first time (the owner, 18.11.2026: "it takes ages to load"):

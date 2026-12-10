@@ -1,8 +1,19 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.551. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.552. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.552 (10.12.2026): the research card rebuilt every 2 minutes instead of 20 s (the team's first step)
+- Measured an hour after 1.551: the improve parts are short now; the longest hold is the brain's card (`brain_view`),
+  3.5-6.7 s, at each rebuild (every 20 s while the page asks); the maker waited up to 6.6 s once (its post-trade cancel
+  among what waits). Team (expert + chaos): first raise VIEW_KEEP to 120 s (the owner's own changes still drop it; a push
+  works out its own fresh view) -> about 6x fewer long holds.
+- Proposed, waiting on the owner: (1) the brain card's parts behind the lock each on its own, plus a cache of finished
+  days in `_rs_rank` and indexes on the big tables (mm_fills, live_trades); (2) a pre-existing race: `_brain_pick` saves
+  the brain's state from a copy read at the start of the maker's pass, so a push (or "off") made in those seconds can be
+  silently undone; fix: save only its own fields (entered/left), and never bring back a brain switched off. Real money:
+  needs the owner's yes.
 
 ## 1.551 (10.12.2026): the research card's last long piece (the "improve" view) split too
 - Measured live an hour after 1.550 (`?view=perf`): the longest hold was 3.5-4.2 s, one line: `improve_view` (the card
