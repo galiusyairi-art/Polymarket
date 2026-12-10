@@ -762,7 +762,7 @@ class FairBot:
                     continue
                 usd = self._size_usd(c, token, fv_t - px, px, exclude=(self.mode, c["cid"], slot))
                 sh = math.floor(usd / px * 100) / 100 if px > 0 else 0
-                out[slot] = {"token": token, "side": "BUY", "price": px, "shares": sh, "why": "maker"} if sh >= c["min_size"] else None
+                out[slot] = {"token": token, "side": "BUY", "price": px, "shares": sh, "why": "maker", "edge": fv_t - px} if sh >= c["min_size"] else None
             else:
                 out[slot] = None
         return out
@@ -786,6 +786,12 @@ class FairBot:
     def _apply(self, c, slot, want, fv, now):
         key = (self.mode, c["cid"], slot)
         o = self.orders.get(key)
+        if want is not None and want["side"] == "BUY":
+            # (1.541: sized again as it is placed: the market's two quotes were sized on the same moment, and together
+            #  they could pass the caps by one order)
+            usd = self._size_usd(c, want["token"], want.get("edge") or 0.0, want["price"], exclude=key)
+            sh = min(want["shares"], math.floor(usd / want["price"] * 100) / 100 if want["price"] > 0 else 0.0)
+            want = dict(want, shares=sh) if sh >= c["min_size"] else None
         if o and o["status"] == "cancel_pending":
             self._cancel(key, now)
             return

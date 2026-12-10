@@ -292,6 +292,9 @@ def make_handler(engine, password=None):
                     #  card as the page has it: the maker, Bitcoin against Deribit, and the arbitrage scan)
                     self._send(200, T.view())
                     return
+                if view == "ab":
+                    self._send(200, T.ab_card())
+                    return
                 if view == "maker":
                     W = T.winners()
                     key_ = T._improve_key()
@@ -586,6 +589,9 @@ def make_handler(engine, password=None):
             elif self.route == "/api/paper_tests":
                 # (the two paper tests' card: the maker and the ladder, four weeks, no money; 17.11.2026)
                 self._send(200, engine.papertests.view())
+            elif self.route == "/api/paper_tests/ab":
+                # (1.541: the maker's shadow card "A + B", the owner's yes of 10.12.2026; the lab only)
+                self._send(200, engine.papertests.ab_card())
             elif self.route == "/api/paper_tests/improve":
                 # (the card "improving the one that runs" in the control centre's research; 27.11.2026)
                 self._send(200, engine.papertests.improve_view())

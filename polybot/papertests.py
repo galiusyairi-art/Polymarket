@@ -83,7 +83,9 @@ MM_VARIANTS = (("mid", 0.5, 0, "באמצע הטווח"), ("far", 0.9, 0, "בקצ
                ("safe", 0.9, 0, "בטוחה: רחוק מהמחיר, נועלת כל מילוי"),
                ("near", 0.0, 600, "צמוד: שורה אחת מאחורי הראשונים"), ("fam", 0.0, 600, "צמוד, ובורח גם כשזז שוק אח"),
                ("cheap", 0.0, 600, "צמוד, רק על הצד הזול"), ("wait45", 0.0, 600, "צמוד, ו-45 דק' בצד אחרי קפיצה"),
-               ("skew", 0.0, 600, "צמוד, ומרחיק את הצד שמוסיף למלאי"))  # (1.491: SKEW, see POLY2_START; not of NEAR_WAYS, whose
+               ("skew", 0.0, 600, "צמוד, ומרחיק את הצד שמוסיף למלאי"),
+               ("stepjump", 0.5, 600, "זז אחרי עסקה, ו-45 דק' בחוץ אחרי קפיצה"),
+               ("onejump", 0.5, 600, "רק הצד שמולא זז, ו-45 דק' בחוץ אחרי קפיצה"))  # (1.491: SKEW, see POLY2_START; not of NEAR_WAYS, whose
 #  start sets the brain's comparison's)
 # The three after them (the owner, 26.11.2026, of the real "step" after its first days: "there is something here, and I
 # think it can be made more precise and improved ... you have my approval to do what you see fit to start"). Three
@@ -96,7 +98,7 @@ MM_VARIANTS = (("mid", 0.5, 0, "באמצע הטווח"), ("far", 0.9, 0, "בקצ
 #     of the score between 10c and 90c);
 #   calm: both sides out until the middle has stood still for MM_CALM reads in a row, the cool at most.
 # The lab only: a real trial of one of them needs its live side built first (winner_set refuses it).
-MM_AFTER = {"own": "both", "oneside": "side", "calm": "calm"}
+MM_AFTER = {"own": "both", "oneside": "side", "calm": "calm", "onejump": "side"}
 MM_CALM = 2
 # The brain's four ways in the lab (1.462, see BRAIN_TESTS): each quotes one tick behind the best price (quote_near), the
 # first as it is, the others with one more of what the research found.
@@ -139,6 +141,33 @@ IMPROVE_BAD_FILLS = 2
 IMPROVE_BAD_HOURS = 24
 IMPROVE_WIN_SHARE = 0.55
 IMPROVE_JUDGE_HOURS = 48
+
+# The shadow card "A + B" (the owner's "yes", 10.12.2026, to the team's research of the real maker trial "step": its
+# reward $103 against fills -$154 in 15 days; the losses a few full fills in jumps, and the step aside after anyone's
+# trade costing ~24% of the reward while sparing the milder fills). In the lab only, never an order:
+#   A = "oneside": after a fill of ours only, only the side filled out for 10 minutes (it was in the lab already);
+#   B = out of the market for 45 minutes after a trade that moved the price half the band (BRAIN_JUMP, BRAIN_WAIT):
+#       "stepjump" = the real "step" + B; "onejump" = A + B;
+# each against "step", on the same whole days and markets, at a real quote's money (_at_stake), every fill worth its
+# market's middle a day later (m1d; younger: the middle now). The rules (set 10.12.2026, before any of their data; the
+# team's month-end rules made for the lab): after AB_DAYS whole days a way is GO only if all five hold:
+#   1. better than "step": the 10th percentile of a bootstrap of the mean daily (way - step) is over 0;
+#   2. earns in reality: its daily net with the team's measured realism (the real reward was AB_REWARD_REAL of the lab's,
+#      the real fills lost AB_FILL_REAL times the lab's a share), at AB_MARKETS markets: its bootstrap 10th percentile > 0;
+#   3. its fills lose at most AB_MAX_LOSS_CENTS a share a day on (with the realism);
+#   4. its worst day (the same) no worse than AB_WORST_DAY;
+#   5. what it holds at the end, at AB_MARKETS markets, at most AB_MAX_HELD.
+# A GO is a proposal to the owner, nothing more: real money changes only by his explicit yes. None passing: NO.
+AB_JUMP_WAYS = ("stepjump", "onejump")
+AB_WAYS = ("step", "oneside", "stepjump", "onejump")
+AB_DAYS = 14
+AB_REWARD_REAL = 0.33
+AB_FILL_REAL = 2.0
+AB_MARKETS = 6
+AB_MAX_LOSS_CENTS = 1.0
+AB_WORST_DAY = -45.0
+AB_MAX_HELD = 150.0
+AB_BOOT = 2000
 LIVE_MM_MARKETS = 10  # a live maker winner quotes the largest pools only
 LIVE_REJ_REST = 600  # seconds an order Polymarket refused isn't sent again (no money for it, say: not a refusal a minute)
 # A refusal that is the moment's, not the order's (the owner, 27.11.2026: Polymarket's outage of 15:07-15:21 UTC refused
@@ -1103,6 +1132,7 @@ TITLES = {"mm:safe": "עושה שוק · הגרסה הבטוחה", "mm:own": "ע
           "mm:farstep": "עושה שוק · קצה רחוק וזז הצידה",
           "mm:near": "עושה שוק · צמוד לראשונים", "mm:fam": "עושה שוק · צמוד ובורח עם שווקים אחים", "mm:cheap": "עושה שוק · צמוד, רק הצד הזול",
           "mm:wait45": "עושה שוק · צמוד ו-45 דק' בצד אחרי קפיצה", "mm:skew": "עושה שוק · צמוד ומוטה לפי המלאי",
+          "mm:stepjump": "עושה שוק · זז אחרי עסקה ו-45 דק' בחוץ אחרי קפיצה", "mm:onejump": "עושה שוק · רק הצד שמולא זז ו-45 דק' בחוץ אחרי קפיצה",
           "ladder": "ביטקוין מעל X מול Deribit", "arb": "ארביטראז' בפולימרקט"}
 WINNER_NAMES = {"arb": "המנצחת · ארביטראז'", "ladder": "המנצחת · ביטקוין מול Deribit"}
 STAKES = {"arb": 100.0, "ladder": 20.0, "mm": 100.0}  # the winner's money: a set, a signal, a market's quote
@@ -1224,6 +1254,8 @@ class PaperTests:
                                      "m1": r[6], "m10": r[7], "m60": r[8]})
             self._mem_load(now)
             self.ws_assets = self._assets()
+            for w in AB_JUMP_WAYS:  # (the card "A + B" counts from when its ways began)
+                self.started("mm:" + w, now)
 
     # The short memory (the owner, 27.11.2026, of each new version's restart: "keep the memory in the database"): when each
     # market last traded (the step aside's ten minutes), each way's last fill of its own there (its own stepping aside), the
@@ -1560,7 +1592,8 @@ class PaperTests:
                         extra = ((var == "fam" and now < (s.get("fam_until") or 0)) or (var == "wait45" and now < (s.get("jump_until") or 0)))
                         V["quote"] = None if pulled or away or extra else q
                         continue
-                    V["quote"] = None if pulled or away else quote(mid, m["v"], tick, st["others"], V["net"], bids, asks, frac)
+                    jumped = var in AB_JUMP_WAYS and now < (s.get("jump_until") or 0)  # (the card "A + B")
+                    V["quote"] = None if pulled or away or jumped else quote(mid, m["v"], tick, st["others"], V["net"], bids, asks, frac)
                     if how == "side" and recent and V["quote"]:
                         V["quote"] = one_side_out(V["quote"], V.get("fill_side"))
             self.pending = [f for f in self.pending if f["m60"] is None and now < f["t"] + 3600 + 300]
@@ -1649,6 +1682,8 @@ class PaperTests:
             #  family moves with it)
             if mid0 is not None and m["v"] > 0 and abs(price - mid0) >= BRAIN_JUMP * m["v"] - 1e-9:
                 s["jump_until"] = ts + BRAIN_WAIT
+                for v in AB_JUMP_WAYS:  # (the card "A + B": out at once)
+                    s["v"][v]["quote"] = None
                 fam = m.get("fam")
                 sib = [x for x in self.mm.values() if fam and x is not s and x["m"].get("fam") == fam]
                 for x in sib:
@@ -2105,6 +2140,86 @@ class PaperTests:
         best = (max(good, key=lambda x: x["net"])["way"] if good else "step") if ready else None
         return {"from": t0, "days": round(days, 2), "ways": out, "best": best, "ready": ready, "min_days": IMPROVE_MIN_DAYS,
                 "win_share": IMPROVE_WIN_SHARE}
+
+    def ab_card(self, now=None):
+        """The shadow card "A + B" (see AB_WAYS): each way by the day against "step", and the verdict by its rules."""
+        now = now or time.time()
+        frm = max(self.started("mm:" + w) for w in AB_JUMP_WAYS)
+        t0 = _day_ts(_day(frm)) + (0 if frm == _day_ts(_day(frm)) else 86400)
+        end = t0 + AB_DAYS * 86400
+        today = _day_ts(_day(now))
+        days = [_day(t0 + i * 86400) for i in range(AB_DAYS) if t0 + (i + 1) * 86400 <= min(now, end) + 1e-6]
+        f, shares = self._at_stake()
+        mids = {r[0]: (r[2] if r[2] is not None else r[1]) for r in self.db.execute("SELECT cid, mid, outcome FROM mm_markets").fetchall()}
+        lo, hi = t0, t0 + len(days) * 86400
+        mkts = {d: n for d, n in self.db.execute("SELECT day, COUNT(DISTINCT cid) FROM mm_rew WHERE var='step' AND day>=? AND day<? "
+                                                 "GROUP BY day", (_day(lo), _day(hi) if hi > lo else _day(lo))).fetchall()}
+        W = {}
+        for w in AB_WAYS:
+            by = {d: {"rew": 0.0, "fills": 0.0, "reb": 0.0, "n": 0, "sh": 0.0} for d in days}
+            for d, r_ in self.db.execute("SELECT day, SUM(reward) FROM mm_rew WHERE var=? AND day>=? AND day<? GROUP BY day",
+                                         (w, _day(lo), _day(hi) if hi > lo else _day(lo))).fetchall():
+                if d in by:
+                    by[d]["rew"] += (r_ or 0.0) * f
+            held = {}
+            for ts, cid, side, px, sh, rb, m1d in self.db.execute("SELECT ts, cid, side, px, sh, rebate, m1d FROM mm_fills WHERE var=? "
+                                                                   "AND ts>=? AND ts<?", (w, lo, hi)).fetchall():
+                d = _day(ts)
+                if d not in by or not sh:
+                    continue
+                k = shares(cid, sh)
+                mark = mids.get(cid)
+                v = m1d * k / sh if m1d is not None else (fill_pnl(side, px, k, mark) if mark is not None else 0.0)
+                by[d]["fills"] += v
+                by[d]["reb"] += (rb or 0.0) * k / sh
+                by[d]["n"] += 1
+                by[d]["sh"] += k
+                held[cid] = held.get(cid, 0.0) + (k if side == "buy" else -k)
+            hd = sum(abs(n) * (mids[c] if n > 0 else 1 - mids[c]) for c, n in held.items() if mids.get(c) is not None)
+            rows = []
+            for d in days:
+                x = by[d]
+                lab = x["rew"] + x["fills"] + x["reb"]
+                scale = AB_MARKETS / max(1, mkts.get(d) or 1)
+                real = (x["rew"] * AB_REWARD_REAL + x["fills"] * AB_FILL_REAL + x["reb"]) * scale
+                rows.append({"day": d, "reward": round(x["rew"], 2), "fills": round(x["fills"], 2), "rebates": round(x["reb"], 2),
+                             "n": x["n"], "net": round(lab, 2), "real": round(real, 2)})
+            sh_all = sum(by[d]["sh"] for d in days)
+            fl_all = sum(by[d]["fills"] for d in days)
+            nm = sum(mkts.get(d) or 0 for d in days) / max(1, len(days))
+            W[w] = {"way": w, "name": MM_NAMES[w], "days": rows, "net": round(sum(r["net"] for r in rows), 2),
+                    "real": round(sum(r["real"] for r in rows), 2), "fills_n": sum(r["n"] for r in rows),
+                    "loss_cents": round(-fl_all / sh_all * 100 * AB_FILL_REAL, 2) if sh_all else (0.0 if days else None),
+                    "worst": min((r["real"] for r in rows), default=None),
+                    "held": round(hd / max(1.0, nm) * AB_MARKETS, 2) if nm else None}
+
+        def lower(xs):
+            if len(xs) < 2:
+                return None
+            rnd = random.Random(7)
+            ms = sorted(sum(rnd.choice(xs) for _ in xs) / len(xs) for _ in range(AB_BOOT))
+            return round(ms[int(0.10 * AB_BOOT)], 2)
+        base = {r["day"]: r["net"] for r in W["step"]["days"]}
+        for w in AB_WAYS[1:]:
+            x = W[w]
+            diff = [r["net"] - base.get(r["day"], 0.0) for r in x["days"]]
+            x["diff"] = round(sum(diff), 2)
+            x["diff_lower"] = lower(diff)
+            x["real_lower"] = lower([r["real"] for r in x["days"]])
+            x["checks"] = [{"k": "better", "v": x["diff_lower"], "ok": x["diff_lower"] is not None and x["diff_lower"] > 0},
+                           {"k": "earns", "v": x["real_lower"], "ok": x["real_lower"] is not None and x["real_lower"] > 0},
+                           {"k": "loss", "v": x["loss_cents"], "ok": x["loss_cents"] is not None and x["loss_cents"] <= AB_MAX_LOSS_CENTS},
+                           {"k": "worst", "v": x["worst"], "ok": x["worst"] is not None and x["worst"] >= AB_WORST_DAY},
+                           {"k": "held", "v": x["held"], "ok": x["held"] is not None and x["held"] <= AB_MAX_HELD}]
+            x["pass"] = all(c["ok"] for c in x["checks"])
+        done = len(days) >= AB_DAYS
+        good = [W[w] for w in AB_WAYS[1:] if W[w].get("pass")]
+        verdict = ("go" if good else "no") if done else ("waiting" if not days else "collecting")
+        return {"start": t0, "end": end, "days": len(days), "need": AB_DAYS, "verdict": verdict,
+                "best": max(good, key=lambda x: x["diff"])["way"] if done and good else None,
+                "ways": [W[w] for w in AB_WAYS], "now": now, "today": today,
+                "rules": {"days": AB_DAYS, "reward_real": AB_REWARD_REAL, "fill_real": AB_FILL_REAL, "markets": AB_MARKETS,
+                          "max_loss_cents": AB_MAX_LOSS_CENTS, "worst_day": AB_WORST_DAY, "max_held": AB_MAX_HELD}}
 
     def _improve_key(self):
         """The live maker the button improves: the one switched to real money, else the one made for it."""

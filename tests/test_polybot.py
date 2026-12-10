@@ -17625,7 +17625,8 @@ class PaperTestsTest(unittest.TestCase):
             self.assertEqual(T.db.execute("SELECT n FROM mm_prints WHERE cid='c1'").fetchone()[0], 1)
             # a No print mirrors onto Yes: No sold at 0.47 = Yes bought at 0.53, our ask
             # (and "oneside", whose ask stayed in the book, is filled on it: both its sides now out)
-            self.assertEqual(T.mm_print("N", 0.47, 40, "SELL", t0 + 20), [("mid", "sell", 0.53, 40.0), ("oneside", "sell", 0.53, 40.0)])
+            self.assertEqual(T.mm_print("N", 0.47, 40, "SELL", t0 + 20), [("mid", "sell", 0.53, 40.0), ("oneside", "sell", 0.53, 40.0),
+                                                                          ("onejump", "sell", 0.53, 40.0)])
             self.assertIsNone(T.mm["c1"]["v"]["oneside"]["quote"])
             self.assertEqual(T.mm_print("Y", 0.50, 100, "SELL", t0 + 30), [])  # (not through our price)
             # the next minute: the reward of the last, and the 1-minute marks
@@ -18211,6 +18212,59 @@ class RealTrialTest(unittest.TestCase):
 
     def _books(self, T, book=None):
         return {s["m"]["yes"]: book or self.BOOK for s in T.mm.values()}
+
+    def test_the_shadow_card_a_plus_b_by_its_rules(self):
+        """1.541, the owner's yes (10.12.2026): A (only the filled side, after our own fill) and B (45 minutes out after a
+        jump) in the lab against "step", judged after 14 whole days by the five rules set before the data."""
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, ("c1", "c2"))
+            T.mm_read(self._books(T), self.T0 - 60)
+            # the jump ways step out of the book after a trade that moved the price half the band; the others don't
+            for s in T.mm.values():
+                for v in s["v"].values():
+                    v["quote"] = {"bid": 0.10, "ask": 0.95, "nb": 0.0, "na": 0.0, "qa_bid": 0.0, "qa_ask": 0.0}  # (nothing filled)
+            s = T.mm["c1"]
+            mid = s["mid"]
+            T.mm_print("Yc1", round(mid + 0.6 * s["m"]["v"], 2), 1.0, "BUY", self.T0)
+            self.assertIsNone(s["v"]["onejump"]["quote"])
+            self.assertIsNone(s["v"]["stepjump"]["quote"])
+            self.assertIsNotNone(s["v"]["oneside"]["quote"])
+            self.assertGreater(s["jump_until"], self.T0)
+            # 14 whole days: "onejump" earns more than "step" every day and loses little on its fills; "stepjump" no better
+            frm = P._day_ts(P._day(self.T0)) - 20 * 86400
+            for w in P.AB_JUMP_WAYS:
+                T.set_meta("started_mm:" + w, frm)
+            t0 = frm  # (a midnight itself: counted from it)
+            T.db.execute("DELETE FROM mm_rew")
+            T.db.execute("DELETE FROM mm_fills")
+            for i in range(14):
+                d = P._day(t0 + i * 86400)
+                for cid in ("c1", "c2"):
+                    for w, r in (("step", 100.0), ("oneside", 110.0), ("stepjump", 100.0 - (i % 3)), ("onejump", 160.0 + (i % 5))):
+                        T.db.execute("INSERT INTO mm_rew VALUES (?,?,?,?,?,?)", (cid, w, d, 1440.0, r, 0.0))
+                # a small fill a day: 1c a share lost on "onejump" and "step"
+                for w in ("step", "onejump"):
+                    T.db.execute("INSERT INTO mm_fills (ts, cid, side, px, sh, mid0, rebate, var, m1d) VALUES (?, 'c1', ?, 0.5, 10, 0.5, 0, ?, ?)",
+                                 (t0 + i * 86400 + 3600, "buy" if i % 2 else "sell", w, -0.02))  # (bought and sold: little held)
+            T.db.commit()
+            C = T.ab_card(t0 + 14 * 86400 + 60)
+            self.assertEqual((C["days"], C["verdict"], C["best"]), (14, "go", "onejump"))
+            L = {w["way"]: w for w in C["ways"]}
+            self.assertTrue(L["onejump"]["pass"])
+            self.assertFalse(L["stepjump"]["pass"])
+            self.assertFalse([c for c in L["stepjump"]["checks"] if c["k"] == "better"][0]["ok"])
+            self.assertEqual(L["onejump"]["loss_cents"], 0.4)  # (0.2c a share, times the realism of 2)
+            # a heavy loss a share fails it
+            T.db.execute("UPDATE mm_fills SET m1d=-1.0 WHERE var='onejump'")
+            T.db.commit()
+            C = T.ab_card(t0 + 14 * 86400 + 60)
+            self.assertEqual((C["verdict"], C["best"]), ("go", "oneside"))  # (A alone, no fills there, passes)
+            self.assertFalse({w["way"]: w for w in C["ways"]}["onejump"]["pass"])
+            T.db.execute("UPDATE mm_rew SET reward=90.0 WHERE var='oneside'")
+            T.db.commit()
+            self.assertEqual(T.ab_card(t0 + 14 * 86400 + 60)["verdict"], "no")
+            # before 14 days: collecting
+            self.assertEqual(T.ab_card(t0 + 5 * 86400 + 60)["verdict"], "collecting")
 
     def test_the_button_improves_the_maker_that_runs(self):
         # (the owner, 27.11.2026: "a card in the control centre with a button: push and improve the existing strategy; a

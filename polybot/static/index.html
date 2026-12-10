@@ -2463,7 +2463,7 @@ html.atlas-on .tk-fab { display: block; }
     <button class="subtab" data-ctl="main">🩺 בקרה</button>
     <button class="subtab" data-ctl="research">🔬 מחקר</button>
    </nav>
-   <div id="ctl-research" class="hidden"><div class="card section" id="improve-card"><h2>🚀 שיפור הקיימת</h2><p class="muted">טוען…</p></div></div>
+   <div id="ctl-research" class="hidden"><div class="card section" id="ab-card"><h2>🧪 כרטיס צל · עושה שוק: א' + ב'</h2><p class="muted">טוען…</p></div><div class="card section" id="improve-card"><h2>🚀 שיפור הקיימת</h2><p class="muted">טוען…</p></div></div>
    <div id="ctl-poly">
     <div class="card section qa" id="qa-card">
       <h2>⚡ פעולות מהירות</h2>
@@ -10983,7 +10983,34 @@ document.querySelectorAll("#ctl-subtabs .subtab").forEach((b) => b.addEventListe
   try { localStorage.setItem("choice", JSON.stringify(choice)); } catch (err) {}
   applyCtlPart();
 }));
+// (1.541) the maker's shadow card "A + B" (the owner's yes, 10.12.2026): the lab only, its rules set before its data
+let AB = null;
+async function loadAB() {
+  try { const r = await fetch("/api/paper_tests/ab", { cache: "no-store" }); if (r.ok) AB = await r.json(); } catch (e) { return; }
+  renderAB();
+}
+function renderAB() {
+  const el = $("ab-card"); if (!el || !AB) return;
+  const V = AB, R = V.rules, d = (ts) => new Date(ts * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });
+  const VER = { waiting: ["⏳ מתחיל בחצות", ""], collecting: [`🧪 אוסף נתונים · יום ${V.days} מתוך ${V.need}`, ""], go: ["✅ עבר: הצעה אליך", "pos"], no: ["✕ אף דרך לא עברה", "neg"] }[V.verdict] || [V.verdict, ""];
+  const LBL = { better: "טובה מהקיימת", earns: "מרוויחה במציאות", loss: "הפסד למניה", worst: "היום הגרוע", held: "מלאי בסוף" };
+  const fmt = (c) => c.v == null ? "–" : c.k === "loss" ? `${c.v.toFixed(2)}¢` : signedUsd(c.v);
+  const rows = V.ways.map((w) => `<tr class="${V.best === w.way ? "best" : ""}"><td><b>${esc(w.name)}</b>${w.way === "step" ? ' <small class="muted">(מה שרץ היום)</small>' : ""}</td>
+      <td>${w.fills_n}</td><td class="${cls(w.net)}">${signedUsd(w.net)}</td><td class="${cls(w.real)}">${signedUsd(w.real)}</td>
+      <td>${w.checks ? w.checks.map((c) => `<span class="chip ${c.ok ? "good" : "bad"}" title="${LBL[c.k]}">${c.ok ? "✓" : "✕"} ${LBL[c.k]}: ${fmt(c)}</span>`).join(" ") : "<span class=\"muted\">הבסיס להשוואה</span>"}</td></tr>`).join("");
+  setHtml(el, `<h2>🧪 כרטיס צל · עושה שוק: א' + ב' <span class="chip ${VER[1] === "pos" ? "good" : VER[1] === "neg" ? "bad" : ""}">${VER[0]}</span></h2>
+    <p class="help" style="margin:0 0 8px">רק במעבדה, אף הוראה אמיתית. <b>א'</b>: זזים הצידה רק אחרי מילוי שלנו, ורק בצד שמולא. <b>ב'</b>: 45 דקות מחוץ לשוק אחרי עסקה שהזיזה את המחיר. כל דרך מול "זז הצידה" שרץ היום, באותם ימים ושווקים, בסכום אמיתי ($100 לשוק), ומילוי שווה את מחיר השוק יום אחרי.
+      מ-${d(V.start)} עד ${d(V.end)} (${R.days} ימים שלמים).</p>
+    <div style="overflow-x:auto"><table class="pt-table"><tr><th>דרך</th><th>מילויים</th><th>נטו במעבדה</th><th>נטו "במציאות" (${R.markets} שווקים)</th><th>הכללים</th></tr>${rows}</table></div>
+    <details style="margin-top:8px"><summary class="muted">הכללים (נקבעו ב-10.12, לפני הנתונים)</summary><ol class="help" style="margin:6px 0 0">
+      <li>טובה מהקיימת: ההפרש היומי מול "זז הצידה", באחוזון 10 של bootstrap, מעל 0.</li>
+      <li>מרוויחה במציאות: הנטו היומי כשהתגמול ×${R.reward_real} וההפסד מהמילויים ×${R.fill_real} (מה שהצוות מדד בין המעבדה לכסף האמיתי), ב-${R.markets} שווקים, באחוזון 10, מעל 0.</li>
+      <li>המילויים מפסידים לכל היותר ${R.max_loss_cents}¢ למניה יום אחרי.</li>
+      <li>היום הגרוע לא פחות מ-${signedUsd(R.worst_day)}.</li><li>המלאי בסוף, ב-${R.markets} שווקים, עד ${usd(R.max_held)}.</li></ol>
+      <p class="help">דרך שעוברת את כל החמישה היא הצעה אליך, לא יותר. כסף אמיתי משתנה רק באישור שלך.</p></details>`);
+}
 async function loadImprove() {
+  loadAB();
   await paperLoad();  // (the research zone is drawn from the maker's own card)
   try {
     const r = await fetch("/api/paper_tests/improve", { cache: "no-store" });

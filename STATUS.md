@@ -1,8 +1,28 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.540. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.541. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.541 (10.12.2026): the maker's shadow card "A + B" (the owner's yes to the team's proposals A and B with rules C)
+In the lab only, never an order (control centre › 🔬 research, at the top; `?view=ab` on the research API):
+- A = "oneside" (after a fill of ours only, only the filled side out 10 minutes; it was in the lab already);
+- B = 45 minutes out of the market after a trade that moved the price half the band: two new lab ways, "stepjump"
+  (today's "step" + B) and "onejump" (A + B);
+- each against "step" on the same whole days and markets, at $100 a market (`_at_stake`), a fill worth its market's
+  middle a day later (m1d).
+Rules (set 10.12, before any data; `AB_*` in papertests.py), after 14 whole days from the first midnight after the
+deploy, a way is GO only if all five hold:
+1. the 10th percentile of a bootstrap of its mean daily net minus step's is > 0;
+2. its daily net with the team's measured realism (reward x0.33, fill losses x2), at 6 markets, 10th percentile > 0;
+3. its fills lose <= 1.0c a share a day on (with the x2);
+4. its worst day (the same) >= -$45;
+5. what it holds at the end, at 6 markets, <= $150.
+A GO is only a proposal to the owner; real money changes by his explicit yes. None passing: NO, "step" stays.
+Also: FairBot's two quotes of a market were sized on the same moment, so together they could pass the 85% cap by one
+order (found by the 1.540 test, $517.8 > $510); a buy is now sized again as it is placed.
+Proposal B's "cap a fill's size" is not tested: in the lab a fill's size grows with the quote, so a cap changes the
+scale, not the loss a dollar; the jump rule is the part of B that can be measured.
 
 ## 1.540 (10.12.2026): FairBot's risk and pricing fixes (the owner's spec "FairBot Critical Risk & Pricing Fixes", 10.12)
 Root causes, from the paper day of 10.12 (-$18.10, -3.02% on $600):
