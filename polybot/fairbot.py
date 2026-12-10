@@ -22,6 +22,12 @@ volatility the fallback):
 - paper (the default) is filled against the real books and the real prints, with latency and the queue ahead; live
   only by the owner's switch, with its confirmation.
 
+1.540, the owner's "FairBot Critical Risk & Pricing Fixes" (from the 10.12.2026 paper day: $1,039 open on $600; 67% of
+it No on "dip to"): the coin's 15% counts the positions and only the resting buys of the same direction; the positions'
+cost + resting buys <= 85% of the bankroll, the cost alone <= 60%; the volatility at the strike (the smile's skew); the
+one-touch barriers off (ALLOW_BARRIERS) and new buys only between 15c and 85c; maker buys in the top MAX_QUOTED_MARKETS
+markets only (tightest book, then deepest; sales everywhere); the paper started afresh (the old one kept as "paper@1540").
+
 Its own database (fairbot.sqlite): fairbot_trades, fairbot_positions, fairbot_daily_pnl, fairbot_orders, fairbot_state.
 """
 
@@ -65,7 +71,7 @@ BINANCE_RETRY = 60.0
 # --- the markets ---
 MIN_DAYS, MAX_DAYS = 1.0, 30.0
 MIN_LIQUIDITY = 1000.0  # $: Gamma's liquidity of the market
-MIN_FV, MAX_FV = 0.03, 0.97  # no new buy outside
+MIN_FV, MAX_FV = 0.15, 0.85  # no new buy outside (1.540, the owner's fix: not the 85c-97c tails, where one move wipes ten wins)
 MAX_GAP = 0.25  # |mid - FV| over this: the market isn't what the model reads (a touch already made...): left alone
 # --- Mode A / B ---
 HALF_SPREAD = 0.025
@@ -85,6 +91,12 @@ PER_TRADE = 0.03
 PER_MARKET = 0.08
 NET_DELTA = 0.15
 DAILY_DD = 0.03
+# (1.540, the owner's fix "FairBot Critical Risk & Pricing Fixes", from the 10.12.2026 paper day: $1,039 open on $600)
+MAX_DEPLOYED_FRAC = 0.85  # the positions' cost + every resting buy + a new buy, at most (live USDC is locked by resting buys)
+MAX_OPEN_COST_FRAC = 0.60  # the positions' cost alone, never over (a paper fill is cut there; the buys cancelled at it)
+ALLOW_BARRIERS = False  # "reach" / "dip to" (one-touch): off; when on, never a taker entry in them
+BARRIERS = ("reach_up", "reach_down")
+MAX_QUOTED_MARKETS = 12  # the markets with a maker buy at once: the tightest books (then the deepest); sales everywhere
 MANUAL_KILL = "עצירת חירום ידנית"
 MIN_BUY_USD = 1.0
 
@@ -288,6 +300,21 @@ class FairBot:
             o = dict(zip(("id", "mode", "cid", "slot", "token", "side", "price", "shares", "matched", "fv0", "why", "ts",
                           "queue", "oid", "status"), r))
             self.orders[(o["mode"], o["cid"], o["slot"])] = o
+        if not self._get("reset_1540"):
+            self.reset_paper(time.time(), "1540")
+
+    def reset_paper(self, now, tag):
+        """(1.540, the owner: "the post-fix equity curve starts fresh at $600") The paper's trades, positions and days kept
+        under the mode "paper@<tag>" (the record stays, apart); its resting orders dropped; paper starts again."""
+        arch = "paper@" + tag
+        for t in ("fairbot_trades", "fairbot_positions", "fairbot_daily_pnl"):
+            self._x(f"UPDATE {t} SET mode=? WHERE mode='paper'", (arch,))
+        for key in [k for k in self.orders if k[0] == "paper"]:
+            self._drop(key)
+        self._pcache.clear()
+        self._put("paper_dd_days", [])
+        self._put("paper_since", now)
+        self._put("reset_" + tag, now)
 
     # --- storage ---
     def _q(self, sql, args=()):
@@ -314,6 +341,7 @@ class FairBot:
 
     def config(self):
         return {"bankroll_usd": float(self._get("bankroll_usd", BANKROLL)), "mode": self._get("mode", "paper"),
+                "max_quoted": self.max_quoted,
                 "kill": bool(self._get("kill", False)), "kill_why": self._get("kill_why"), "kill_at": self._get("kill_at")}
 
     @property
@@ -466,15 +494,16 @@ class FairBot:
             except Exception:
                 pass
 
-    def sigma(self, coin, expiry, S, now):
-        """(sigma, source): Deribit's at-the-money volatility at the expiry, DVOL, or the 7-day realised volatility."""
+    def sigma(self, coin, expiry, S, now, strike=None):
+        """(sigma, source): Deribit's volatility at the expiry and the strike (the smile and its skew; at the money with no
+        strike), DVOL, or the 7-day realised volatility."""
         iv = self.iv.get(coin)
         if iv and now - iv["ts"] <= IV_STALE:
             if "smiles" in iv:
                 from .papertests import _total_var
                 tau = (expiry - now) / YEAR
                 try:
-                    w = _total_var(iv["smiles"], now, expiry, S) if tau > 0 else None
+                    w = _total_var(iv["smiles"], now, expiry, strike or S) if tau > 0 else None
                 except (ValueError, ZeroDivisionError):
                     w = None
                 if w and w > 0:
@@ -618,6 +647,7 @@ class FairBot:
         self._pcache.clear()
         cids = set(self.markets) | {p["cid"] for p in self.positions().values()} | {k[1] for k in self.orders if k[0] == mode}
         self.rows = {}
+        ready = []
         for cid in cids:
             if clock is not None:
                 now = clock()
@@ -632,7 +662,7 @@ class FairBot:
                    "fv": None, "mid": self._mid(c["yes"]), "edge_c": None, "bid": None, "ask": None, "note": None}
             self.rows[cid] = row
             S = row["spot"]
-            sig, src = self.sigma(c["coin"], c["expiry"], S, now) if S else (None, None)
+            sig, src = self.sigma(c["coin"], c["expiry"], S, now, c["strike"]) if S else (None, None)
             row["iv"], row["iv_src"] = sig, src
             if self.config()["kill"]:
                 row["note"] = "kill"
@@ -655,19 +685,50 @@ class FairBot:
                 row["note"] = "gap"
                 self._cancel_market(cid, now)
                 continue
-            if MIN_FV <= fv <= MAX_FV and now >= self.cool.get(cid, 0):
+            ready.append((cid, c, fv))
+        # (1.540) the maker's buys only in the top max_quoted markets that may be bought: the tightest Yes book, then the
+        #  deepest; every market keeps its sales of what is held
+        top = sorted((x for x in ready if self.buyable(x[1], x[2])), key=lambda x: (self._spread(x[1]), -(x[1].get("liquidity") or 0.0)))
+        quoted = {x[0] for x in top[:self.max_quoted]}
+        for cid, c, fv in ready:
+            row = self.rows[cid]
+            if clock is not None:
+                now = clock()
+                if not self.spot_ok(c["coin"], now):
+                    row["note"] = "stale"
+                    self._cancel_market(cid, now)
+                    continue
+            if self.buyable(c, fv) and c["kind"] not in BARRIERS and now >= self.cool.get(cid, 0):
                 if self._taker(c, fv, now):
                     self.cool[cid] = now + TAKER_COOLDOWN
-            want = self._desired(c, fv, now)
+            want = self._desired(c, fv, now, buys=cid in quoted)
             for slot in ("bid", "ask"):
                 self._apply(c, slot, want[slot], fv, now)
+            if c["kind"] in BARRIERS and not ALLOW_BARRIERS:
+                row["note"] = "barrier"
+            elif cid not in quoted and self.buyable(c, fv):
+                row["note"] = "not_top"
+            elif not self.buyable(c, fv):
+                row["note"] = "band"
             for slot in ("bid", "ask"):
                 o = self.orders.get((mode, cid, slot))
                 if o:
                     yes_px = o["price"] if o["token"] == c["yes"] else 1 - o["price"]
                     row[slot] = round(yes_px, 4)
 
-    def _desired(self, c, fv, now):
+    def buyable(self, c, fv):
+        """A new buy may be made here: inside the band, and not a one-touch barrier while they are off."""
+        return fv is not None and MIN_FV <= fv <= MAX_FV and (ALLOW_BARRIERS or c["kind"] not in BARRIERS)
+
+    def _spread(self, c):
+        bid, ask = self._best(c["yes"])
+        return ask - bid if bid is not None and ask is not None else 9.0
+
+    @property
+    def max_quoted(self):
+        return int(self._get("max_quoted", MAX_QUOTED_MARKETS) or MAX_QUOTED_MARKETS)
+
+    def _desired(self, c, fv, now, buys=True):
         """The two quotes, in the Yes price: "bid" buys the Yes exposure (a Yes buy, or a sale of the No held), "ask" sells
         it (a sale of the Yes held, or a No buy). A held position's sale: FV + 0.5c after a taker's buy, min(FV, ask)
         after 24 hours."""
@@ -677,7 +738,7 @@ class FairBot:
         inv = (yes_p["shares"] * fv if yes_p else 0.0) - (no_p["shares"] * (1 - fv) if no_p else 0.0)
         r = fv - (inv / (PER_MARKET * bk)) * SKEW_CENTS if bk > 0 else fv
         b, a = r - HALF_SPREAD, r + HALF_SPREAD
-        buys = MIN_FV <= fv <= MAX_FV
+        buys = buys and self.buyable(c, fv)
         out = {}
         for slot, held, other, yes_px in (("bid", no_p, c["yes"], b), ("ask", yes_p, c["no"], a)):
             if held and held["shares"] >= c["min_size"]:
@@ -903,25 +964,46 @@ class FairBot:
         used += sum((o["shares"] - o["matched"]) * o["price"] for k, o in self.orders.items()
                     if k[0] == mode and o["cid"] == c["cid"] and o["side"] == "BUY" and k != exclude)
         usd = min(usd, PER_MARKET * B - used)
+        # (1.540) the coin's direction: the positions held, and only the resting buys of the same direction (if they all
+        #  fill); a resting buy the other way never offsets what is held
         d = direction(c, token)
-        usd = min(usd, NET_DELTA * B - d * self.net_exposure(c["coin"], exclude))
+        usd = min(usd, NET_DELTA * B - (d * self.pos_exposure(c["coin"]) + self.same_dir_resting(c["coin"], d, exclude)))
+        # (1.540) the money: positions' cost + resting buys + this <= 85%; positions' cost + this <= 60%
+        cost = self.open_cost()
+        usd = min(usd, MAX_DEPLOYED_FRAC * B - cost - self.resting_buy_usd(exclude), MAX_OPEN_COST_FRAC * B - cost)
         return max(0.0, usd)
 
-    def net_exposure(self, coin, exclude=None):
-        """A coin's signed directional dollars: the positions at their mark, the resting buys at their price."""
-        mode = self.mode
+    def pos_exposure(self, coin):
+        """A coin's signed directional dollars in the positions held (filled only), at their mark."""
         net = 0.0
         for p in self.positions().values():
             c = self._contract(p["cid"])
             if c and c["coin"] == coin:
                 net += direction(c, p["token"]) * p["shares"] * self._mark(c, p["token"], p)
-        for k, o in self.orders.items():
-            if k[0] != mode or o["side"] != "BUY" or k == exclude:
-                continue
-            c = self._contract(o["cid"])
-            if c and c["coin"] == coin:
-                net += direction(c, o["token"]) * (o["shares"] - o["matched"]) * o["price"]
         return net
+
+    net_exposure = pos_exposure  # (the page's "exposure": what is held)
+
+    def _resting_buys(self, exclude=None):
+        mode = self.mode
+        for k, o in self.orders.items():
+            if k[0] == mode and o["side"] == "BUY" and k != exclude:
+                yield o
+
+    def same_dir_resting(self, coin, d, exclude=None):
+        """The resting buys' dollars in direction d only (the worst case: they all fill)."""
+        usd = 0.0
+        for o in self._resting_buys(exclude):
+            c = self._contract(o["cid"])
+            if c and c["coin"] == coin and direction(c, o["token"]) == d:
+                usd += (o["shares"] - o["matched"]) * o["price"]
+        return usd
+
+    def resting_buy_usd(self, exclude=None):
+        return sum((o["shares"] - o["matched"]) * o["price"] for o in self._resting_buys(exclude))
+
+    def open_cost(self):
+        return sum(p["cost"] for p in self.positions().values())
 
     @staticmethod
     def day_of(ts):
@@ -1056,6 +1138,9 @@ class FairBot:
                 if o["side"] == "SELL":
                     held = self._pos(o["token"], "paper")
                     got = min(got, held["shares"] if held else 0.0)
+                else:  # (1.540: the positions' cost never over 60% of the bankroll)
+                    room = MAX_OPEN_COST_FRAC * self.bankroll - self.open_cost()
+                    got = min(got, max(0.0, room) / o["price"]) if o["price"] > 0 else 0.0
                 self._fill(c, o["token"], o["side"], o["price"], got, "Maker", now, 0.0, None, self.fv.get(o["cid"]), mode="paper")
                 o["matched"] += got
             if o["shares"] - o["matched"] <= 1e-6:
@@ -1116,9 +1201,13 @@ class FairBot:
                         self.last_error = f"redeem: {e}"[:200]
 
     # --- the controls ---
-    def set_config(self, bankroll_usd=None, mode=None, now=None):
+    def set_config(self, bankroll_usd=None, mode=None, now=None, max_quoted=None):
         now = now or time.time()
         with self.lock:
+            if max_quoted is not None:
+                if not 1 <= int(max_quoted) <= 400:
+                    return {"error": "שווקים בציטוט: בין 1 ל-400"}
+                self._put("max_quoted", int(max_quoted))
             if bankroll_usd is not None:
                 if not 10 <= float(bankroll_usd) <= 1_000_000:
                     return {"error": "גודל התיק: בין $10 ל-$1,000,000"}
@@ -1203,7 +1292,11 @@ class FairBot:
                     "tracked_markets": len(self.markets),
                     "today": {"pnl": d["net"], "pct": d["net"] / B * 100 if B else None, "realized": d["realized"]},
                     "total_pnl": d["total"], "equity": d["equity"], "win_rate": wins / n if n else None, "closed": n,
-                    "exposure": {c: self.net_exposure(c) for c in COINS},
+                    "exposure": {c: self.pos_exposure(c) for c in COINS},
+                    "deployed": {"open_cost": round(self.open_cost(), 2), "resting_buys": round(self.resting_buy_usd(), 2),
+                                 "cap": MAX_DEPLOYED_FRAC * B, "open_cap": MAX_OPEN_COST_FRAC * B},
+                    "quoted_buys": len({k[1] for k in self.orders if k[0] == mode and self.orders[k]["side"] == "BUY"}),
+                    "paper_since": self._get("paper_since"),
                     "resting": sum(1 for k in self.orders if k[0] == mode),
                     "markets": rows, "trades": closed, "fills": fills, "daily": daily,
                     "wallet": self._wallet(),
@@ -1212,4 +1305,6 @@ class FairBot:
                               "no_churn": NO_CHURN, "taker_min_edge": TAKER_MIN_EDGE, "exit_pad": EXIT_PAD,
                               "time_stop_h": TIME_STOP / 3600, "kelly": KELLY, "per_trade": PER_TRADE, "per_market": PER_MARKET,
                               "net_delta": NET_DELTA, "daily_dd": DAILY_DD, "spot_stale_s": SPOT_STALE, "poll_s": POLL,
-                              "min_days": MIN_DAYS, "max_days": MAX_DAYS, "min_liquidity": MIN_LIQUIDITY, "max_gap": MAX_GAP}}
+                              "min_days": MIN_DAYS, "max_days": MAX_DAYS, "min_liquidity": MIN_LIQUIDITY, "max_gap": MAX_GAP,
+                              "min_fv": MIN_FV, "max_fv": MAX_FV, "max_deployed": MAX_DEPLOYED_FRAC, "max_open_cost": MAX_OPEN_COST_FRAC,
+                              "allow_barriers": ALLOW_BARRIERS, "max_quoted": self.max_quoted}}

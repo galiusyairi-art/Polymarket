@@ -23479,6 +23479,165 @@ class FairBotTest(unittest.TestCase):
             B.trader = None
             self.assertEqual(B.state(self.NOW + 10)["paper_dd_days"], [d["day"]])
 
+    # --- 1.540, the owner's "FairBot Critical Risk & Pricing Fixes" ---
+    def _many(self, B, n, kind="above", coin="BTC", K0=100000.0):
+        from polybot import fairbot as F
+        cs = []
+        for i in range(n):
+            c = self._c(cid=f"m{i}", coin=coin, kind=kind, K=K0)
+            c["liquidity"] = 1000.0 + i
+            B.markets[c["cid"]] = c
+            fv = F.fair_value(100000, c["strike"], 3 / 365, 0.6, kind)
+            self._books(B, c, fv, spread=0.05 + 0.01 * (i % 3))
+            cs.append(c)
+        return cs
+
+    def test_resting_short_buys_never_offset_long_positions(self):
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c1, c2, c3 = self._c("c1"), self._c("c2", K=101000.0), self._c("c3", K=99000.0)
+            B.markets = {c["cid"]: c for c in (c1, c2, c3)}
+            self._feed(B)
+            for c in (c1, c2, c3):
+                self._books(B, c, 0.5)
+            B._fill(c1, "c1y", "BUY", 0.50, 160, "Taker", self.NOW)  # (+$80 long BTC: under the $90 cap)
+            # a resting No buy (short BTC) of $60: the old netting made it -$60 and let $80 more of longs in
+            B.orders[("paper", "c2", "ask")] = {"id": 999, "mode": "paper", "cid": "c2", "slot": "ask", "token": "c2n", "side": "BUY",
+                                                "price": 0.5, "shares": 120.0, "matched": 0.0, "fv0": 0.5, "why": "maker", "ts": self.NOW,
+                                                "queue": 0.0, "oid": None, "status": "resting"}
+            self.assertAlmostEqual(B.pos_exposure("BTC"), 80.0, places=6)
+            self.assertAlmostEqual(B.same_dir_resting("BTC", -1), 60.0, places=6)
+            self.assertEqual(B.same_dir_resting("BTC", +1), 0.0)
+            usd = B._size_usd(c3, "c3y", 0.5, 0.40)  # (a big edge: only the caps bind)
+            self.assertAlmostEqual(usd, F.NET_DELTA * 600 - 80.0, places=6)  # ($10: the resting short adds nothing)
+
+    def test_open_cost_and_resting_buys_never_over_their_caps(self):
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            B._put("max_quoted", 400)
+            cs = []
+            for j, coin in enumerate(("BTC", "ETH", "SOL")):  # (three coins, both ways: the coins' 15% would allow $540)
+                self._feed(B, coin=coin)
+                for c in self._many(B, 20, coin=coin):
+                    del B.markets[c["cid"]]
+                    c["cid"] = c["slug"] = f"{coin}{c['cid']}"
+                    c["yes"], c["no"] = c["cid"] + "y", c["cid"] + "n"
+                    B.markets[c["cid"]] = c
+                    fv = F.fair_value(100000, c["strike"], 3 / 365, 0.6, "above")
+                    self._books(B, c, fv)
+                    cs.append(c)
+            B.evaluate(self.NOW)
+            cap = F.MAX_DEPLOYED_FRAC * 600
+            self.assertLessEqual(B.open_cost() + B.resting_buy_usd(), cap + 1e-6)
+            self.assertGreater(B.resting_buy_usd(), cap - 20)  # (the 85% is what binds here)
+            # every buy fills: the positions' cost stops at 60%
+            for k, o in list(B.orders.items()):
+                if o["side"] == "BUY":
+                    c = B.markets[o["cid"]]
+                    room = F.MAX_OPEN_COST_FRAC * 600 - B.open_cost()
+                    take = min(o["shares"], max(0.0, room) / o["price"])
+                    if take > 1e-9:
+                        B._fill(c, o["token"], "BUY", o["price"], take, "Maker", self.NOW)
+                    B._drop(k)
+                    self.assertLessEqual(B.open_cost(), F.MAX_OPEN_COST_FRAC * 600 + 1e-6)
+            B.evaluate(self.NOW + 5)
+            self.assertLessEqual(B.open_cost() + B.resting_buy_usd(), cap + 1e-6)
+            self.assertLessEqual(B._size_usd(cs[0], cs[0]["yes"], 0.3, 0.3), max(0.0, F.MAX_OPEN_COST_FRAC * 600 - B.open_cost()) + 1e-9)
+
+    def test_a_paper_maker_buy_fill_is_cut_at_sixty_percent(self):
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c()
+            B.markets = {"c1": c}
+            self._feed(B)
+            self._books(B, c, 0.5)
+            B._fill(c, "c1n", "BUY", 0.5, 700, "Taker", self.NOW)  # ($350 held: $10 of room under $360)
+            B.orders[("paper", "c1", "bid")] = {"id": 998, "mode": "paper", "cid": "c1", "slot": "bid", "token": "c1y", "side": "BUY",
+                                                "price": 0.5, "shares": 100.0, "matched": 0.0, "fv0": 0.5, "why": "maker", "ts": self.NOW - 60,
+                                                "queue": 0.0, "oid": None, "status": "resting"}
+            B.books["c1y"] = {"bids": [(0.49, 100)], "asks": [(0.50, 100)], "ts": self.NOW}  # (the ask crossed our bid)
+            B._paper_fills(self.NOW)
+            self.assertAlmostEqual(B.open_cost(), F.MAX_OPEN_COST_FRAC * 600, places=6)
+
+    def test_sigma_reads_the_smile_at_the_strike(self):
+        from polybot import papertests as P
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            B.iv["BTC"] = {"smiles": [{"T": self.NOW + 10 * 86400}], "ts": self.NOW, "src": "deribit"}
+            seen = []
+            real = P._total_var
+            P._total_var = lambda sms, now, T, K: seen.append(K) or 0.01
+            try:
+                B.sigma("BTC", self.NOW + 3 * 86400, 100000.0, self.NOW, 90000.0)
+                B.sigma("BTC", self.NOW + 3 * 86400, 100000.0, self.NOW)
+            finally:
+                P._total_var = real
+            self.assertEqual(seen, [90000.0, 100000.0])
+
+    def test_barriers_off_and_the_fifteen_to_eightyfive_band(self):
+        from polybot import fairbot as F
+        self.assertFalse(F.ALLOW_BARRIERS)
+        self.assertEqual((F.MIN_FV, F.MAX_FV), (0.15, 0.85))
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            self._feed(B)
+            d = self._c("d1", kind="reach_down", K=95000.0)
+            far = self._c("f1", K=120000.0)  # (far over: FV ~ 0)
+            ok = self._c("o1")
+            B.markets = {c["cid"]: c for c in (d, far, ok)}
+            for c in (d, far, ok):
+                fv = F.fair_value(100000, c["strike"], 3 / 365, 0.6, c["kind"])
+                self._books(B, c, max(0.06, min(0.94, fv)), spread=0.05)
+            # a cheap ask under FV in the barrier: still no taker
+            B.books["d1n"]["asks"] = [(0.05, 1000)]
+            B.evaluate(self.NOW)
+            self.assertEqual([k for k in B.orders if k[1] in ("d1", "f1")], [])
+            self.assertEqual(B.positions(), {})
+            self.assertEqual(B.rows["d1"]["note"], "barrier")
+            self.assertEqual(B.rows["f1"]["note"], "band")
+            self.assertTrue(any(k[1] == "o1" for k in B.orders))
+
+    def test_maker_buys_in_the_top_markets_only_sales_everywhere(self):
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            B._put("bankroll_usd", 100000.0)  # (so only the count binds)
+            self._feed(B)
+            cs = self._many(B, 20)
+            held = cs[-1]  # (a wide book: not in the top) with a position to sell
+            B.books[held["yes"]] = {"bids": [(0.30, 500)], "asks": [(0.70, 500)], "ts": self.NOW}
+            B._fill(held, held["yes"], "BUY", 0.45, 50, "Maker", self.NOW)
+            B.evaluate(self.NOW)
+            buy_mkts = {k[1] for k, o in B.orders.items() if o["side"] == "BUY"}
+            self.assertLessEqual(len(buy_mkts), F.MAX_QUOTED_MARKETS)
+            self.assertEqual(len(buy_mkts), F.MAX_QUOTED_MARKETS)
+            self.assertNotIn(held["cid"], buy_mkts)
+            self.assertTrue(any(o["side"] == "SELL" and o["cid"] == held["cid"] for o in B.orders.values()))
+            self.assertEqual(B.rows[cs[-2]["cid"]]["note"], "not_top") if cs[-2]["cid"] not in buy_mkts else None
+            # configurable
+            B.set_config(max_quoted=3)
+            B.evaluate(self.NOW + 60)
+            self.assertLessEqual(len({k[1] for k, o in B.orders.items() if o["side"] == "BUY"}), 3)
+
+    def test_the_paper_starts_fresh_once_the_old_record_kept(self):
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c()
+            B.markets = {"c1": c}
+            B._fill(c, "c1y", "BUY", 0.5, 10, "Taker", self.NOW)
+            B.reset_paper(self.NOW + 1, "t")
+            self.assertEqual(B.positions(), {})
+            self.assertEqual(B._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode='paper'")[0][0], 0)
+            self.assertEqual(B._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode='paper@t'")[0][0], 1)
+            self.assertEqual(B._get("paper_since"), self.NOW + 1)
+            # once: a restart doesn't reset again
+            B2 = F.FairBot(B.path, trader=None, mail=lambda s, b: None, http=lambda *a, **k: None)
+            self.assertTrue(B2._get("reset_1540"))
+
     def test_neons_full_picture_zip_for_the_advisor(self):
         """The control centre's "מידע מלא ניאון💠" (1.538): both strategies' tables, views, results, README and code."""
         import io, sqlite3, threading, types, zipfile

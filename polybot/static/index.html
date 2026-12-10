@@ -8214,17 +8214,21 @@ function fairRender(el) {
   const c1 = (p) => p == null ? "–" : (p * 100).toFixed(1) + "¢";
   const KIND = { above: "מעל", below: "מתחת", reach_up: "נוגע ↑", reach_down: "נוגע ↓" };
   const SRC = { deribit: "Deribit", dvol: "DVOL", rv7d: "תנודתיות 7 ימים", binance: "Binance", coinbase: "Coinbase" };
-  const NOTE = { stale: "ספוט ישן: ציטוטים בוטלו", no_iv: "אין תנודתיות", gap: "רחוק מדי מהמחיר: לא נוגעים", expired: "פג", kill: "עצור" };
+  const NOTE = { stale: "ספוט ישן: ציטוטים בוטלו", no_iv: "אין תנודתיות", gap: "רחוק מדי מהמחיר: לא נוגעים", expired: "פג", kill: "עצור",
+    barrier: "שוק נגיעה (reach/dip): כבוי", band: "מחוץ לטווח 15¢–85¢", not_top: "לא בין השווקים המובילים: בלי קנייה" };
   const feedChips = Object.entries(D.feeds).map(([c, f]) => `<span class="chip ${f.ok ? "good" : "bad"}" title="ספוט ${esc(SRC[f.spot_src] || f.spot_src || "–")}${f.spot_age == null ? "" : `, לפני ${Math.round(f.spot_age)} שנ׳`}">${f.ok ? "🟢" : "🔴"} ${c} ${f.spot == null ? "" : ltr(f.spot.toLocaleString("en-US", { maximumFractionDigits: 2 }))} · IV: ${esc(SRC[f.iv_src] || "–")}</span>`).join("");
   const kill = C.kill ? `<div class="a-banner" style="margin:10px 0 0">🛑 <b>${esc(C.kill_why || "")}</b> (${when(C.kill_at)}). כל הציטוטים בוטלו ואין כניסות חדשות. <button class="btn small danger" data-fb-reset>אפס את המתג</button></div>` : "";
   const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
       <h2 style="margin:0;margin-inline-end:auto">FairBot (שווי הוגן)</h2>
       <div class="fb-seg" role="group" aria-label="מצב"><button class="${live ? "" : "on"}" data-fb-mode="paper">📝 Paper</button><button class="${live ? "on" : ""}" data-fb-mode="live">💵 Live</button></div>
       <label>גודל תיק ($) <input id="fb-bank" type="number" min="10" step="50" value="${C.bankroll_usd}" style="width:110px"></label>
+      <label>שווקים בציטוט <input id="fb-maxq" type="number" min="1" max="400" step="1" value="${C.max_quoted || 12}" style="width:70px"></label>
       <button class="btn" data-fb-save>💾 שמור</button>
       <button class="fb-kill" data-fb-kill>🛑 Kill-Switch / עצירת חירום</button></div>${kill}
     <div class="fb-badges">${feedChips}
       <span class="chip">שווקים פעילים: <b>${D.active_markets}</b> / ${D.tracked_markets}</span>
+      ${D.deployed ? `<span class="chip" title="פוזיציות עד ${usd(D.deployed.open_cap)}; פוזיציות + הוראות קנייה עד ${usd(D.deployed.cap)}">כסף בשימוש: <b>${usd(D.deployed.open_cost)}</b> בפוזיציות + ${usd(D.deployed.resting_buys)} בהוראות קנייה · תקרה ${usd(D.deployed.cap)}</span>` : ""}
+      ${D.paper_since && !live ? `<span class="chip">נייר מאז ${when(D.paper_since)}</span>` : ""}
       <span class="chip">היום: <b class="${cls(D.today.pnl)}">${signedUsd(D.today.pnl)}</b> (${D.today.pct == null ? "–" : (D.today.pct >= 0 ? "+" : "") + D.today.pct.toFixed(2) + "%"})</span>
       <span class="chip">סה״כ: <b class="${cls(D.total_pnl)}">${signedUsd(D.total_pnl)}</b></span>
       <span class="chip">אחוז הצלחה: <b>${D.win_rate == null ? "–" : Math.round(D.win_rate * 100) + "%"}</b> (${D.closed})</span>
@@ -8269,7 +8273,8 @@ document.addEventListener("click", async (e) => {
     if (res) toast("✓ המתג אופס");
   } else if (sv) {
     const b = $("fb-bank");
-    res = await post("/api/fairbot/config", { bankroll_usd: b && b.value !== "" ? Number(b.value) : null });
+    const q = $("fb-maxq");
+    res = await post("/api/fairbot/config", { bankroll_usd: b && b.value !== "" ? Number(b.value) : null, max_quoted: q && q.value !== "" ? Number(q.value) : null });
     if (res) toast("✓ נשמר");
   } else {
     const mode = md.dataset.fbMode;

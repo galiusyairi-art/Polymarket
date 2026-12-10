@@ -1,8 +1,22 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.539. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.540. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.540 (10.12.2026): FairBot's risk and pricing fixes (the owner's spec "FairBot Critical Risk & Pricing Fixes", 10.12)
+Root causes, from the paper day of 10.12 (-$18.10, -3.02% on $600):
+1. `net_exposure()` netted unfilled resting buys of the other direction against filled positions (a -$321.50 phantom
+   short on BTC hid +$411.53 long), so the 15% cap never bound: $1,039 open on $600. Now the coin's cap counts the
+   positions held and only the resting buys of the SAME direction (`pos_exposure`, `same_dir_resting`); and a capital cap:
+   positions' cost + resting buys + a new buy <= 85% ($510), positions' cost <= 60% ($360; a paper fill is cut there, the
+   buys cancelled at it).
+2. `sigma()` read the smile at the spot, not the strike: no skew. Now `sigma(..., strike)`. One-touch barriers ("reach",
+   "dip to": $694.59 of No on dips, -$13.67) off (`ALLOW_BARRIERS = False`; when on, never a taker in them). New buys
+   only between 15c and 85c (was 3c-97c).
+3. 208 resting quotes on 340 markets: maker buys now only in the top 12 markets (`MAX_QUOTED_MARKETS`, a field on the
+   tab: the tightest Yes book, then the deepest); sales of what is held everywhere.
+The paper started again at $600 (the old record kept under the mode "paper@1540"). Tests: 7 new. Strategy 1 untouched.
 
 ## 1.539 (10.12.2026): 🐸 Deribit, the trades still open, priced now (the owner's ask, 10.12)
 "A simple card of the trades still open: how much we put in, when we entered, and above all whether it is in profit

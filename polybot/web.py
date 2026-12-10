@@ -928,7 +928,11 @@ def make_handler(engine, password=None):
                             bank = float(body["bankroll_usd"]) if body.get("bankroll_usd") not in (None, "") else None
                         except (TypeError, ValueError):
                             bank = None
-                        res = F.set_config(bankroll_usd=bank, mode=body.get("mode"))
+                        try:
+                            mq = int(body["max_quoted"]) if body.get("max_quoted") not in (None, "") else None
+                        except (TypeError, ValueError):
+                            mq = None
+                        res = F.set_config(bankroll_usd=bank, mode=body.get("mode"), max_quoted=mq)
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/set":
                     # (the owner's control bar in the 🐸 tab: on/off, the stake, the budget; real money by his confirmation only)
