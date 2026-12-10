@@ -25,6 +25,52 @@ log = logging.getLogger("polybot")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 # (the loading screens' animations, 09.11.2026: Atlas's globe turning, Polybot's cookie eaten and back)
 LOADER_ART = ("/atlas-loader.svg", "/cookie-loader.svg")
+# (1.544, the owner: "the Deribit and Neon tabs take ages to load": every request's time, read only, for ?view=perf)
+PERF = __import__("collections").deque(maxlen=5000)
+_CPU_PREV = {}
+
+
+def thread_cpu():
+    """{thread name: CPU seconds used so far} from /proc (Linux), the process's threads by their native id."""
+    names = {t.native_id: t.name for t in threading.enumerate() if getattr(t, "native_id", None)}
+    tick = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    out = {}
+    try:
+        for tid in os.listdir("/proc/self/task"):
+            with open(f"/proc/self/task/{tid}/stat") as f:
+                parts = f.read().rsplit(")", 1)[1].split()
+            sec = (int(parts[11]) + int(parts[12])) / tick
+            name = names.get(int(tid), "other")
+            out[name] = out.get(name, 0.0) + sec
+    except OSError:
+        pass
+    return out
+
+
+def perf_view(now=None):
+    """The last hour's requests by route (n, median, 90th percentile, max ms), the 20 slowest, and the CPU by thread
+    since the last look (and in all)."""
+    now = now or time.time()
+    rows = [x for x in list(PERF) if now - x[0] <= 3600]
+    by = {}
+    for ts, key, ms, code in rows:
+        by.setdefault(key, []).append(ms)
+    routes = []
+    for k, v in by.items():
+        v = sorted(v)
+        routes.append({"route": k, "n": len(v), "p50": round(v[len(v) // 2]), "p90": round(v[int(len(v) * 0.9)]), "max": round(v[-1])})
+    routes.sort(key=lambda r: -r["p90"])
+    slow = sorted(rows, key=lambda x: -x[2])[:20]
+    cpu = thread_cpu()
+    prev_at, prev = _CPU_PREV.get("at"), _CPU_PREV.get("cpu") or {}
+    since = {k: round(v - prev.get(k, 0.0), 2) for k, v in cpu.items()} if prev_at else None
+    _CPU_PREV.update(at=now, cpu=cpu)
+    total = sum(cpu.values())
+    return {"now": now, "routes": routes, "slowest": [{"ts": x[0], "route": x[1], "ms": round(x[2]), "code": x[3]} for x in slow],
+            "cpu_total_s": round(total, 1), "cpu_by_thread_s": dict(sorted(((k, round(v, 1)) for k, v in cpu.items()), key=lambda kv: -kv[1])),
+            "cpu_since_last_look": None if since is None else {"seconds": round(now - prev_at, 1),
+                                                               "by_thread_s": dict(sorted(since.items(), key=lambda kv: -kv[1])[:25])},
+            "loadavg": os.getloadavg() if hasattr(os, "getloadavg") else None, "cpus": os.cpu_count()}
 PAGE = {}  # the page, read and compressed once (web._page)
 COOKIE = "polybot_session"
 SESSION_DAYS = 30
@@ -131,6 +177,7 @@ def make_handler(engine, password=None):
             if compress:
                 # The dashboard refreshes every few seconds; hosts meter bandwidth.
                 data = gzip.compress(data, compresslevel=5)
+            self._code = code
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             if compress:
@@ -277,6 +324,18 @@ def make_handler(engine, password=None):
                     # (1.507: the AI-launch shadow, aiscan.py: the last 50 signals with their price snapshots, the sources' health)
                     A = getattr(engine, "aiscan", None)
                     self._send(200, A.view()) if A else self._send(404, {"error": "aiscan not running"})
+                    return
+                if view == "perf":
+                    # (1.544: every request's time and the CPU by thread: why a tab is slow)
+                    self._send(200, perf_view())
+                    return
+                if view == "deribit":
+                    # (1.544: the 🐸 Deribit tab's own data, as the page gets it)
+                    self._send(200, engine.papertests.deribit.view())
+                    return
+                if view == "neon":
+                    # (1.544: 💠 Neon › strategy 1's tab data, as the page gets it)
+                    self._send(200, engine.papertests.arbx.view_neon())
                     return
                 if view == "fairbot":
                     # (1.535: 💠 Neon › strategy 2, FairBot, as its tab shows it)
@@ -463,7 +522,23 @@ def make_handler(engine, password=None):
                 self._redirect("/login")
             return False
 
+        def _timed(self, fn):
+            t0 = time.perf_counter()
+            try:
+                fn()
+            finally:
+                if self.route.startswith("/api/") or self.route in ("/", "/login"):
+                    q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    key = self.command + " " + self.route + ("?view=" + q["view"][0] if "view" in q else "")
+                    PERF.append((time.time(), key, (time.perf_counter() - t0) * 1000, getattr(self, "_code", None)))
+
         def do_GET(self):
+            self._timed(self._do_get)
+
+        def do_POST(self):
+            self._timed(self._do_post)
+
+        def _do_get(self):
             if self.route == "/healthz":  # for the hosting platform's health check; reveals nothing
                 self._send(200, {"ok": True})
                 return
@@ -700,7 +775,7 @@ def make_handler(engine, password=None):
             cookie = f"{COOKIE}={token}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite=Lax{secure}"
             self._redirect("/", headers=(("Set-Cookie", cookie),))
 
-        def do_POST(self):
+        def _do_post(self):
             if self.route == "/login":
                 self._login()
                 return

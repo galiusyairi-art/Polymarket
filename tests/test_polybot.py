@@ -20916,6 +20916,13 @@ class LivingBrainTest(unittest.TestCase):
                     self.assertIn(get("?view=aiscan", key="k" * 40)[0], (200, 404))  # (1.507: the AI-launch shadow)
                     code, d = get("?table=live_trades&since=9999999999", key="k" * 40)  # (since before the cap)
                     self.assertEqual((code, d["rows"]), (200, []))
+                    # (1.544: every request timed; the routes by their time and the CPU by thread)
+                    code, d = get("?view=perf", key="k" * 40)
+                    self.assertEqual(code, 200)
+                    self.assertTrue(any(r["route"] == "GET /api/research/live?view=arb" for r in d["routes"]))
+                    self.assertIn("MainThread", d["cpu_by_thread_s"])
+                    self.assertIsNone(d["cpu_since_last_look"])
+                    self.assertIsNotNone(get("?view=perf", key="k" * 40)[1]["cpu_since_last_look"])
             finally:
                 server.shutdown()
 

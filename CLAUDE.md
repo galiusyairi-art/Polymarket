@@ -24,6 +24,7 @@ header. The environment's network secret adds it, in a session started after it 
 Server side the key is the Fly secret `RESEARCH_READ_TOKEN`; without it the route answers 503.
 - no parameters: the list of tables;
 - `?view=brain` / `?view=maker`: the cards, as the page shows them;
+- `?view=perf`: each route's time over the last hour and the CPU by thread (why a tab is slow);
 - `?table=<name>&since=<unix seconds>`: that table's rows (the maker's tables in the light
   export only, at most 20,000 rows).
 It opens its own read-only SQLite connection and never trades or changes anything.

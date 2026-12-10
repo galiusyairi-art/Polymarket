@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.543. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.544. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.544 (10.12.2026): why the Deribit and Neon tabs are slow, measured first (the owner's ask, 10.12)
+Read only, nothing else changed: every request's time is kept (the last 5,000) and `?view=perf` on the research API
+shows the last hour by route (n, median, 90th percentile, max ms), the 20 slowest, and the CPU each thread used (in all
+and since the last look). `?view=deribit` and `?view=neon` give those tabs' own data, so they can be timed. The fix
+follows the measurement.
 
 ## 1.543 (10.12.2026): the advisor's answers built in (the owner: "build these changes into the code")
 His letter is `polybot/advisor/2026-12-10b-advisor-to-team.md`, with the team's notes on how each point was built.
