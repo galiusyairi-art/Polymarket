@@ -2278,18 +2278,26 @@ class PaperTests:
         """The card "improving the one that runs": what was found, the lab's comparison, what the button changes, and
         whether it is on."""
         now = now or time.time()
-        C = self.improve_compare(now)
-        key = self._improve_key()
-        W = self.winners().get(key) or {}
+        # (1.551: each part behind the researches' lock on its own: the card's whole was the longest hold left, ~3.5-4 s)
+        with self.lock:
+            C = self.improve_compare(now)
+        with self.lock:
+            key = self._improve_key()
+            W = self.winners().get(key) or {}
         imp = W.get("improve")
-        bad = sorted(self._live_bad(key, now)) if key else []
+        with self.lock:
+            bad = sorted(self._live_bad(key, now)) if key else []
+        with self.lock:
+            effect = self.improve_effect(key, W, now) if key else None
+        with self.lock:
+            names = {c: (self.mm.get(c) or {}).get("m", {}).get("q") or c for c in bad}
         lead = max((x for x in C["ways"] if x["way"] != "step"), key=lambda x: x["net"], default=None)
         step = next((x for x in C["ways"] if x["way"] == "step"), None)
         return {"key": key, "name": W.get("name"), "live": bool(W.get("live")), "on": bool(imp), "improve": imp, "compare": C,
-                "effect": self.improve_effect(key, W, now) if key else None,
+                "effect": effect,
                 "lead": lead and step and {"way": lead["way"], "name": lead["name"], "by": round(lead["net"] - step["net"], 2)},
                 "newer": bool(imp and C["best"] and C["best"] != imp.get("way")), "now": now,
-                "bad": [{"cid": c, "q": (self.mm.get(c) or {}).get("m", {}).get("q") or c} for c in bad],
+                "bad": [{"cid": c, "q": names[c]} for c in bad],
                 "rules": {"pull_days": IMPROVE_PULL_DAYS, "bad_fills": IMPROVE_BAD_FILLS, "bad_hours": IMPROVE_BAD_HOURS,
                           "rank_days": PILOT_RANK_DAYS, "pull_now": MM_PULL / 86400}}
 
@@ -5720,8 +5728,7 @@ class PaperTests:
             with self.lock:
                 imp_key = self._improve_key()
             if key == imp_key:
-                with self.lock:
-                    out["imp"] = self.improve_view(now)
+                out["imp"] = self.improve_view(now)  # (1.551: its own parts behind the lock)
                 with self.lock:
                     out["safe_card"] = self.safe_view(now)
                 with self.lock:

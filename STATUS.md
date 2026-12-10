@@ -1,8 +1,18 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.550. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.551. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.551 (10.12.2026): the research card's last long piece (the "improve" view) split too
+- Measured live an hour after 1.550 (`?view=perf`): the longest hold was 3.5-4.2 s, one line: `improve_view` (the card
+  "improving the one that runs"), every 20 s; the maker's waits up to 4.2 s (before: holds 8-12 s, waits up to 12 s).
+  Now its parts (the lab comparison, the bad markets, the effect) take the lock each on its own. Read path only.
+- The lock-the-other-side idea (the owner's, 10.12): the team (backtest, execution, chaos) found no robust edge (a
+  take-profit in disguise: it caps the winners and never fills on the losers); no shadow card, by the owner's rule.
+- Found: Polymarket retired CLOB `prices-history` ("migration": data-api.polymarket.com/v2/prices-history). Used by
+  FairBot's markout fallback (fairbot.py ~1343) and aiscan (~406). Waiting on the owner (the session's network blocks
+  data-api.polymarket.com).
 
 ## 1.550 (10.12.2026): the research card's last long hold split; "failed redemption" was Polymarket's own auto-redeem (the owner's asks, 10.12)
 - The improve key's part of the research card (its ledger, markets, improve/safe/brain views) took the lock in one hold
