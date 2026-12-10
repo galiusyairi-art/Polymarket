@@ -18011,6 +18011,33 @@ class PaperTestsTest(unittest.TestCase):
                 self.assertIn(0, marks[a:b])  # (let go between one research and the next)
             self.assertEqual(depth[0], 0)
 
+    def test_a_win_polymarket_redeemed_by_itself_is_shown_redeemed(self):
+        """1.550 (the owner: "what does a failed redemption mean?"): Polymarket's own operator redeems a win first, and our
+        redeem then hears "no balance to redeem": the cash is back, so it is redeemed, not failed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            now = 1796600000.0
+            T.db.execute("INSERT INTO drb_live (ts, cid, cur, strike, expiry, side, price, shares, paid, status, outcome, pnl, settled) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,'filled',1.0,?,?)", (now - 86400, "c1", "ETH", 1400.0, now - 3600, "yes", 0.5, 10.0, 5.0, 5.0, now - 3000))
+            T.db.commit()
+
+            class Trader:
+                def configured(self):
+                    return True
+
+                def balance(self):
+                    return 10.0
+
+                def stopped(self):
+                    return None
+
+                def redeem(self, cid):
+                    raise RuntimeError("UserInputError: Market positions have no balance to redeem for condition " + cid)
+            T.trader = Trader()
+            T.deribit._redeem(now)
+            self.assertEqual(T.db.execute("SELECT redeemed, redeem_error FROM drb_live").fetchone(), (now, "auto"))
+            self.assertEqual(T.deribit.view(now)["summary"]["to_redeem"], 0.0)
+
     def test_the_deribit_tab_never_waits_behind_the_research_lock(self):
         """1.546 (the owner: "the Deribit and Neon tabs take ages to load"; 1.545 measured the research card holding the
         shared lock 9-30 s): the tab's reads go on their own read-only connection; what was committed is what it shows."""

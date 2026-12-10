@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.549. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.550. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.550 (10.12.2026): the research card's last long hold split; "failed redemption" was Polymarket's own auto-redeem (the owner's asks, 10.12)
+- The improve key's part of the research card (its ledger, markets, improve/safe/brain views) took the lock in one hold
+  (~3.7 s after 1.548); now each view takes it on its own. Still a read path only. To check: `?view=perf` locks.
+- 🐸 "פדיון נכשל" on 5 won positions: Polymarket answered "no balance to redeem": its own auto-redeem operator had already
+  redeemed them, the cash back in the wallet. Now shown as "נפדה אוטומטית"; the old rows marked so at start.
+- The pilot's budget after today's settlements (live): realised -$5.38, open $12.04, used $17.42 of $30: each new signal is
+  bought while there's room (it does not look for positions; it buys at the next signal).
 
 ## 1.549 (10.12.2026): the review's fixes to 1.548 (an independent reviewer, before the card has any data)
 - Two changes to the owner's on/off are no longer able to undo each other: the card's state is read and written under

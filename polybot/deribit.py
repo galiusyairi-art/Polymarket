@@ -39,6 +39,7 @@ BUDGET = 30.0  # $: realised losses + the open cost, at most: the most it can lo
 PER_EXPIRY = 15.0  # $ open in one coin and expiry, at most
 MIN_BUY = 1.0  # Polymarket's least buy
 REDEEM_EVERY = 900
+AUTO_REDEEMED = "no balance to redeem"  # (Polymarket's answer when its own auto-redeem operator was first: nothing left, the cash back)
 RECHECK_AFTER = 10  # seconds: the book read again after a signal (can the price still be had?)
 RECHECK_SLIP = 0.01
 RECHECK_SHARES = 5.0
@@ -154,6 +155,9 @@ class Deribit:
                     self.db.execute(f"ALTER TABLE drb_live ADD COLUMN {col}")
                 except Exception:
                     pass
+            # (1.550: "no balance to redeem" was shown as a failed redemption; Polymarket's operator had redeemed it already)
+            self.db.execute("UPDATE drb_live SET redeemed = COALESCE(settled, ts), redeem_error = 'auto' WHERE redeemed IS NULL "
+                            "AND redeem_error LIKE ?", (f"%{AUTO_REDEEMED}%",))
             self.db.commit()
         self._exit_card = (0.0, None)
         self._big = (0.0, None)
@@ -322,6 +326,8 @@ class Deribit:
                 err, done = None, now
             except Exception as e:
                 err, done = f"{type(e).__name__}: {e}"[:200], None
+                if AUTO_REDEEMED in str(e):  # (1.550: Polymarket's own operator redeemed it first: the cash is back)
+                    err, done = "auto", now
             with self.lock:
                 self.db.execute("UPDATE drb_live SET redeemed=?, redeem_error=? WHERE cid=? AND status='filled'", (done, err, cid))
                 self.db.commit()

@@ -5682,50 +5682,56 @@ class PaperTests:
                                         "exposure": MM_EXPOSURE}}
             winners = list(self.winners().items())
         for key, w in winners:
-            with self.lock:
-                out["winners"][key] = self.winner_view(key, w, now)
+            out["winners"][key] = self.winner_view(key, w, now)  # (1.550: its own pieces behind the lock, each on its own)
         return out
 
     def winner_view(self, key, w, now):
-        """A winner in the simulation: the research's numbers from its creation on; with real money, its own trades."""
-        sim = self._view_of(key, w["created"], now)
+        """A winner in the simulation: the research's numbers from its creation on; with real money, its own trades. Each
+        piece behind the researches' lock on its own (1.550: the improve key's views were one hold of ~4 s, the maker waiting)."""
+        with self.lock:
+            sim = self._view_of(key, w["created"], now)
         stake = float(w.get("stake") or 0)
         if key == "ladder":  # (the research's $100 a signal: the winner's own money instead)
             sim = dict(sim, dollars=round(sim["dollars"] * stake / LADDER_STAKE, 2), rules=dict(sim["rules"], stake=stake))
         elif key == "arb":  # (each set as deep as the winner's money a set allows)
-            rows = self.db.execute("SELECT cost, profit FROM ar_opps WHERE first >= ? AND ok=1", (w["created"],)).fetchall()
+            with self.lock:
+                rows = self.db.execute("SELECT cost, profit FROM ar_opps WHERE first >= ? AND ok=1", (w["created"],)).fetchall()
             got = sum(p * min(1.0, stake / c) for c, p in rows if c > 0)
             sim = dict(sim, profit=round(got, 2), month=round(got / max(1.0, (now - w["created"]) / 86400) * 30, 2))
         else:  # (the research's $1,000 in each market: the winner's own)
             f = stake / MM_CAPITAL
             sim = dict(sim, **{k: round((sim.get(k) or 0) * f, 2) for k in ("rewards", "marks", "rebates", "net")})
-        rows = self.db.execute("SELECT ts, key, detail, cost, status, error FROM live_trades WHERE test=? AND status != 'merged' ORDER BY ts DESC LIMIT 30",
-                               (key,)).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT ts, key, detail, cost, status, error FROM live_trades WHERE test=? AND status != 'merged' ORDER BY ts DESC LIMIT 30",
+                                   (key,)).fetchall()
+            spent = self.db.execute("SELECT COALESCE(SUM(cost), 0), COUNT(*) FROM live_trades WHERE test=? AND status='filled'", (key,)).fetchone()
         live = [{"ts": r[0], "key": r[1], "detail": json.loads(r[2]), "cost": r[3], "status": r[4], "error": r[5]} for r in rows]
-        spent = self.db.execute("SELECT COALESCE(SUM(cost), 0), COUNT(*) FROM live_trades WHERE test=? AND status='filled'", (key,)).fetchone()
         out = dict(w, key=key, sim=sim, live_trades=live, live_spent=round(spent[0], 2), live_fills=spent[1],
                    connected=bool(self.trader and self.trader.configured()))
         if key.startswith("mm:"):
             n = int(w.get("markets") or LIVE_MM_MARKETS)
-            held = self._live_held(w) if w.get("live") else None
-            book = self.live_ledger(key, now)
-            mkts = self.live_markets(key, now, book)
+            with self.lock:
+                held = self._live_held(w) if w.get("live") else None
+            with self.lock:
+                book = self.live_ledger(key, now)
+            with self.lock:
+                mkts = self.live_markets(key, now, book)
             cool = {v[0]: v[2] for v in MM_VARIANTS}.get(key[3:]) or 0
-            if key == self._improve_key():
-                out["imp"] = self.improve_view(now)
-                out["safe_card"] = self.safe_view(now)
-                out["brain"] = self.brain_view(now)
+            with self.lock:
+                imp_key = self._improve_key()
+            if key == imp_key:
+                with self.lock:
+                    out["imp"] = self.improve_view(now)
+                with self.lock:
+                    out["safe_card"] = self.safe_view(now)
+                with self.lock:
+                    out["brain"] = self.brain_view(now)
                 if getattr(self, "deribit", None) is not None:  # (1.548: the early sale's shadow card, in the research zone too)
                     out["drb_exit"] = self.deribit._exit_card[1]  # (1.549: only the one kept: never worked out behind this lock)
-            out.update(markets=n, need=round(stake * n, 2), real=self.live_real(key, now), book=book, mkts=mkts,
-                       per_day=round(sum(m["per_day"] or 0.0 for m in mkts), 2), cool=cool, now=now,
-                       held=held and {"reason": held.get("reason"), "ts": held.get("ts")},
-                       resting=len(self.live_orders) if w.get("live") else 0,
-                       quoting=[{"q": self.mm[c]["m"]["q"], "rate": self.mm[c]["m"]["rate"], "net": round(self._live_net(c), 1),
-                                 "resting": sum(1 for k in list(self.live_orders) if k[0] == c),
-                                 **({"unload": True} if c not in self.live_pick else {})}
-                                for c in list(dict.fromkeys(list(self.live_pick) + list(self.__dict__.get("_unload") or []))) if c in self.mm]
-                       if w.get("live") else [])
+            with self.lock:
+                real = self.live_real(key, now)
+            with self.lock:
+                self._winner_live_part(out, key, w, n, stake, real, book, mkts, cool, held, now)
             # (the share of today its orders were in the book, the owner's markets each: the reviews of 26.11.2026 found
             #  "step" out of the book much of the day, stepping aside after anyone's trade)
             since = max(book["wallet"]["day_from"], w.get("live_since") or 0)
@@ -5735,6 +5741,17 @@ class PaperTests:
                 out.update(stop=round(PILOT_STOP * stake * n, 2), days=PILOT_DAYS, pass_ratio=PILOT_RATIO,
                            day=(now - w["first_live"]) / 86400 if w.get("first_live") else None)
         return out
+
+    def _winner_live_part(self, out, key, w, n, stake, real, book, mkts, cool, held, now):
+        out.update(markets=n, need=round(stake * n, 2), real=real, book=book, mkts=mkts,
+                   per_day=round(sum(m["per_day"] or 0.0 for m in mkts), 2), cool=cool, now=now,
+                   held=held and {"reason": held.get("reason"), "ts": held.get("ts")},
+                   resting=len(self.live_orders) if w.get("live") else 0,
+                   quoting=[{"q": self.mm[c]["m"]["q"], "rate": self.mm[c]["m"]["rate"], "net": round(self._live_net(c), 1),
+                             "resting": sum(1 for k in list(self.live_orders) if k[0] == c),
+                             **({"unload": True} if c not in self.live_pick else {})}
+                            for c in list(dict.fromkeys(list(self.live_pick) + list(self.__dict__.get("_unload") or []))) if c in self.mm]
+                   if w.get("live") else [])
 
     def mm_view(self, var, since, now):
         fills = self.db.execute("SELECT f.ts, f.cid, f.side, f.px, f.sh, f.mid0, f.m1, f.m10, f.m60, f.rebate, m.mid, m.outcome, m.q, m.cat, "
