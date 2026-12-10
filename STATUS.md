@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.538. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.539. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.539 (10.12.2026): 🐸 Deribit, the trades still open, priced now (the owner's ask, 10.12)
+"A simple card of the trades still open: how much we put in, when we entered, and above all whether it is in profit
+or in loss, up to date when I open the tab." At the top of the tab: each open trade with the day and hour it was
+bought, the coin/strike/side, what was paid, the price it was bought at, the price now (the book's middle on
+Polymarket; the last traded price when the book is thin), what it is worth now, profit/loss in $ and %, what selling
+now would bring, and when it is decided. The total in its header and in the strip's "open positions" tile. Read when
+the tab is opened and every 15 s (at most every 10 s on the server: `Deribit.open_marks`, Gamma + CLOB books).
+On 10.12 the 5 open trades were all in profit, +$3.96 together.
 
 ## 1.538 (10.12.2026): the control centre's "מידע מלא ניאון💠" (the owner's ask, 10.12)
 A button in ⚡ quick actions downloads one ZIP for an outside advisor (`/api/neon/export`, `polybot/neon_export.py`;

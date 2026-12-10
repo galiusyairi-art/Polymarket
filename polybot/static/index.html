@@ -3192,7 +3192,7 @@ function renderStrip(s) {
     tiles = [
       stripTile("רווח בכסף אמיתי", D ? signedUsd(S.realised) : "–", D ? (S.settled ? `${S.settled} חוזים הוכרעו · ${S.wins} ברווח` : "עוד לא הוכרע אף חוזה") : "", cls(S.realised)),
       stripTile("תקציב בשימוש", D ? `${usd(S.budget_used)}` : "–", D ? `מתוך ${usd(St.budget)} · נשארו ${usd(S.budget_left)} · זה ההפסד המקסימלי` : "", D && S.budget_left < (St.stake || 5) ? "neg" : ""),
-      stripTile("פוזיציות פתוחות", D ? S.open_n : "–", D ? `${usd(S.open_cost)} בפנים${S.to_redeem ? ` · ${usd(S.to_redeem)} ממתינים לפדיון` : ""}` : ""),
+      stripTile("פוזיציות פתוחות", D ? S.open_n : "–", D ? `${usd(S.open_cost)} בפנים${D.open_value && D.open_value.priced ? ` · עכשיו <b class="${cls(D.open_value.pnl)}">${signedUsd(D.open_value.pnl)}</b>` : ""}${S.to_redeem ? ` · ${usd(S.to_redeem)} ממתינים לפדיון` : ""}` : ""),
       // (1.526, the owner, 09.12.2026: "Deribit runs on real money: everything I see is real money's, since I started; the
       //  research at the very bottom". The paper's edge only while it is off)
       St.live ? stripTile("הוראות בכסף אמיתי", `${S.orders || 0}`, `${S.fill_rate == null ? "עוד לא נשלחה אף הוראה" : `${Math.round(S.fill_rate * 100)}% התמלאו (${S.filled})`}${St.first_live ? ` · מאז ${drbDate(St.first_live)}` : ""}`)
@@ -8052,9 +8052,23 @@ function drbRender() {
     </div>
     <p class="help" style="margin:10px 0 0">כל 2 דקות נבדקים כל המחירים של "ביטקוין/את'ריום מעל X" בפולימרקט מול הסיכוי שמחושב מהאופציות ב-Deribit. כשאפשר לקנות ב-5¢ או יותר מתחת לסיכוי של Deribit, יש אות: קונים את הצד הזה, פעם אחת לכל מחיר יעד, ומחזיקים עד ההכרעה.</p></div>`;
   const tbl = (head, rows) => `<div style="overflow-x:auto"><table class="pt-table"><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>${rows.join("")}</table></div>`;
-  const open = `<div class="card"><h2 style="margin:0 0 8px">פוזיציות פתוחות בכסף אמיתי</h2>${D.open.length ? tbl(["נקנה", "מטבע", "מעל", "צד", "מחיר", "Deribit", "שולם", "מניות", "נסגר"],
-      D.open.map((r) => `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur}</td><td>${usd(r.strike)}</td><td>${side(r.side)}</td><td>${c(r.price)}</td><td>${c(r.side === "yes" ? r.model : 1 - r.model)}</td><td>${usd(r.paid)}</td><td>${(r.shares || 0).toFixed(1)}</td><td class="nowrap">${when(r.expiry)}</td></tr>`))
-    : '<p class="muted" style="margin:0">אין כרגע.</p>'}</div>`;
+  // (1.539, the owner: "a simple card of the trades still open: how much we put in, the day and hour we entered, and above
+  //  all whether it is in profit or in loss, up to date the moment I open the tab")
+  const OV = D.open_value || {};
+  const tm = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
+  const pct = (m, paid) => m && m.pnl != null && paid ? ` <small>(${m.pnl >= 0 ? "+" : ""}${Math.round(m.pnl / paid * 100)}%)</small>` : "";
+  const verdict = (m) => !m || m.pnl == null ? '<span class="muted">אין מחיר כרגע</span>'
+    : m.pnl > 0.005 ? `<b class="pos">🟢 ברווח ${signedUsd(m.pnl)}</b>` : m.pnl < -0.005 ? `<b class="neg">🔴 בהפסד ${signedUsd(m.pnl)}</b>` : "<b>⚪ מאוזן</b>";
+  const open = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline">
+      <h2 style="margin:0;margin-inline-end:auto">📂 טריידים פתוחים עכשיו${D.open.length ? ` · ${D.open.length}` : ""}</h2>
+      ${D.open.length && OV.priced ? `<span class="chip">שמנו <b>${usd(OV.paid)}</b> · שווה עכשיו <b>${usd(OV.value)}</b> · <b class="${cls(OV.pnl)}">${signedUsd(OV.pnl)}</b></span>` : ""}
+      <span class="muted" style="font-size:12.5px">מחירים נכון ל-${tm(OV.at || D.now)}</span></div>
+    ${D.open.length ? tbl(["נכנסנו", "על מה", "שמנו", "קנינו ב-", "מחיר עכשיו", "שווה עכשיו", "רווח / הפסד", "מוכרע ב-"],
+      D.open.map((r) => { const m = r.mark; return `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur} מעל ${usd(r.strike)} · <b>${side(r.side)}</b></td><td>${usd(r.paid)}</td><td>${c(r.price)}</td>
+        <td>${m && m.price != null ? c(m.price) : "–"}${m && m.src === "last" ? ' <small class="muted">(עסקה אחרונה)</small>' : ""}</td><td>${m && m.value != null ? usd(m.value) : "–"}</td>
+        <td class="nowrap">${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}</td><td class="nowrap">${when(r.expiry)}</td></tr>`; }))
+      + '<p class="help" style="margin:8px 0 0">"מחיר עכשיו" הוא אמצע הספר בפולימרקט ברגע שפתחת את הטאב (מתעדכן כל 15 שניות). בהכרעה כל מניה שווה $1 אם צדקנו ו-$0 אם לא, כך שהרווח האמיתי נקבע רק אז.</p>'
+    : '<p class="muted" style="margin:8px 0 0">אין כרגע טריידים פתוחים.</p>'}</div>`;
   const stLbl = (r) => r.status === "filled" ? (r.pnl == null ? '<span class="chip">⏳ פתוח</span>' : `<b class="${cls(r.pnl)}">${signedUsd(r.pnl)}</b>${r.redeemed ? " · נפדה" : r.redeem_error ? ` · <span class="neg" title="${esc(r.redeem_error)}">פדיון נכשל</span>` : ""}`)
     : r.status === "rejected" ? `<span class="neg">לא התמלא</span> <small class="muted">${esc(/nothing filled/i.test(r.why || "") ? "לא נשאר מה לקנות במחיר הזה" : r.why || "")}</small>` : `<span class="muted">דולג: ${esc(r.why || "")}</span>`;
   const orders = `<div class="card"><h2 style="margin:0 0 8px">ההוראות האחרונות</h2>${D.orders.length ? tbl(["מתי", "מטבע", "מעל", "צד", "מחיר", "בספר", "רצינו", "שולם", "תוצאה"],
@@ -8091,11 +8105,11 @@ function drbRender() {
       <div class="card"><h2 style="margin:0 0 10px">הנייר</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
         ${tile("אותות היום", S.signals_today, `בערך ${S.per_day} ביום · ${S.signals} מאז שהתחיל`)}${paperTiles}</div></div>
       <div class="card"><h2 style="margin:0 0 8px">📅 הנייר, יום אחרי יום</h2>${drbBars(D.daily, { keep: 30, paperOnly: true })}</div>${sigs}${cards}</div>`;
-    setHtml(el, `${ctl}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · כסף אמיתי</h2>${drbBars(D.daily, { keep: 30, since: since || D.now })}</div>${now}${open}${orders}
+    setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · כסף אמיתי</h2>${drbBars(D.daily, { keep: 30, since: since || D.now })}</div>${now}${orders}
       <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי · כסף אמיתי</h2>${drbBars(D.monthly, { months: true, keep: 12, since: since || D.now })}</div>${research}`);
     return;
   }
-  setHtml(el, `${ctl}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${open}${orders}${sigs}
+  setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${orders}${sigs}
     <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי</h2>${drbBars(D.monthly, { months: true, keep: 12 })}</div>${cards}`);
 }
 document.addEventListener("click", async (e) => {

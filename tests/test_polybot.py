@@ -17824,6 +17824,38 @@ class PaperTestsTest(unittest.TestCase):
             self.assertIn("נעצר לבד", s["off_why"])
             self.assertIn("error", T.deribit.set(live=True, now=now + 8 * 86400))
 
+    def test_the_deribit_open_trades_priced_now(self):
+        """1.539 (the owner: "the trades still open: how much we put in, when we entered, and whether it is in profit or
+        in loss, up to date when I open the tab"): the book's middle, the last price when the book is thin, the bid."""
+        calls = []
+
+        def get(url, body=None, **k):
+            calls.append(url)
+            if "gamma" in url:
+                return [{"conditionId": "c1", "clobTokenIds": '["y1", "n1"]', "outcomePrices": '["0.7", "0.3"]'},
+                        {"conditionId": "c2", "clobTokenIds": '["y2", "n2"]', "outcomePrices": '["0.2", "0.8"]'}]
+            if url.endswith("/books"):
+                return [{"asset_id": "y1", "bids": [{"price": "0.80", "size": "10"}], "asks": [{"price": "0.84", "size": "10"}]},
+                        {"asset_id": "n2", "bids": [{"price": "0.10", "size": "10"}], "asks": [{"price": "0.90", "size": "10"}]}]
+            return []
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            now = 1796500000.0
+            for cid, side in (("c1", "yes"), ("c2", "no")):
+                T.db.execute("INSERT INTO drb_live (ts, cid, cur, strike, expiry, side, price, shares, paid, status) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,'filled')", (now - 3600, cid, "ETH", 1400.0, now + 86400, side, 0.5, 10.0, 5.0))
+            T.db.commit()
+            v = T.deribit.view(now)
+            m = {o["cid"]: o["mark"] for o in v["open"]}
+            self.assertEqual((m["c1"]["price"], m["c1"]["src"], m["c1"]["pnl"], m["c1"]["sell_now"]), (0.82, "mid", 3.2, 3.0))
+            self.assertEqual((m["c2"]["price"], m["c2"]["src"], m["c2"]["pnl"]), (0.8, "last", 3.0))  # (an 80c-wide book)
+            self.assertEqual((v["open_value"]["paid"], v["open_value"]["value"], v["open_value"]["pnl"]), (10.0, 16.2, 6.2))
+            n = len(calls)
+            T.deribit.view(now + 5)
+            self.assertEqual(len(calls), n)  # (read again only after MARK_TTL)
+            T.deribit.view(now + 11)
+            self.assertGreater(len(calls), n)
+
     def test_the_page_has_the_deribit_tab(self):
         root = os.path.join(os.path.dirname(__file__), "..", "polybot")
         page = open(os.path.join(root, "static", "index.html"), encoding="utf-8").read()

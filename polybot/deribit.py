@@ -48,6 +48,9 @@ GO_CENTS = 3.0
 GO_T = 2.0
 DEPTH_CAP = 20.0
 LIVE_MIN_N = 40
+MARK_TTL = 10.0  # s: the open positions' prices read again at most this often (the tab asks every 15 s)
+GAMMA = "https://gamma-api.polymarket.com"
+CLOB = "https://clob.polymarket.com"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS drb_live (id INTEGER PRIMARY KEY, ts REAL, sig_id INTEGER, cid TEXT, cur TEXT, strike REAL,
@@ -85,6 +88,8 @@ class Deribit:
             self.db.executescript(SCHEMA)
             self.db.commit()
         self._redeemed_at = 0.0
+        self._tokens = {}  # cid -> (yes token, no token)
+        self._marks = (0.0, None, {})  # (read at, the ids read, {id: mark})
 
     # --- the owner's settings ---
     def settings(self):
@@ -341,13 +346,84 @@ class Deribit:
         return {"wins": [{"id": r[0], "ts": r[1], "pnl": round(r[2], 2), "cur": r[3], "strike": r[4], "side": r[5]} for r in rows],
                 "total": round(self.realised(), 2)}
 
+    def open_marks(self, rows, now):
+        """The open positions as they stand now (the owner, 10.12.2026: "a simple card of the trades still open: how
+        much we put in, when we entered, and above all whether it is in profit or in loss, as of the moment I open the
+        tab"): {id: mark}. The price is the book's middle (its last traded price when the book has no two sides, as
+        Polymarket's own portfolio shows it); what selling now would bring is the best bid. Read every MARK_TTL at most;
+        a failed read gives what is known (None: no price)."""
+        ids = tuple(sorted(r["id"] for r in rows))
+        at, was, marks = self._marks
+        if was == ids and now - at < MARK_TTL:
+            return marks
+        need = sorted({r["cid"] for r in rows if r["cid"] not in self._tokens})
+        last = {}
+        try:
+            for closed in ("", "&closed=true"):
+                need = [c for c in need if c not in self._tokens]
+                for i in range(0, len(need), 40):
+                    for m in self.T.get(f"{GAMMA}/markets?limit=100{closed}&" + "&".join("condition_ids=" + c for c in need[i:i + 40]),
+                                        timeout=10) or []:
+                        cid = m.get("conditionId")
+                        try:
+                            toks = json.loads(m.get("clobTokenIds") or "[]")
+                            px = [float(x) for x in json.loads(m.get("outcomePrices") or "[]")]
+                        except (ValueError, TypeError):
+                            continue
+                        if cid and len(toks) == 2:
+                            self._tokens[cid] = (toks[0], toks[1])
+                            if len(px) == 2:
+                                last[toks[0]], last[toks[1]] = px
+        except Exception as e:
+            log.warning("deribit: the open positions' markets: %s", e)
+        tok = {r["id"]: (self._tokens.get(r["cid"]) or (None, None))[0 if r["side"] == "yes" else 1] for r in rows}
+        books = {}
+        want = sorted({t for t in tok.values() if t})
+        try:
+            for i in range(0, len(want), 100):
+                for b in self.T.get(f"{CLOB}/books", [{"token_id": t} for t in want[i:i + 100]], timeout=10) or []:
+                    books[b.get("asset_id")] = b
+        except Exception as e:
+            log.warning("deribit: the open positions' books: %s", e)
+        need_last = [t for t in want if t not in last]
+        if need_last:
+            try:
+                for i in range(0, len(need_last), 100):
+                    for p in self.T.get(f"{CLOB}/last-trades-prices", [{"token_id": t} for t in need_last[i:i + 100]], timeout=10) or []:
+                        if p.get("token_id") and p.get("price") is not None:
+                            last[p["token_id"]] = float(p["price"])
+            except Exception:
+                pass
+        out = {}
+        for r in rows:
+            t = tok[r["id"]]
+            b = books.get(t) or {}
+            bids = [float(x["price"]) for x in b.get("bids") or []]
+            asks = [float(x["price"]) for x in b.get("asks") or []]
+            bid, ask = (max(bids) if bids else None), (min(asks) if asks else None)
+            if bid is not None and ask is not None and ask - bid <= 0.10:
+                price, src = (bid + ask) / 2, "mid"
+            elif t in last:
+                price, src = last[t], "last"
+            elif bid is not None and ask is not None:
+                price, src = (bid + ask) / 2, "mid"
+            else:
+                price, src = None, None
+            sh, paid = r["shares"] or 0.0, r["paid"] or 0.0
+            out[r["id"]] = {"price": None if price is None else round(price, 4), "src": src, "bid": bid, "ask": ask,
+                            "value": None if price is None else round(sh * price, 2),
+                            "pnl": None if price is None else round(sh * price - paid, 2),
+                            "sell_now": None if bid is None else round(sh * bid - paid, 2), "at": now}
+        self._marks = (now, ids, out)
+        return out
+
     def view(self, now=None):
         now = now or time.time()
         s = self.settings()
         t = self.T.trader
         with self.lock:
             L = self.db.execute("SELECT id, ts, cur, strike, expiry, side, price, model, gap, depth, want, shares, paid, status, why, outcome, pnl, "
-                                "redeemed, redeem_error, fee FROM drb_live ORDER BY id").fetchall()
+                                "redeemed, redeem_error, fee, cid FROM drb_live ORDER BY id").fetchall()
         sig = self._signals(0.0)
         settled = [r for r in sig if r[13] is not None]
         stake = s["stake"]
@@ -386,7 +462,18 @@ class Deribit:
         row = lambda r: {"id": r[0], "ts": r[1], "cur": r[2], "strike": r[3], "expiry": r[4], "side": r[5], "price": r[6], "model": r[7],
                          "gap": None if r[8] is None else round(r[8] * 100, 1), "depth": None if r[9] is None else round(r[9], 2), "want": r[10],
                          "shares": r[11], "paid": r[12], "status": r[13], "why": r[14], "outcome": r[15],
-                         "pnl": None if r[16] is None else round(r[16], 2), "redeemed": r[17], "redeem_error": r[18]}
+                         "pnl": None if r[16] is None else round(r[16], 2), "redeemed": r[17], "redeem_error": r[18], "cid": r[20]}
+        opened = [row(r) for r in open_][::-1]
+        try:
+            marks = self.open_marks(opened, now) if opened else {}
+        except Exception as e:  # (the tab never fails on a price)
+            log.warning("deribit: the open positions' prices: %s", e)
+            marks = {}
+        for o in opened:
+            o["mark"] = marks.get(o["id"])
+        priced = [o for o in opened if o["mark"] and o["mark"]["pnl"] is not None]
+        open_value = {"pnl": round(sum(o["mark"]["pnl"] for o in priced), 2), "value": round(sum(o["mark"]["value"] for o in priced), 2),
+                      "paid": round(sum(o["paid"] or 0 for o in priced), 2), "priced": len(priced), "n": len(opened), "at": now}
         recent_sig = [{"ts": r[1], "cur": r[2], "strike": r[5], "expiry": r[4], "side": r[6], "price": r[7], "model": round(r[9], 3),
                        "gap": round(r[10] * 100, 1), "hours": round(r[11], 1), "depth": round((r[8] or 0) * r[7], 2),
                        "fillable": None if r[14] is None else bool(r[14]),
@@ -414,7 +501,7 @@ class Deribit:
                         "per_day": round(len(sig) / max(1.0, (now - sig[0][1]) / 86400), 2) if sig else 0.0,
                         "mean_cents": None if m_all is None else round(m_all * 100, 2), "t_cluster": None if t_all is None else round(t_all, 2)},
             "daily": series(day)[-45:], "monthly": series(mon),
-            "open": [row(r) for r in open_][::-1], "orders": [row(r) for r in tried[-25:]][::-1],
+            "open": opened, "open_value": open_value, "orders": [row(r) for r in tried[-25:]][::-1],
             "skips": {"n": sum(1 for r in L if r[13] == "skipped"), "recent": [row(r) for r in L if r[13] == "skipped"][-5:][::-1]},
             "signals": recent_sig,
             "cards": self.cards(now),
