@@ -23447,6 +23447,41 @@ class FairBotTest(unittest.TestCase):
             B.trader = None
             self.assertEqual(B.state(self.NOW + 10)["paper_dd_days"], [d["day"]])
 
+    def test_neons_full_picture_zip_for_the_advisor(self):
+        """The control centre's "מידע מלא ניאון💠" (1.538): both strategies' tables, views, results, README and code."""
+        import io, sqlite3, threading, types, zipfile
+        from polybot import arb, neon_export
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c()
+            B.markets = {"c1": c}
+            self._feed(B)
+            self._books(B, c, 0.6)
+            B._fill(c, "c1y", "BUY", 0.55, 10, "Taker", self.NOW, fv=0.6)
+            B._fill(c, "c1y", "SELL", 0.62, 10, "Maker", self.NOW + 60, fv=0.6)
+            B.evaluate(self.NOW + 61)
+            B.trader = None
+            tests = types.SimpleNamespace(db=sqlite3.connect(":memory:", check_same_thread=False), lock=threading.RLock(), trader=None)
+            A = arb.Arb(tests)
+            eng = types.SimpleNamespace(papertests=types.SimpleNamespace(arbx=A), fairbot=B)
+            buf = io.BytesIO()
+            counts = neon_export.build(eng, buf, now=self.NOW + 62)
+            z = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+            names = set(z.namelist())
+            for n in ("README.md", "summary.json", "strategy1_arb/arb_opportunities.csv", "strategy1_arb/arb_trades.csv",
+                      "strategy2_fairbot/fairbot_trades.csv", "strategy2_fairbot/fairbot_daily_pnl.csv",
+                      "strategy2_fairbot/markets_now.csv", "code/arb.py", "code/fairbot.py"):
+                self.assertIn(n, names)
+            self.assertEqual(counts["fairbot_trades"], 2)
+            S = json.loads(z.read("summary.json"))
+            R = S["strategy2_fairbot"]["results"]["paper"]
+            self.assertEqual((R["fills"], R["by_fill"]["Taker"]["fills"], R["by_way_in"]["Taker"]["fills"]), (2, 1, 2))
+            self.assertEqual(R["by_market_kind"]["above"]["fills"], 2)
+            self.assertAlmostEqual(R["realized"], 0.7, places=2)
+            self.assertIn("Neon", z.read("README.md").decode())
+            self.assertEqual([k for k in S["strategy1_arb"] if k.endswith("_error")], [])
+            self.assertEqual(S["strategy1_arb"]["view"]["mode"], "shadow")
+
     def test_paper_fills_on_the_real_book_and_prints_never_touching_the_trader(self):
         from polybot import fairbot as F
         calls = []

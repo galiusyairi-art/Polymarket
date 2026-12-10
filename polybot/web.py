@@ -8,6 +8,7 @@ import base64
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -594,6 +595,19 @@ def make_handler(engine, password=None):
             elif self.route == "/api/neon":
                 # (1.534: 💠 Neon, the arbitrage's real-money tab)
                 self._send(200, engine.papertests.arbx.view_neon())
+            elif self.route == "/api/neon/export":
+                # (1.538: the control centre's "מידע מלא ניאון💠": Neon's full picture for an outside advisor, read only)
+                from . import neon_export
+                buf = io.BytesIO()
+                try:
+                    neon_export.build(engine, buf)
+                except Exception as e:
+                    log.exception("Neon export failed")
+                    self._send(500, {"error": f"{type(e).__name__}: {e}"})
+                    return
+                name = time.strftime("neon-full-%Y%m%d-%H%M", time.gmtime()) + ".zip"
+                self._send(200, buf.getvalue(), "application/zip", [("Content-Disposition", f'attachment; filename="{name}"'),
+                                                                    ("Cache-Control", "no-store")])
             elif self.route == "/api/fairbot/state":
                 # (1.535: 💠 Neon › strategy 2, FairBot: its feeds, markets, quotes, positions, trades and daily P&L)
                 F = getattr(engine, "fairbot", None)

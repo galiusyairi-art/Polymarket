@@ -1,8 +1,37 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.537. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.538. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.538 (10.12.2026): the control centre's "מידע מלא ניאון💠" (the owner's ask, 10.12)
+A button in ⚡ quick actions downloads one ZIP for an outside advisor (`/api/neon/export`, `polybot/neon_export.py`;
+read only, no key or address in it):
+- README.md: what Neon is, why each strategy was entered, the rules, the timeline, how to read the files;
+- summary.json: both tabs as the page has them, FairBot's results by coin, market kind, fill, way in and outcome;
+- every table of both strategies (FairBot's orders: the last 7 days), the markets now, and the two source files.
+
+## The maker trial "mm:step", the team's research (10.12.2026, read only; nothing changed)
+Four researchers (economics, step-aside timing, scaling, chaos) on the real data, 25.11–10.12:
+- As run, it loses. Reward paid $103.34; real fills -$154.24 (marked at the mid; only 1 of 100 settled); net -$50.90.
+  Polymarket's wallet confirms it: -$55 since 01.12. Daily net -$3.1 on average, 95% interval -$13 to +$7.5.
+- The losses are rare jumps that take the whole order. The 10 worst fills = -$240 to -$265 (2.5x all the reward).
+  The 24 full fills = -$113; the 54 partial ones about $0. Markets with news (Anthropic, Israel, Nvidia/Jensen,
+  Rubio) carry them.
+- Reward fell from $11/day (04–05.12) to $2.75 (08–09.12): 64% fewer minutes in the book (positions $350 against the
+  $400 cap, cash $85, the brain's pulls; uptime 0.29), not Polymarket paying less.
+- The lab is optimistic: real reward is 0.33 of the lab's, and real fills lose 3–5x more a share (it gets the bad
+  ones). The lab's +$65/day is not a forecast.
+- Stepping aside: the trigger matters more than the length. After anyone's trade it costs ~24% of the reward and
+  spares the milder fills. "oneside" (only the filled side, after our own fill, 10 minutes) is the lab's best, but
+  not significant (t=0.41); 73 of the 78 real fills came after 10+ quiet minutes, so no cool would have stopped them.
+  Quick flat exits lose more than holding (flat_exit: -1.7% to -1.9%).
+- Scaling: reward and fill loss both grow about linearly with size; scaling doesn't change the sign. The real orders
+  are min_size (~$44 a market), not $100. The guards are fixed dollars and would have to grow with any size.
+- Verdict: don't scale; no real-money change without the owner's yes. Proposed for the owner (shadow cards first):
+  "oneside" step-aside; a cap on a fill's size / pulling on jumps; fixed rules for a 14-day window with one frozen
+  setup: wallet change > 0, the 90% lower bound of the daily net > 0, fills lose <= 1c a share at a day, worst day
+  >= -$45, holdings <= $150; stop at -$90 (the card's own stop).
 
 ## 1.537 (10.12.2026): in paper, Neon's two strategies never stop (the owner's ask, 10.12)
 The owner: "as long as we are not in real money, strategies 1+2 never stop and always enter trades".

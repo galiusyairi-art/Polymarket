@@ -1745,6 +1745,7 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .qa-btn { display: flex; gap: 12px; align-items: center; text-align: start; padding: 12px 14px; min-height: 64px; border-radius: 12px; border: 2px solid var(--line);
   background: var(--bg); color: var(--text); font: inherit; cursor: pointer; box-shadow: 0 1px 0 rgba(0, 0, 0, .06); }
 .qa-btn:hover { border-color: var(--accent); } .qa-btn:active { transform: translateY(1px); } .qa-btn:disabled { opacity: .5; cursor: progress; }
+a.qa-btn { color: inherit; text-decoration: none; }
 .qa-btn.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .qa-btn b { display: block; font-size: 15.5px; } .qa-btn small { display: block; font-size: 12.5px; line-height: 1.4; margin-top: 2px; opacity: .85; }
 .qa-ico { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; font-size: 19px; }
@@ -2482,6 +2483,7 @@ html.atlas-on .tk-fab { display: block; }
       <div class="qa-sec">⬇ קובץ נתונים</div>
       <div class="qa-grid">
         <button class="qa-btn" data-export="light"><span class="qa-ico">⬇</span><span><b>הורד קובץ לחקירה</b><small>ZIP של 45 הימים האחרונים, להעלאה לשיחה. ההכנה לוקחת כדקה וההורדה מתחילה לבד</small></span></button>
+        <a class="qa-btn" href="/api/neon/export" download><span class="qa-ico">💠</span><span><b>מידע מלא ניאון💠</b><small>ZIP ליועץ החיצוני: מה זה ניאון, למה נכנסנו, החוקים, ציר הזמן, כל ההזדמנויות והטריידים של שתי האסטרטגיות, התוצאות והקוד. ההורדה מתחילה לבד</small></span></a>
         <button class="qa-btn" data-export="prices"><span class="qa-ico">🎞️</span><span><b>הורד את הקלטת המחירים</b><small>קובץ קטן, להעלאה לשיחה: הטריידים של הסימולציה והכסף האמיתי, והמחירים שנייה-שנייה ב-75 השניות האחרונות של כל סבב, שבוע אחורה, בשווקים שהם סוחרים בהם עכשיו. ההורדה מתחילה לבד</small></span></button>
       </div>
       <div class="qa-state" id="qa-dl"></div>

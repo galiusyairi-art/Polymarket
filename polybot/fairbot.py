@@ -4,7 +4,8 @@
 Polymarket's daily / weekly / monthly crypto price-threshold markets (BTC, ETH, SOL) priced in real time against the
 spot (Binance, the markets' own resolution source; Coinbase when Binance can't be reached) and the options' implied
 volatility (Deribit's free public API: the at-the-money volatility of the expiry, from its option book; its DVOL index,
-then the coin's own 7-day realised volatility as the fallbacks; SOL by its realised volatility):
+then the coin's own 7-day realised volatility as the fallbacks; SOL from Deribit's USDC options, its realised
+volatility the fallback):
 
 - the parser takes only four exact wordings ("above", "less than", "reach", "dip to"), with the resolution rules the
   description must state (Binance, the coin's USDT pair, Close / High / Low) and the strike the outcome's own label
@@ -16,7 +17,8 @@ then the coin's own 7-day realised volatility as the fallbacks; SOL by its reali
   once a post-only sale at FV + 0.5c;
 - the time stop: a position held over 24 hours is offered at min(FV, best ask);
 - the risk: quarter-Kelly, at most 3% of the bankroll a trade and 8% a market, the net directional exposure of a coin
-  at most 15%, and the day's P&L under -3% trips the kill switch (every quote cancelled, no entry, a mail);
+  at most 15%, and the day's P&L under -3% trips the kill switch (every quote cancelled, no entry, a mail): in real
+  money only; in paper the day is only counted (1.537, the owner: "as long as it is not real money, never stop");
 - paper (the default) is filled against the real books and the real prints, with latency and the queue ahead; live
   only by the owner's switch, with its confirmation.
 
