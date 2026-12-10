@@ -351,6 +351,8 @@ class Arb:
             self.db.executescript(SCHEMA)
             self.db.commit()
         self.universe, self.watch = [], []
+        from .roread import ReadSide
+        self._read = ReadSide(getattr(tests, "path", None), self.db, self.lock)  # (1.546: the tab's reads, never behind the lock)
         self.status = {}
         self._universe_at = 0.0
         self._swept_at = 0.0
@@ -513,10 +515,9 @@ class Arb:
     # --- what the research route shows ---
     def view(self, now=None):
         now = now or time.time()
-        with self.lock:
-            rows = self.db.execute("SELECT id, ts, kind, event_id, title, gross_edge, net_edge, sets, max_size_usd, book_depth_ok, lock_days, apr, "
-                                   "seen, last, net_1s, net_3s, survived_1s, survived_3s FROM arb_opportunities ORDER BY ts").fetchall()
-            polls = self.db.execute("SELECT day, polls, watched, best FROM arb_polls ORDER BY day").fetchall()
+        rows = self._read("SELECT id, ts, kind, event_id, title, gross_edge, net_edge, sets, max_size_usd, book_depth_ok, lock_days, apr, "
+                          "seen, last, net_1s, net_3s, survived_1s, survived_3s FROM arb_opportunities ORDER BY ts")
+        polls = self._read("SELECT day, polls, watched, best FROM arb_polls ORDER BY day")
         R = [dict(zip(("id", "ts", "kind", "event_id", "title", "gross", "net", "sets", "usd", "depth_ok", "lock_days", "apr", "seen", "last",
                        "net_1s", "net_3s", "s1", "s3"), r)) for r in rows]
         days = {}
@@ -533,8 +534,7 @@ class Arb:
                     "survived_1s": round(sum(v["s1"]) / len(v["s1"]), 3) if v["s1"] else None,
                     "survived_3s": round(sum(v["s3"]) / len(v["s3"]), 3) if v["s3"] else None} for k, v in sorted(days.items())]
         N = self.neon()
-        with self.lock:
-            last = self.db.execute("SELECT " + ", ".join(TRADE_COLS) + " FROM arb_trades ORDER BY id DESC LIMIT 20").fetchall()
+        last = self._read("SELECT " + ", ".join(TRADE_COLS) + " FROM arb_trades ORDER BY id DESC LIMIT 20")
         return {"retired": ARB_RETIRED, "shadow": N["mode"] != "live", "mode": N["mode"], "kill_switch": N["kill"], "kill_why": N["kill_why"],
                 "consecutive_unwinds": N["unwinds"], "daily_realized_pnl": round(self.day_pnl(now), 2), "readiness": self.arb_readiness(now),
                 "trades": [self._trade_out(dict(zip(TRADE_COLS, r))) for r in last],
@@ -582,9 +582,8 @@ class Arb:
 
     # ================= 💠 Neon: the real-money path (1.534) =================
     def _st(self, k, default=None):
-        with self.lock:
-            r = self.db.execute("SELECT v FROM arb_state WHERE k=?", (k,)).fetchone()
-        return json.loads(r[0]) if r else default
+        r = self._read("SELECT v FROM arb_state WHERE k=?", (k,))
+        return json.loads(r[0][0]) if r else default
 
     def _put(self, **kv):
         with self.lock:
@@ -609,8 +608,7 @@ class Arb:
 
     # --- the money ---
     def _trades(self, where="", args=()):
-        with self.lock:
-            rows = self.db.execute("SELECT " + ", ".join(TRADE_COLS) + " FROM arb_trades " + where + " ORDER BY id", args).fetchall()
+        rows = self._read("SELECT " + ", ".join(TRADE_COLS) + " FROM arb_trades " + where + " ORDER BY id", args)
         return [dict(zip(TRADE_COLS, r)) for r in rows]
 
     @staticmethod
@@ -817,8 +815,7 @@ class Arb:
         """The owner's gate (10.12.2026), on the last READY_HOURS of opportunities: at least READY_MIN_OPPS, at least
         READY_S1 still there a second later, and a positive mean net edge after the fees."""
         now = now or time.time()
-        with self.lock:
-            rows = self.db.execute("SELECT net_edge, survived_1s FROM arb_opportunities WHERE ts >= ?", (now - READY_HOURS * 3600,)).fetchall()
+        rows = self._read("SELECT net_edge, survived_1s FROM arb_opportunities WHERE ts >= ?", (now - READY_HOURS * 3600,))
         n = len(rows)
         s1 = [x[1] for x in rows if x[1] is not None]
         rate = sum(s1) / len(s1) if s1 else None
@@ -945,8 +942,7 @@ class Arb:
         held = [x for x in T if x["status"] == "held" and x["realized_pnl"] is None]
         R = self.arb_readiness(now)
         start = N["started"] or now
-        with self.lock:
-            opps = self.db.execute("SELECT net_edge, sets, max_size_usd, survived_1s FROM arb_opportunities WHERE ts >= ?", (start,)).fetchall()
+        opps = self._read("SELECT net_edge, sets, max_size_usd, survived_1s FROM arb_opportunities WHERE ts >= ?", (start,))
         paper = sum(net * min(sets, ARB_LIVE_MAX_USD / max(usd / max(sets, 1e-9), 1e-9)) for net, sets, usd, s1 in opps if s1 and sets and usd)
         t = self.T.trader
         cash = None

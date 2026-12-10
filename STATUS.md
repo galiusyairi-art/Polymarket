@@ -1,8 +1,19 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.545. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.546. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.546 (10.12.2026): the Deribit and Neon tabs never wait behind the research lock (the owner's ask, 10.12)
+1.545's lock record (4 minutes, live): the research card's rebuild (`papertests._view`, every 20 s when the page asks,
+in the thread "paper-view") held the shared research lock 8.9-9.8 s each time, 30 s on the first look after a start;
+behind it waited the Deribit tab (/api/deribit 5.7-28 s, /api/deribit/wins 30 s), the maker's quoting loop
+(`_mm_loop` 5.3 s, `mm_print` 5.5 s), the AI scan and the ladder. FairBot's own pass held its lock up to 1.4 s.
+The fix, display only (no trading path changed): the Deribit tab's and strategy 1's reads go on their own read-only
+SQLite connection (`polybot/roread.py`), never behind the lock; FairBot's tab gets the snapshot made at each pass's end
+(`state_now`, fresh 15 s; a change of the owner's drops it). NOT changed, waiting for the owner: the research card
+still holds the lock ~10 s, so the real-money maker loop still waits behind it (shorter holds, one research at a
+time, would fix it; it touches the thread that quotes real money, so his yes first).
 
 ## 1.545 (10.12.2026): the shared locks' long holds and waits, measured (read only)
 1.544's numbers: the Deribit tab's requests stall 5-20 s about once a minute (/api/deribit/wins median 8.2 s), and the

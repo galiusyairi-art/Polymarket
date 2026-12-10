@@ -17825,6 +17825,37 @@ class PaperTestsTest(unittest.TestCase):
             self.assertIn("נעצר לבד", s["off_why"])
             self.assertIn("error", T.deribit.set(live=True, now=now + 8 * 86400))
 
+    def test_the_deribit_tab_never_waits_behind_the_research_lock(self):
+        """1.546 (the owner: "the Deribit and Neon tabs take ages to load"; 1.545 measured the research card holding the
+        shared lock 9-30 s): the tab's reads go on their own read-only connection; what was committed is what it shows."""
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=lambda *a, **k: [])
+            now = 1796500000.0
+            T.db.execute("INSERT INTO drb_live (ts, cid, cur, strike, expiry, side, price, shares, paid, status, pnl, settled) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,'filled',?,?)", (now - 7200, "c9", "ETH", 1400.0, now - 60, "yes", 0.5, 10.0, 5.0, 5.0, now - 30))
+            T.db.commit()
+            T.deribit.set(stake=4.0, now=now)
+            held, go = threading.Event(), threading.Event()
+
+            def hold():
+                with T.lock:
+                    held.set()
+                    go.wait(10)
+            th = threading.Thread(target=hold)
+            th.start()
+            held.wait(5)
+            try:
+                t0 = time.perf_counter()
+                v = T.deribit.view(now)
+                w = T.deribit.wins(now)
+                took = time.perf_counter() - t0
+            finally:
+                go.set()
+                th.join()
+            self.assertLess(took, 2.0)
+            self.assertEqual((v["summary"]["realised"], v["settings"]["stake"], w["total"], len(w["wins"])), (5.0, 4.0, 5.0, 1))
+
     def test_the_deribit_open_trades_priced_now(self):
         """1.539 (the owner: "the trades still open: how much we put in, when we entered, and whether it is in profit or
         in loss, up to date when I open the tab"): the book's middle, the last price when the book is thin, the bid."""
@@ -23829,6 +23860,35 @@ class FairBotTest(unittest.TestCase):
             self.assertEqual(B.mode, "paper")
             B._put("paper_dd_days", [B.day_of(since + 86400), B.day_of(since + 3 * 86400)])
             self.assertEqual(B.paper_gate(self.NOW)["verdict"], "no")
+
+    def test_the_fairbot_tab_gets_the_last_passs_snapshot_never_waiting(self):
+        """1.546: the tab gets the snapshot made at a pass's end (fresh 15 s) at once, even while a pass holds the lock;
+        a change of the owner's drops it."""
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp, http=lambda *a, **k: None)
+            B._snap = (time.time(), {"marker": 1})
+            held, go = threading.Event(), threading.Event()
+
+            def hold():
+                with B.lock:
+                    held.set()
+                    go.wait(10)
+            th = threading.Thread(target=hold)
+            th.start()
+            held.wait(5)
+            try:
+                t0 = time.perf_counter()
+                self.assertEqual(B.state_now(), {"marker": 1})
+                self.assertLess(time.perf_counter() - t0, 0.5)
+            finally:
+                go.set()
+                th.join()
+            B.set_config(max_quoted=5)
+            self.assertIsNone(B._snap)
+            self.assertEqual(B.state_now()["config"]["max_quoted"], 5)
+            B._snap = (time.time() - 60, {"marker": 2})  # (stale: worked out again)
+            self.assertNotIn("marker", B.state_now())
 
     def test_strategy_one_is_retired_its_sweep_kept(self):
         """1.543, the advisor's E on the owner's word: no scan, no poll, no promotion, no live switch; the sweep stays."""

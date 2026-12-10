@@ -691,9 +691,10 @@ def make_handler(engine, password=None):
                 self._send(200, buf.getvalue(), "application/zip", [("Content-Disposition", f'attachment; filename="{name}"'),
                                                                     ("Cache-Control", "no-store")])
             elif self.route == "/api/fairbot/state":
-                # (1.535: 💠 Neon › strategy 2, FairBot: its feeds, markets, quotes, positions, trades and daily P&L)
+                # (1.535: 💠 Neon › strategy 2, FairBot: its feeds, markets, quotes, positions, trades and daily P&L;
+                #  1.546: the last pass's snapshot, never waiting for a pass)
                 F = getattr(engine, "fairbot", None)
-                self._send(200, F.state()) if F else self._send(404, {"error": "fairbot not running"})
+                self._send(200, F.state_now()) if F else self._send(404, {"error": "fairbot not running"})
             elif self.route == "/api/deribit":
                 # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
                 self._send(200, engine.papertests.deribit.view())

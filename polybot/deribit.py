@@ -90,10 +90,13 @@ class Deribit:
         self._redeemed_at = 0.0
         self._tokens = {}  # cid -> (yes token, no token)
         self._marks = (0.0, None, {})  # (read at, the ids read, {id: mark})
+        from .roread import ReadSide
+        self._read = ReadSide(getattr(tests, "path", None), self.db, self.lock)  # (1.546: the tab's reads, never behind the lock)
 
     # --- the owner's settings ---
     def settings(self):
-        s = self.T.meta("deribit") or {}
+        r = self._read("SELECT value FROM meta WHERE key='deribit'")
+        s = (json.loads(r[0][0]) if r else None) or {}
         return {"live": bool(s.get("live")), "stake": float(s.get("stake") or STAKE), "budget": float(s.get("budget") or BUDGET),
                 "per_expiry": float(s.get("per_expiry") or PER_EXPIRY), "live_since": s.get("live_since"),
                 "first_live": s.get("first_live"), "off_why": s.get("off_why"), "off_at": s.get("off_at")}
@@ -254,10 +257,9 @@ class Deribit:
 
     # --- the cards ---
     def _signals(self, since=0.0):
-        with self.lock:
-            return self.db.execute("SELECT s.id, s.ts, s.cur, s.cid, s.expiry, s.strike, s.side, s.price, s.size, s.model, s.gap, s.hours, "
-                                   "s.fee, s.outcome, r.ok FROM ld_signals s LEFT JOIN drb_recheck r ON r.sig_id = s.id "
-                                   "WHERE s.ts >= ? ORDER BY s.ts", (since,)).fetchall()
+        return self._read("SELECT s.id, s.ts, s.cur, s.cid, s.expiry, s.strike, s.side, s.price, s.size, s.model, s.gap, s.hours, "
+                          "s.fee, s.outcome, r.ok FROM ld_signals s LEFT JOIN drb_recheck r ON r.sig_id = s.id "
+                          "WHERE s.ts >= ? ORDER BY s.ts", (since,))
 
     @staticmethod
     def _pnl(r):
@@ -318,8 +320,7 @@ class Deribit:
                     "rule": f"רווח לדולר של לפחות +{GO_CENTS:.0f}¢ כשכל אות נספר לפי העומק שלו", "n": n,
                     "value": cents(md), "dollars": round(spent, 2), "pass": ok4, "verdict": verdict(ok4, ok4)})
         # 5. real money against the paper: does what fills do worse than what doesn't?
-        with self.lock:
-            L = self.db.execute("SELECT d.status, d.sig_id, d.shares, d.paid FROM drb_live d WHERE d.status IN ('filled', 'rejected')").fetchall()
+        L = self._read("SELECT d.status, d.sig_id, d.shares, d.paid FROM drb_live d WHERE d.status IN ('filled', 'rejected')")
         byid = {r[0]: r for r in self._signals(0.0)}
         tried = [x for x in L if x[1] in byid]
         filled = [self._pnl(byid[x[1]]) for x in tried if x[0] == "filled" and byid[x[1]][13] is not None]
@@ -340,11 +341,11 @@ class Deribit:
         """(1.513, the owner, 06.12.2026: "a toast with a cash register's sound each time Deribit brings us money") its
         real positions settled at a profit in the last days, and its realised total since it began: for the page's toast."""
         now = now or time.time()
-        with self.lock:
-            rows = self.db.execute("SELECT id, settled, pnl, cur, strike, side FROM drb_live WHERE status='filled' AND pnl > 0 "
-                                   "AND settled >= ? ORDER BY settled", (now - days * 86400,)).fetchall()
+        rows = self._read("SELECT id, settled, pnl, cur, strike, side FROM drb_live WHERE status='filled' AND pnl > 0 "
+                          "AND settled >= ? ORDER BY settled", (now - days * 86400,))
+        total = self._read("SELECT COALESCE(SUM(pnl), 0) FROM drb_live WHERE status='filled' AND pnl IS NOT NULL")[0][0]
         return {"wins": [{"id": r[0], "ts": r[1], "pnl": round(r[2], 2), "cur": r[3], "strike": r[4], "side": r[5]} for r in rows],
-                "total": round(self.realised(), 2)}
+                "total": round(total or 0.0, 2)}
 
     def open_marks(self, rows, now):
         """The open positions as they stand now (the owner, 10.12.2026: "a simple card of the trades still open: how
@@ -421,9 +422,8 @@ class Deribit:
         now = now or time.time()
         s = self.settings()
         t = self.T.trader
-        with self.lock:
-            L = self.db.execute("SELECT id, ts, cur, strike, expiry, side, price, model, gap, depth, want, shares, paid, status, why, outcome, pnl, "
-                                "redeemed, redeem_error, fee, cid FROM drb_live ORDER BY id").fetchall()
+        L = self._read("SELECT id, ts, cur, strike, expiry, side, price, model, gap, depth, want, shares, paid, status, why, outcome, pnl, "
+                       "redeemed, redeem_error, fee, cid FROM drb_live ORDER BY id")
         sig = self._signals(0.0)
         settled = [r for r in sig if r[13] is not None]
         stake = s["stake"]

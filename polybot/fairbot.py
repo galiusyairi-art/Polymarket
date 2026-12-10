@@ -336,6 +336,7 @@ class FairBot:
         self.seen = {}  # cid -> (the last print's time, {keys at it})
         self.last_error = None
         self._found_at = self._iv_at = self._rv_at = self._trades_at = self._settled_at = self._markout_at = 0.0
+        self._snap = None  # (1.546) (made at, the state) at the last pass's end
         self._binance_after = {}
         self._started = False
         self._rr = 0
@@ -661,6 +662,11 @@ class FairBot:
             if self._get("gate_since") is None and self.mode == "paper":
                 self._put("gate_since", t)
                 self._put("gate_equity0", self.day_pnl(t)["equity"])
+        try:  # (1.546: the tab's snapshot, made at the pass's end: a look never waits for a pass)
+            with self.lock:
+                self._snap = (time.time(), self.state())
+        except Exception as e:
+            self.last_error = f"state: {e}"[:200]
         if t - self._markout_at >= MARKOUT_EVERY:
             self._markout_at = t
             try:
@@ -1513,6 +1519,7 @@ class FairBot:
     # --- the controls ---
     def set_config(self, bankroll_usd=None, mode=None, now=None, max_quoted=None):
         now = now or time.time()
+        self._snap = None
         with self.lock:
             if max_quoted is not None:
                 if not 1 <= int(max_quoted) <= 400:
@@ -1536,6 +1543,7 @@ class FairBot:
 
     def kill(self, reset=False, now=None):
         now = now or time.time()
+        self._snap = None
         with self.lock:
             if reset:
                 self._put("kill", False)
@@ -1551,6 +1559,16 @@ class FairBot:
             return bool(self.trader is not None and self.trader.configured())
         except Exception:
             return False
+
+    SNAP_FRESH = 15.0  # s
+
+    def state_now(self):
+        """(1.546, the owner: "the Neon tab takes ages to load") The last pass's snapshot when it is fresh, at once; else
+        worked out now. A change of his (the settings, the kill switch) drops it, so his click shows at once."""
+        snap = self._snap
+        if snap and time.time() - snap[0] <= self.SNAP_FRESH:
+            return snap[1]
+        return self.state()
 
     def state(self, now=None):
         now = now or time.time()
