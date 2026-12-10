@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.536. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.537. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.537 (10.12.2026): in paper, Neon's two strategies never stop (the owner's ask, 10.12)
+The owner: "as long as we are not in real money, strategies 1+2 never stop and always enter trades".
+- Strategy 2 (FairBot): in paper the day's -3% no longer trips the kill switch. The day is only counted
+  (`paper_dd_days`, the chip "days it would have stopped in real money"). A stop it tripped by itself in paper is
+  lifted (it had stopped at -3.24% on 10.12). The manual button still stops it. In Live the -3% kill is as before.
+  The sizing rules (quarter-Kelly, 3%/8%, the coin's 15%) stay, so the paper keeps showing how Live would trade.
+- Strategy 1 (the arb): nothing to change. In shadow its kill switch only blocks real orders; the scan and the
+  recording of opportunities never stop. (Its auto-promotion to Live still needs a budget, which is $0.)
 
 ## 1.536 (10.12.2026): FairBot's spot from Binance's public market-data host
 - On Fly, after 1.535: FairBot ran (paper, 365 markets, 276 quotes, feeds healthy, SOL on Deribit), but Binance's main

@@ -83,6 +83,7 @@ PER_TRADE = 0.03
 PER_MARKET = 0.08
 NET_DELTA = 0.15
 DAILY_DD = 0.03
+MANUAL_KILL = "עצירת חירום ידנית"
 MIN_BUY_USD = 1.0
 
 SCHEMA = """
@@ -949,7 +950,22 @@ class FairBot:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day, mode) DO UPDATE SET realized=excluded.realized, "
                 "unrealized_end=excluded.unrealized_end, net=excluded.net, trades=excluded.trades, equity=excluded.equity",
                 (d["day"], self.mode, d["realized"], d["unrealized_start"], d["unrealized"], d["net"], d["trades"], d["equity"]))
-        if not self.config()["kill"] and d["net"] < -DAILY_DD * self.bankroll:
+        cfg = self.config()
+        hit = d["net"] < -DAILY_DD * self.bankroll
+        if self.mode == "paper":
+            # (the owner, 10.12.2026: "as long as we are not in real money, strategies 1+2 never stop and always enter
+            # trades"): in paper the day's -3% only marks the day as one the live bot would have stopped on, and a stop
+            # it tripped by itself is lifted (the manual button still stops it).
+            if hit:
+                days = self._get("paper_dd_days", []) or []
+                if d["day"] not in days:
+                    self._put("paper_dd_days", (days + [d["day"]])[-60:])
+            if cfg["kill"] and cfg["kill_why"] != MANUAL_KILL:
+                self._put("kill", False)
+                self._put("kill_why", None)
+                self._put("kill_at", None)
+            return d
+        if not cfg["kill"] and hit:
             self.trip(now, f"הפסד יומי {d['net']:+.2f}$ (מתחת ל-{-DAILY_DD * 100:.0f}% מהתיק)")
         return d
 
@@ -1125,7 +1141,7 @@ class FairBot:
                 self._put("kill_why", None)
                 self._put("kill_at", None)
             else:
-                self.trip(now, "עצירת חירום ידנית")
+                self.trip(now, MANUAL_KILL)
             return self.config()
 
     # --- the view ---
@@ -1179,7 +1195,7 @@ class FairBot:
                 "SELECT day, realized, unrealized_start, unrealized_end, net, trades, equity FROM fairbot_daily_pnl WHERE mode=? "
                 "ORDER BY day DESC LIMIT 60", (mode,))]
             B = cfg["bankroll_usd"]
-            return {"now": now, "config": cfg, "mode": mode, "kill_switch": cfg["kill"], "feeds": feeds,
+            return {"now": now, "config": cfg, "mode": mode, "kill_switch": cfg["kill"], "paper_dd_days": self._get("paper_dd_days", []) or [], "feeds": feeds,
                     "feeds_ok": all(f["ok"] for f in feeds.values()),
                     "active_markets": sum(1 for r in self.rows.values() if r.get("fv") is not None and not r.get("note")),
                     "tracked_markets": len(self.markets),

@@ -23380,6 +23380,7 @@ class FairBotTest(unittest.TestCase):
             self.assertEqual((B.orders[("paper", "c1", "ask")]["token"], B.orders[("paper", "c1", "ask")]["side"]), ("c1y", "SELL"))
 
     def test_a_three_percent_day_trips_the_kill_switch(self):
+        """In real money (in paper it never stops: the next test)."""
         from polybot import fairbot as F
         with tempfile.TemporaryDirectory() as tmp:
             B = self._bot(tmp)
@@ -23390,6 +23391,7 @@ class FairBotTest(unittest.TestCase):
             self._books(B, c, fv)
             B.evaluate(self.NOW)
             self.assertTrue(B.orders)
+            B._put("mode", "live")  # (the paper quotes stay in the book: the trip cancels them, no trader needed)
             B.risk(self.NOW)
             self.assertFalse(B.config()["kill"])
             B._fill(c, "c1y", "BUY", 0.60, 100, "Taker", self.NOW)
@@ -23410,6 +23412,40 @@ class FairBotTest(unittest.TestCase):
             B.kill()
             self.assertTrue(B.config()["kill"])
             self.assertEqual(B.config()["kill_why"], "עצירת חירום ידנית")
+
+    def test_in_paper_a_three_percent_day_never_stops_it_and_is_only_counted(self):
+        """The owner, 10.12.2026: as long as it is not real money, it never stops and always enters trades."""
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c()
+            B.markets = {"c1": c}
+            self._feed(B)
+            fv = F.fair_value(100000, c["strike"], 3 / 365, 0.6, "above")
+            self._books(B, c, fv)
+            B._fill(c, "c1y", "BUY", 0.60, 100, "Taker", self.NOW)
+            B._fill(c, "c1y", "SELL", 0.40, 100, "Maker", self.NOW)  # (-$20: under -3% of $600)
+            d = B.risk(self.NOW)
+            self.assertLess(d["net"], -F.DAILY_DD * 600)
+            self.assertFalse(B.config()["kill"])
+            self.assertEqual(B.mails, [])
+            self.assertEqual(B._get("paper_dd_days"), [d["day"]])
+            B.evaluate(self.NOW + 5)
+            self.assertIn(("paper", "c1", "bid"), B.orders)  # (still quoting)
+            self.assertIsNone(B.rows["c1"]["note"])
+            B.risk(self.NOW + 6)
+            self.assertEqual(B._get("paper_dd_days"), [d["day"]])  # (a day counted once)
+            # a stop tripped by itself before (the 1.535 rule) is lifted
+            B._put("kill", True)
+            B._put("kill_why", "הפסד יומי -20.15$ (מתחת ל--3% מהתיק)")
+            B.risk(self.NOW + 7)
+            self.assertFalse(B.config()["kill"])
+            # the owner's own button still stops it
+            B.kill(now=self.NOW + 8)
+            B.risk(self.NOW + 9)
+            self.assertTrue(B.config()["kill"])
+            B.trader = None
+            self.assertEqual(B.state(self.NOW + 10)["paper_dd_days"], [d["day"]])
 
     def test_paper_fills_on_the_real_book_and_prints_never_touching_the_trader(self):
         from polybot import fairbot as F

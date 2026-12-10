@@ -8212,7 +8212,8 @@ function fairRender(el) {
       <span class="chip">היום: <b class="${cls(D.today.pnl)}">${signedUsd(D.today.pnl)}</b> (${D.today.pct == null ? "–" : (D.today.pct >= 0 ? "+" : "") + D.today.pct.toFixed(2) + "%"})</span>
       <span class="chip">סה״כ: <b class="${cls(D.total_pnl)}">${signedUsd(D.total_pnl)}</b></span>
       <span class="chip">אחוז הצלחה: <b>${D.win_rate == null ? "–" : Math.round(D.win_rate * 100) + "%"}</b> (${D.closed})</span>
-      <span class="chip">${live ? "🟢 כסף אמיתי" : "📝 נייר: מילוי מדומה מול הספר האמיתי"}</span></div>
+      <span class="chip">${live ? "🟢 כסף אמיתי" : "📝 נייר: מילוי מדומה מול הספר האמיתי"}</span>
+      ${!live ? `<span class="chip" title="בנייר FairBot לא נעצר לעולם. אלה הימים שבהם בכסף אמיתי היה נעצר על הפסד יומי של ${D.rules.daily_dd * 100}%">ימים שבכסף אמיתי היה נעצר: <b>${(D.paper_dd_days || []).length}</b></span>` : ""}</div>
     ${D.last_error ? `<p class="muted" style="margin:8px 0 0"><small>שגיאה אחרונה: ${esc(D.last_error)}</small></p>` : ""}</div>`;
   const pos = (r) => r.position && r.position.length ? r.position.map((p) => `${p.outcome} ${p.shares} @ ${c1(p.avg)}`).join("<br>") : "–";
   const rows = D.markets.map((r) => `<tr><td class="q">${esc(r.question)}${r.note ? `<br><small class="muted">${NOTE[r.note] || esc(r.note)}</small>` : ""}</td><td>${r.coin}</td>
