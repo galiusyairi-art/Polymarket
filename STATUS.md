@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.546. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.547. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -55,7 +55,19 @@ Waits: Mode B's card and the paper gate fill with data; C's calibration and D's 
 The owner's idea: sell a position once in profit (X% or a price such as $0.70), free the money, enter again.
 Data: all 143 ladder signals (the pilot's own stream: drb_live = signals 129-143), their tokens' minute prices to
 the settlement, BTC/ETH minute prices from Deribit. Scripts and reports: the session's scratchpad `exit/`.
-The verdict is with the owner (see the chat of 10.12); nothing changes in real money without his yes.
+Findings (four researchers, one of them the chaos researcher):
+1. Per trade (flat $5, no budget): no exit rule beats holding beyond the noise (25 rules, "best of 25" p = 0.70); a fixed
+   take-profit cuts the cheap winners; selling at 0.97 / 0.99 is reliably worse; "sell at Deribit's estimate" is noise.
+2. With the pilot's real budget: holding skips 68 of 138 signals; exits at +5% / +10% / the entry model value take 54-61
+   more and made +$10 to +$21 over holding at a 0.5c half-spread; not significant (P(gain > 0) ~0.7); gone at a 2c
+   half-spread; removing the worst day reverses it. The gain came from one crash (03.12 on).
+3. Selling really costs half the spread + the fee: ~1.1c a share at 0.80-0.95 (~$0.07 on $5), ~1.7c at 0.55-0.80.
+4. Holding itself shows no edge on the signals the pilot could buy (-$24 over 128, the chaos researcher); the paper's
+   +$85 comes from two longshots under the $1 minimum.
+5. No sale path exists for the pilot; `live.sell` rounds the shares up (4 of 5 open positions would be refused); a
+   resting sale is impossible under 5 shares (2 of 9 real fills).
+Proposed to the owner (10.12), waiting: a shadow card, two rules registered before the data (sell when the real bid,
+after the fee, gives >= +10% on cost; and +30%), with the pilot's budget replayed beside holding; nothing in real money.
 
 ## 1.542 (10.12.2026): the team's letters to the advisor travel in Neon's ZIP (the owner's ask, 10.12)
 The owner: what the team knows or wants to say to the outside advisor is written to him, and he is glad to have the
