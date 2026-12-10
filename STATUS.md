@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.535. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.536. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.536 (10.12.2026): FairBot's spot from Binance's public market-data host
+- On Fly, after 1.535: FairBot ran (paper, 365 markets, 276 quotes, feeds healthy, SOL on Deribit), but Binance's main
+  host answers 451 to Fly's machine too, so the spot came from Coinbase while the markets resolve on Binance BTC/USDT.
+  Now `data-api.binance.vision` (Binance's public market-data host) first, `api.binance.com` second, Coinbase last; a
+  host that failed rests a minute. The feed's source shows on the tab ("Binance" / "Coinbase").
 
 ## 1.535 (10.12.2026): 💠 Neon › two strategies; strategy 2 = FairBot, fair-value trading, in PAPER (the owner's spec, 10.12)
 The owner: "under Neon two tabs, strategy 1 (what we have) and strategy 2", strategy 2 = his spec "Polybot v1.508: FairBot"

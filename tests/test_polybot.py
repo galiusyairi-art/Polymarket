@@ -23537,3 +23537,25 @@ class FairBotTest(unittest.TestCase):
             B.rv["SOL"] = {"v": 1.2, "ts": now}
             self.assertEqual(B.sigma("SOL", now + 4 * 86400, 60.0, now), (1.2, "rv7d"))
             self.assertEqual(B.sigma("BTC", now + 4 * 86400, 50000.0, now), (None, None))
+
+    def test_the_spot_from_binance_then_its_other_host_then_coinbase(self):
+        calls = []
+
+        def http(url, body=None, timeout=30):
+            calls.append(url.split("/api")[0].split("/products")[0])
+            if "data-api.binance.vision" in url:
+                raise OSError("451")
+            if "api.binance.com" in url:
+                return [{"symbol": "BTCUSDT", "price": "50000"}, {"symbol": "ETHUSDT", "price": "1500"}]
+            if "coinbase" in url and "SOL-USD" in url:
+                return {"price": "60.5"}
+            raise AssertionError(url)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp, http=http)
+            B.feed_spot(self.NOW)
+            self.assertEqual({c: (v["price"], v["src"]) for c, v in B.spot.items()},
+                             {"BTC": (50000.0, "binance"), "ETH": (1500.0, "binance"), "SOL": (60.5, "coinbase")})
+            calls.clear()
+            B.feed_spot(self.NOW + 5)  # (the host that failed rests a minute)
+            self.assertNotIn("https://data-api.binance.vision", calls)

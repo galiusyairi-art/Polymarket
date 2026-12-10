@@ -43,7 +43,9 @@ GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
 DATA = "https://data-api.polymarket.com"
 DERIBIT = "https://www.deribit.com/api/v2/public"
-BINANCE = "https://api.binance.com"
+# (Binance answers 451 to Fly's machine as to the build machine, 10.12.2026: its public market-data host first, the
+#  main one second, Coinbase last)
+BINANCE_HOSTS = ("https://data-api.binance.vision", "https://api.binance.com")
 COINBASE = "https://api.exchange.coinbase.com"
 YEAR = 365 * 86400
 
@@ -273,7 +275,7 @@ class FairBot:
         self.seen = {}  # cid -> (the last print's time, {keys at it})
         self.last_error = None
         self._found_at = self._iv_at = self._rv_at = self._trades_at = self._settled_at = 0.0
-        self._binance_after = 0.0
+        self._binance_after = {}
         self._started = False
         self._rr = 0
         self._pcache = {}
@@ -392,10 +394,12 @@ class FairBot:
     # --- the feeds ---
     def feed_spot(self, now):
         got = {}
-        if now >= self._binance_after:
+        for host in BINANCE_HOSTS:
+            if got or now < self._binance_after.get(host, 0):
+                continue
             try:
                 syms = json.dumps([BINANCE_SYM[c] for c in COINS], separators=(",", ":"))
-                rs = self.http(f"{BINANCE}/api/v3/ticker/price?symbols={urllib.parse.quote(syms)}", timeout=4)
+                rs = self.http(f"{host}/api/v3/ticker/price?symbols={urllib.parse.quote(syms)}", timeout=4)
                 if not isinstance(rs, list):
                     raise ValueError(str(rs)[:120])
                 back = {v: k for k, v in BINANCE_SYM.items()}
@@ -403,8 +407,8 @@ class FairBot:
                     if r.get("symbol") in back and float(r["price"]) > 0:
                         got[back[r["symbol"]]] = (float(r["price"]), "binance")
             except Exception as e:
-                self._binance_after = now + BINANCE_RETRY
-                self.last_error = f"binance: {e}"[:200]
+                self._binance_after[host] = now + BINANCE_RETRY
+                self.last_error = f"binance {host.split('//')[1]}: {e}"[:200]
         for c in COINS:
             if c not in got:
                 try:  # (feeds.spot_price's own endpoint, Coinbase)
