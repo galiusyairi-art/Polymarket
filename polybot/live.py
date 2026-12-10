@@ -861,11 +861,13 @@ class LiveTrader:
         its page is the same question)? (1.462)"""
         return bool(self._client().get_order_scoring(order_id=order_id))
 
-    def merge(self, condition_id):
+    def merge(self, condition_id, amount=None):
         """Every complete Yes + No pair the account holds in a market back into cash, $1 a pair, gasless through
         Polymarket's relayer (the owner's merge by hand, 27.11.2026: 104.17 pairs, $104.17, no fee). Waits for the chain;
-        raises when it fails. (1.462)"""
-        handle = self._client().merge_positions(condition_id=condition_id, amount="max")
+        raises when it fails. (1.462) amount (1.534, Neon): only that many pairs (shares; the SDK's base units are
+        millionths), never more than were bought."""
+        amt = "max" if amount is None else int(math.floor(float(amount) * 1e6))
+        handle = self._client().merge_positions(condition_id=condition_id, amount=amt)
         done = handle.wait() if hasattr(handle, "wait") else handle
         log.warning("LIVE MERGE %s: %s", condition_id[:12], done)
         return done

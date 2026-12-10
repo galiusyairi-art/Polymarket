@@ -18901,7 +18901,7 @@ class RealTrialTest(unittest.TestCase):
             self.assertIn(text, page)
         from polybot import papertests as PT
         self.assertLessEqual(PT.PAID_EVERY, 600)  # (read often enough for a rise to be told while it is fresh)
-        for text in ('data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)', 'id="tab-maker"', '"live", "maker", "deribit", "lab"', "function makerRender",
+        for text in ('data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)', 'id="tab-maker"', '"live", "maker", "deribit", "neon", "lab"', "function makerRender",
                      "function mkChart", "data-mk-live", "data-mk-save", 'id="mk-markets"', 'id="mk-stake"', "בדרך עכשיו", "כבר בכיס",
                      'currentTab === "maker"', 'showTab("maker")', "data-mk-open"):
             self.assertIn(text, page)
@@ -20891,10 +20891,10 @@ class ArbShadowTest(unittest.TestCase):
     def test_a_set_of_every_no_is_found_only_when_its_profit_survives_the_fees_and_needs_twice_the_depth(self):
         from polybot import arb as A
         now = 1796500000.0
-        e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": True, "endDate": "2027-06-01T00:00:00Z",
+        e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": False, "endDate": "2027-06-01T00:00:00Z",
              "markets": [self._m("A", 0.50, 0.52, "ya", "na"), self._m("B", 0.30, 0.32, "yb", "nb"), self._m("C", 0.25, 0.27, "yc", "nc")]}
         S = A.structures(e, now)
-        self.assertEqual([s["kind"] for s in S], ["no"])  # (augmented, no "Other": never a Yes set)
+        self.assertEqual([s["kind"] for s in S], ["no"])  # (1.534: never a Yes set)
         s = S[0]
         self.assertEqual(s["payout"], 2.0)
         # every No bought: 0.50 + 0.70 + 0.75 = 1.95 for $2, 5c gross; fees 0.05*p(1-p) each ~3.0c: ~2c net
@@ -20912,9 +20912,52 @@ class ArbShadowTest(unittest.TestCase):
         # one leg without twice the size at its price: found, but not deep enough to count
         shallow = A.priced(s, {"na": [(0.50, 200)], "nb": [(0.70, 15)], "nc": [(0.75, 200)]})
         self.assertFalse(shallow["depth_ok"])
-        # a Yes set where an "Other" leg covers every result, in an event that can't add outcomes
-        e2 = dict(e, negRiskAugmented=False, markets=e["markets"] + [self._m("Other", 0.01, 0.02, "yo", "no_", negRiskOther=True)])
-        self.assertEqual(sorted(s["kind"] for s in A.structures(e2, now)), ["no", "yes"])
+        # (1.534) an "Other" leg: the whole event is refused, not even the No set
+        e2 = dict(e, markets=e["markets"] + [self._m("Other", 0.01, 0.02, "yo", "no_", negRiskOther=True)])
+        self.assertEqual(A.structures(e2, now), [])
+
+    def test_a_neg_risk_event_with_a_placeholder_or_other_leg_is_skipped_even_when_the_asks_sum_under_one(self):
+        """(1.534, the owner's patch) placeholder / "Other" / augmented / mixed rules: never a bundle, whatever the prices."""
+        from polybot import arb as A
+        now = A.CARD_START + 3600
+        # the Yes asks sum to 0.20 + 0.20 + 0.20 + 0.20 = 0.80, far under 1 - ARB_MIN_EDGE
+        base = [self._m("Alice Smith", 0.18, 0.20, "ya", "na"), self._m("Bob Jones", 0.18, 0.20, "yb", "nb"),
+                self._m("Carol White", 0.18, 0.20, "yc", "nc")]
+        self.assertLess(4 * 0.20, 1 - A.ARB_MIN_EDGE)
+        ev = lambda ms, **kw: dict({"id": "e5", "title": "Who wins?", "negRisk": True, "endDate": "2027-06-01T00:00:00Z", "markets": ms}, **kw)
+        bad = {
+            "other": ev(base + [self._m("Other", 0.18, 0.20, "yo", "no_")]),
+            "other flag": ev(base + [self._m("Dan Brown", 0.18, 0.20, "yd", "nd", negRiskOther=True)]),
+            "person c": ev(base + [self._m("Person C", 0.18, 0.20, "yp", "np")]),
+            "option 2": ev(base + [self._m("Option 2", 0.18, 0.20, "yp", "np")]),
+            "tbd": ev(base + [self._m("TBD", 0.18, 0.20, "yp", "np")]),
+            "unnamed": ev(base + [self._m("", 0.18, 0.20, "yp", "np", title="")]),
+            "augmented": ev(base + [self._m("Dan Brown", 0.18, 0.20, "yd", "nd")], negRiskAugmented=True),
+            "same name twice": ev(base + [self._m("Alice Smith", 0.18, 0.20, "yd", "nd")]),
+            "another rule": ev(base + [self._m("Dan Brown", 0.18, 0.20, "yd", "nd", desc="Resolves Yes if Dan Brown wins the runoff.")]),
+        }
+        for why, e in bad.items():
+            self.assertFalse(A.complete(e, e["markets"]), why)
+            self.assertEqual(A.structures(e, now), [], why)
+        # the names a placeholder is, and those it isn't
+        for n in ("Other", "Others", "Any other candidate", "Field", "None of the above", "Person C", "Candidate 12", "Team B", "TBD"):
+            self.assertTrue(A.PLACEHOLDER.match(n), n)
+        for n in ("Donald Trump", "Team USA", "OpenAI", "Bayern Munich", "0 cuts", "Option Care Health"):
+            self.assertFalse(A.PLACEHOLDER.match(n), n)
+        # a complete event: the No set only, never a Yes set, though the Yes asks sum under 1
+        good = ev(base + [self._m("Dan Brown", 0.18, 0.20, "yd", "nd")])
+        self.assertTrue(A.complete(good, good["markets"]))
+        self.assertEqual([s["kind"] for s in A.structures(good, now)], ["no"])
+        # and the shadow records nothing on the refused ones, whatever their books
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            X = T.arbx
+            X.refresh(now, events=list(bad.values()))
+            self.assertEqual(X.watch, [])
+            books = {k: [(0.20, 500)] for k in ("ya", "yb", "yc", "yd", "yo", "yp")}
+            books.update({k: [(0.80, 500)] for k in ("na", "nb", "nc", "nd", "no_", "np")})
+            self.assertEqual(X.poll(now, books=books, recheck=False), 0)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM arb_opportunities").fetchone()[0], 0)
 
     def test_a_deadline_pair_is_no_on_the_earlier_and_yes_on_the_later_and_only_of_the_same_question(self):
         from polybot import arb as A
@@ -20958,7 +21001,7 @@ class ArbShadowTest(unittest.TestCase):
 
             T.trader = NoOrders()
             X = T.arbx
-            e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": True, "endDate": "2027-06-01T00:00:00Z",
+            e = {"id": "e1", "title": "Who wins?", "negRisk": True, "negRiskAugmented": False, "endDate": "2027-06-01T00:00:00Z",
                  "markets": [self._m("A", 0.50, 0.52, "ya", "na"), self._m("B", 0.30, 0.32, "yb", "nb"), self._m("C", 0.25, 0.27, "yc", "nc")]}
             far = {"id": "e9", "title": "Far", "negRisk": True, "endDate": "2027-06-01T00:00:00Z",
                    "markets": [self._m("A", 0.10, 0.90, "y7", "n7"), self._m("B", 0.10, 0.90, "y8", "n8")]}
@@ -22915,3 +22958,250 @@ class MentorNightTest(unittest.TestCase):
         self.assertEqual(view([1.0] * 9 + [-0.01] * 11), "no")  # (the median below 0)
         self.assertEqual(view([0.2] * 20, noq=6), "no")  # (IBKR's night price for 20/26 < 80%)
         self.assertEqual(view([0.2] * 20, nd=8), "look")
+
+
+class NeonTest(unittest.TestCase):
+    """1.534, 💠 Neon (the owner, 10.12.2026): the structural arbitrage's real-money path behind its own gates: the mode
+    (shadow by default; live by the owner or by itself 48 hours on once readiness passes), his budget, the kill switch."""
+
+    _tests = ArbShadowTest._tests
+
+    class Trader:
+        def __init__(self, fail_leg=None, merge_fails=0, sell_ok=True):
+            self.buys, self.sells, self.merges, self.redeems = [], [], [], []
+            self.fail_leg, self.merge_fails, self.sell_ok = fail_leg, merge_fails, sell_ok
+
+        def configured(self):
+            return True
+
+        def stopped(self):
+            return None
+
+        def balance(self):
+            return 500.0
+
+        def buy_token(self, token, dollars, max_price, kind="FAK"):
+            self.buys.append((token, dollars, max_price, kind))
+            if token == self.fail_leg:
+                return 0.0, 0.0, None, "fok_not_filled"
+            return round(dollars / max_price, 4), dollars, f"o{len(self.buys)}", None
+
+        def sell(self, token, shares, min_price):
+            self.sells.append((token, shares, min_price))
+            return ("filled", shares * (min_price + 0.03), shares, None) if self.sell_ok else ("rejected", 0.0, 0.0, "no bids")
+
+        def merge(self, cid, amount=None):
+            self.merges.append((cid, amount))
+            if self.merge_fails:
+                self.merge_fails -= 1
+                raise OSError("relayer timeout")
+            return {"ok": True}
+
+        def redeem(self, cid):
+            self.redeems.append(cid)
+
+    def _live(self, T, trader, budget=100.0):
+        T.trader = trader
+        X = T.arbx
+        X._put(mode="live", budget=budget, started=1.0)
+        X.mail = lambda subject, body: self.mails.append((subject, body))
+        X.sleep = lambda s: self.slept.append(s)
+        return X
+
+    def setUp(self):
+        self.mails, self.slept = [], []
+
+    @staticmethod
+    def _pair():
+        """A complete set of one market (its Yes and its No) under $1 after the fees: merged into $1 a pair at once."""
+        legs = [{"token": "Y", "cid": "c1", "side": "yes", "fee": None, "least": 5, "name": "Yes", "gamma_ask": 0.45},
+                {"token": "N", "cid": "c1", "side": "no", "fee": None, "least": 5, "name": "No", "gamma_ask": 0.50}]
+        return {"kind": "pair", "event_id": "e1", "title": "One market", "legs": legs, "payout": 1.0, "lock_end": None}
+
+    @staticmethod
+    def _noset():
+        legs = [{"token": t, "cid": c, "side": "no", "fee": None, "least": 5, "name": t, "gamma_ask": p}
+                for t, c, p in (("na", "ca", 0.50), ("nb", "cb", 0.70), ("nc", "cc", 0.75))]
+        return {"kind": "no", "event_id": "e2", "title": "Who wins?", "legs": legs, "payout": 2.0, "lock_end": None}
+
+    def test_a_completed_bundle_is_merged_at_once_and_its_profit_logged(self):
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            tr = self.Trader(merge_fails=2)  # (the relayer fails twice: retried after 5 s and 15 s)
+            X = self._live(T, tr)
+            s, books = self._pair(), {"Y": [(0.45, 500)], "N": [(0.50, 500)]}
+            r = A.priced(s, books)
+            tid = X.execute(s, r, books, 1796900000.0, opp_id=1)
+            row = X._trades("WHERE id=?", (tid,))[0]
+            q = math.floor(A.ARB_LIVE_MAX_USD / 0.95)
+            self.assertEqual((row["status"], row["sets"]), ("merged", q))
+            self.assertEqual(tr.merges, [("c1", q)] * 3)
+            self.assertEqual(self.slept, [5, 15])
+            self.assertAlmostEqual(row["merged_usd"], q)
+            self.assertGreater(row["realized_pnl"], 0)
+            self.assertAlmostEqual(row["realized_pnl"], q - row["cost_usd"], places=3)
+            self.assertLessEqual(row["cost_usd"], A.ARB_LIVE_MAX_USD + 0.02)
+            self.assertTrue(all(k == "FOK" for *_, k in tr.buys))
+            # a merge that fails all its retries: held for the hourly sweep, mailed
+            tr2 = self.Trader(merge_fails=9)
+            X = self._live(T, tr2)
+            tid2 = X.execute(s, r, books, 1796900100.0, opp_id=2)
+            row2 = X._trades("WHERE id=?", (tid2,))[0]
+            self.assertEqual((row2["status"], row2["merge_due"], row2["realized_pnl"]), ("held", 1, None))
+            self.assertIn("מיזוג נכשל", self.mails[-1][0])
+            tr2.merge_fails = 0
+            X._swept_at = 0
+            X.neon_tick(1796900100.0 + 10)
+            self.assertEqual(X._trades("WHERE id=?", (tid2,))[0]["status"], "merged")
+
+    def test_a_set_that_cannot_merge_is_held_and_settled_when_it_resolves(self):
+        """Every No of an event: no call turns it into cash before the resolution; the sweep settles it on the markets'
+        final prices and redeems."""
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            final = [{"conditionId": c, "closed": True, "clobTokenIds": json.dumps([f"y{t}", f"n{t}"]),
+                      "outcomePrices": json.dumps(["1", "0"] if t == "a" else ["0", "1"])} for c, t in (("ca", "a"), ("cb", "b"), ("cc", "c"))]
+            T = self._tests(tmp, get=lambda url, *a, **k: final if "condition_ids" in url else None)
+            tr = self.Trader()
+            X = self._live(T, tr)
+            s, books = self._noset(), {"na": [(0.50, 500)], "nb": [(0.70, 500)], "nc": [(0.75, 500)]}
+            tid = X.execute(s, A.priced(s, books), books, 1796900000.0)
+            row = X._trades("WHERE id=?", (tid,))[0]
+            self.assertEqual((row["status"], tr.merges), ("held", []))
+            self.assertEqual([b[0] for b in tr.buys], ["na", "nb", "nc"])
+            X._swept_at = 0
+            X.neon_tick(1796900000.0 + 60)
+            row = X._trades("WHERE id=?", (tid,))[0]
+            self.assertEqual(row["status"], "resolved")
+            sh = {l["token"]: l["shares"] for l in json.loads(row["legs_json"])}
+            self.assertAlmostEqual(row["payout"], sh["nb"] + sh["nc"], places=3)  # (a won: its No lost)
+            self.assertAlmostEqual(row["realized_pnl"], row["payout"] - row["cost_usd"], places=3)
+            self.assertEqual(sorted(tr.redeems), ["ca", "cb", "cc"])
+
+    def test_two_unwinds_in_a_row_trip_the_kill_switch_block_the_third_and_mail(self):
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            tr = self.Trader(fail_leg="nc")
+            X = self._live(T, tr)
+            s = self._noset()
+            books = {"na": [(0.50, 500)], "nb": [(0.70, 500)], "nc": [(0.75, 500)]}
+            r = A.priced(s, books)
+            for i in range(2):
+                tid = X.execute(s, r, books, 1796900000.0 + i, opp_id=i)
+                row = X._trades("WHERE id=?", (tid,))[0]
+                self.assertEqual(row["status"], "unwound")
+                self.assertIsNotNone(row["realized_pnl"])
+            self.assertEqual(len(tr.sells), 4)  # (the two legs bought, sold back, twice)
+            N = X.neon()
+            self.assertTrue(N["kill"])
+            self.assertEqual(N["unwinds"], 2)
+            self.assertIn("מתג ההשבתה", self.mails[-1][0])
+            n = len(tr.buys)
+            self.assertIsNone(X.execute(s, r, books, 1796900010.0, opp_id=9))  # (blocked: no order)
+            self.assertEqual(len(tr.buys), n)
+            self.assertEqual(X.view(1796900010.0)["kill_switch"], True)
+            # the owner's reset on the tab
+            res = X.neon_set(reset=True)
+            self.assertFalse(res["neon"]["settings"]["kill"])
+            self.assertEqual(X.neon()["unwinds"], 0)
+            # a clean bundle resets the count
+            tr.fail_leg = None
+            X.execute(s, r, books, 1796900020.0, opp_id=10)
+            self.assertEqual(X.neon()["unwinds"], 0)
+
+    def test_the_first_leg_refused_is_no_unwind(self):
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            X = self._live(T, self.Trader(fail_leg="na"))
+            s = self._noset()
+            books = {"na": [(0.50, 40)], "nb": [(0.70, 500)], "nc": [(0.75, 500)]}  # (na the least liquid: first)
+            tid = X.execute(s, A.priced(s, books), books, 1796900000.0)
+            self.assertEqual(X._trades("WHERE id=?", (tid,))[0]["status"], "failed")
+            self.assertEqual(X.neon()["unwinds"], 0)
+
+    def test_a_days_realised_loss_trips_the_kill_switch(self):
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            X = self._live(T, self.Trader())
+            now = 1796900000.0
+            X._insert({"ts": now, "kind": "no", "event_id": "e", "title": "t", "cost_usd": 14.0, "status": "resolved",
+                       "realized_pnl": -A.ARB_MAX_DAILY_LOSS - 0.5, "settled": now})
+            self.assertTrue(X._trip(now))
+            self.assertTrue(X.neon()["kill"])
+            self.assertIn("הפסד", X.neon()["kill_why"])
+            self.assertEqual(len(self.mails), 1)
+
+    def test_the_budget_and_the_shadow(self):
+        """In the shadow the trader is never touched; the budget ($0 by default) is the most it can lose."""
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+
+            class NoOrders:
+                def __getattr__(self, name):
+                    raise AssertionError("the shadow touched the trader: " + name)
+            T.trader = NoOrders()
+            X = T.arbx
+            s, books = self._noset(), {"na": [(0.50, 500)], "nb": [(0.70, 500)], "nc": [(0.75, 500)]}
+            self.assertEqual(X.neon()["mode"], "shadow")
+            self.assertIsNone(X.execute(s, A.priced(s, books), books, 1796900000.0))
+            X = self._live(T, self.Trader(), budget=0.0)
+            self.assertEqual(X.live_ok(1796900000.0)[2], "no budget left")
+            X._put(budget=20.0)
+            X._insert({"ts": 1796900000.0, "kind": "no", "event_id": "e", "title": "t", "cost_usd": 12.0, "status": "held"})
+            ok, left, _ = X.live_ok(1796900000.0)
+            self.assertAlmostEqual(left, 8.0)
+
+    def test_readiness_needs_all_three_and_the_move_to_live_waits_48_hours(self):
+        from polybot import arb as A
+        with tempfile.TemporaryDirectory() as tmp:
+            T = self._tests(tmp)
+            T.trader = self.Trader()
+            X = T.arbx
+            X.mail = lambda s, b: self.mails.append((s, b))
+            now = 1796900000.0
+
+            def opps(n, s1, net=0.02):
+                T.db.execute("DELETE FROM arb_opportunities")
+                for i in range(n):
+                    T.db.execute("INSERT INTO arb_opportunities (ts, kind, net_edge, survived_1s) VALUES (?,?,?,?)",
+                                 (now - 3600, "no", net, 1 if i < s1 else 0))
+                T.db.commit()
+                return X.arb_readiness(now)
+            self.assertTrue(opps(10, 4)["ready"])  # (40% survived)
+            self.assertFalse(opps(9, 9)["ready"])  # (too few)
+            self.assertFalse(opps(10, 3)["ready"])  # (30% < 35%)
+            self.assertFalse(opps(10, 10, net=-0.01)["ready"])  # (a mean net edge under 0)
+            r = opps(10, 4)
+            self.assertEqual((r["opps_48h"], r["survived_1s_pct"]), (10, 40.0))
+            X.neon_tick(now - 10 * 3600)  # (Neon starts)
+            X.neon_tick(now)
+            self.assertEqual(X.neon()["mode"], "shadow")  # (ready, but not 48 hours yet)
+            later = now - 10 * 3600 + 48 * 3600 + 1
+            T.db.execute("UPDATE arb_opportunities SET ts=?", (later - 3600,))
+            T.db.commit()
+            X.neon_tick(later)
+            self.assertEqual(X.neon()["mode"], "live")
+            self.assertIn("כסף אמיתי", self.mails[-1][0])
+            self.assertIn("התקציב עדיין $0", self.mails[-1][1])
+            # back to the shadow by hand: never promoted again by itself
+            X.neon_set(mode="shadow")
+            X.neon_tick(later + 60)
+            self.assertEqual((X.neon()["mode"], X.neon()["auto_live"]), ("shadow", False))
+            # the research view says it all
+            v = X.view(later)
+            for k in ("mode", "kill_switch", "consecutive_unwinds", "daily_realized_pnl", "readiness", "trades"):
+                self.assertIn(k, v)
+            self.assertTrue(v["readiness"]["ready"])
+
+    def test_the_tab_and_its_routes(self):
+        page = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "static", "index.html"), encoding="utf-8").read()
+        for x in ('data-tab="neon"', 'id="tab-neon"', "function neonRender(", '"/api/neon/set"', '"/api/neon"', "data-neon-reset"):
+            self.assertIn(x, page)
+        web = open(os.path.join(os.path.dirname(__file__), "..", "polybot", "web.py"), encoding="utf-8").read()
+        self.assertIn('self.route == "/api/neon/set"', web)
+        self.assertIn('"שינוי בכסף אמיתי: רק באישור"', web)

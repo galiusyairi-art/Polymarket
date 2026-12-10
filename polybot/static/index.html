@@ -821,6 +821,9 @@ ol.steps li:first-child { border-top: 0; }
 #deribit-tab .card { border-radius: 18px; padding: 18px 20px; }
 #deribit-tab .card .card { border-radius: 14px; }
 #deribit-tab input[type=number] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+#neon-tab > * + * { margin-top: 14px; }
+#neon-tab .card { border-radius: 18px; padding: 18px 20px; }
+#neon-tab input[type=number] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 /* the research zone (17.11.2026) */
 .rz { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
 .rz-row { display: grid; grid-template-columns: minmax(150px, 1.3fr) 2fr auto auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
@@ -1908,6 +1911,7 @@ html.atlas-on .tk-fab { display: block; }
     <button class="tab" data-tab="live">חי (כסף אמיתי)<span class="tab-count hidden" id="count-live"></span></button>
     <button class="tab" data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)</button>
     <button class="tab" data-tab="deribit" id="tabbtn-deribit">🐸 דרביט</button>
+    <button class="tab" data-tab="neon" id="tabbtn-neon">💠 Neon</button>
     <button class="tab" data-tab="lab">מעבדת ניסויים<span class="tab-count hidden" id="count-lab"></span></button>
     <button class="tab" data-tab="control">מרכז בקרה</button>
     <button class="tab" data-tab="settings">⚙️ הגדרות</button>
@@ -2440,6 +2444,7 @@ html.atlas-on .tk-fab { display: block; }
   <!-- CONTROL CENTER -->
   <section id="tab-maker" class="hidden"><div id="maker-tab"></div></section>
   <section id="tab-deribit" class="hidden"><div id="deribit-tab"></div></section>
+  <section id="tab-neon" class="hidden"><div id="neon-tab"></div></section>
 
   <section id="tab-control" class="hidden">
    <nav class="subtabs" id="ctl-subtabs">
@@ -2978,7 +2983,8 @@ const cls = (x) => x == null ? "" : x > 0 ? "pos" : x < 0 ? "neg" : "";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // Tabs (remembered per browser when storage is available).
-const TABS = ["dash", "sim", "live", "maker", "deribit", "lab", "control", "settings"];
+const TABS = ["dash", "sim", "live", "maker", "deribit", "neon", "lab", "control", "settings"];
+var NEON = null;  // (1.534: the 💠 Neon tab's data, /api/neon)
 var DRB = null;  // (1.504: the 🐸 Deribit tab's data, /api/deribit)
 let currentTab = "dash";
 var MK_VIEW = null, MK_KEY = null;  // (the market maker's tab: the trial it shows; filled by makerRender)
@@ -3021,6 +3027,7 @@ function showTab(name) {
   if (name === "lab" && labFull) loadLabBoard(true);
   if (name === "sim") loadPriceGroups();
   if (name === "deribit") drbLoad();
+  if (name === "neon") neonLoad();
   if (name === "control") loadMarketCheck();  // charts sized to the panel once it shows
   if (name === "control" && choice.ctlpart === "research") loadImprove();
   if (name === "settings" && labFull && setPart() === "strategies") { loadLabBoard(true); if (state) renderManage(state); }
@@ -3176,6 +3183,15 @@ function renderStrip(s) {
       St.live ? stripTile("הוראות בכסף אמיתי", `${S.orders || 0}`, `${S.fill_rate == null ? "עוד לא נשלחה אף הוראה" : `${Math.round(S.fill_rate * 100)}% התמלאו (${S.filled})`}${St.first_live ? ` · מאז ${drbDate(St.first_live)}` : ""}`)
         : stripTile("היתרון על הנייר", D && S.mean_cents != null ? `${S.mean_cents > 0 ? "+" : ""}${S.mean_cents.toFixed(1)}¢` : "–",
         D ? `לחוזה, על ${S.signals - S.signals_open} אותות שהוכרעו · ביטחון (t לפי קבוצות) ${S.t_cluster == null ? "–" : S.t_cluster.toFixed(2)}` : "", cls(S.mean_cents)),
+    ];
+  } else if (currentTab === "neon") {
+    // (1.534, 💠 Neon: what real money made, the budget it may still use, what is open, and the gate to real money)
+    const D = NEON, S = (D && D.summary) || {}, St = (D && D.settings) || {}, R = (D && D.readiness) || {};
+    tiles = [
+      stripTile("רווח בכסף אמיתי", D ? signedUsd(S.realized) : "–", D ? `היום ${signedUsd(S.today)} · ${S.trades} באנדלים` : "", cls(S.realized)),
+      stripTile("תקציב בשימוש", D ? usd(S.budget_used) : "–", D ? `מתוך ${usd(St.budget)} · נשארו ${usd(S.budget_left)} · זה ההפסד המקסימלי` : ""),
+      stripTile("פתוחים", D ? S.open_n : "–", D ? `${usd(S.open_cost)} בפנים, עד ההכרעה` : ""),
+      stripTile("מוכנות לכסף אמיתי", D ? (R.ready ? "✅ עבר" : "⏳ עוד לא") : "–", D ? `${R.opps_48h} הזדמנויות ב-48 שע' · ${R.survived_1s_pct == null ? "–" : R.survived_1s_pct + "%"} שרדו שנייה` : "", R.ready ? "pos" : ""),
     ];
   } else if (currentTab === "control") {
     const C = s.control, bad = C.checks.filter((c) => !c.ok).length;
@@ -8078,6 +8094,95 @@ document.addEventListener("click", async (e) => {
   const res = await post("/api/deribit/set", body);
   if (res) { toast(lv ? (body.live ? "🐸 דרביט פועל בכסף אמיתי" : "⏹ דרביט כבוי") : "✓ נשמר"); const a = document.activeElement; if (a && a.blur) a.blur(); await drbLoad(); }
   else if (lv) lv.disabled = false;
+});
+// ---- 💠 Neon (1.534; the owner, 10.12.2026: "a new place that tests a new strategy, with real money, how much money is my
+//  choice, a daily chart of profit or loss and a very simple card of the trades open now", and a simple research card of
+//  its progress and whether we make or lose money). The structural arbitrage's (arb.py) real money runs only through here. ----
+async function neonLoad() {
+  try {
+    const r = await fetch("/api/neon", { credentials: "same-origin" });
+    if (!r.ok) return;
+    NEON = await r.json();
+  } catch (e) { return; }
+  if (currentTab === "neon") { neonRender(); if (state) renderStrip(state); }
+}
+setInterval(() => { if (currentTab === "neon" && !document.hidden) neonLoad(); }, 15000);
+function neonRender() {
+  const el = $("neon-tab"); if (!el) return;
+  if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;  // (never under his fingers)
+  const D = NEON;
+  if (!D) { setHtml(el, '<div class="card"><h2>💠 Neon</h2><p class="muted">טוען…</p></div>'); return; }
+  const S = D.summary, St = D.settings, R = D.readiness, RU = D.rules;
+  const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+  const KIND = { no: "כל ה'לא' באירוע", yes: "כל ה'כן' (עם 'אחר')", mono: "זוג מועדים" };
+  const live = St.mode === "live";
+  const chip = St.kill ? '<span class="chip bad">🛑 מתג ההשבתה הופעל</span>' : live ? '<span class="chip good">🟢 כסף אמיתי</span>' : '<span class="chip">⚪ צל: רק רושם, לא קונה</span>';
+  const kill = St.kill ? `<div class="a-banner" style="margin:8px 0 0">🛑 <b>${esc(St.kill_why || "")}</b> (${when(St.kill_at)}). אין הוראות חדשות בכסף אמיתי עד שתאפס. <button class="btn small danger" data-neon-reset>אפס את המתג</button></div>` : "";
+  const why = live && !St.kill && !D.can_buy ? `<p class="muted" style="margin:8px 0 0">לא קונה עכשיו: ${esc({ "no budget left": "אין תקציב פנוי (קבע תקציב)", "the day's cap": "הגיע לתקרה היומית", "the wallet isn't connected": "הארנק לא מחובר", "real money is stopped": "המסחר בכסף אמיתי עצור" }[D.can_buy_why] || D.can_buy_why || "")}</p>` : "";
+  const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+      <h2 style="margin:0;margin-inline-end:auto">💠 Neon · ארביטראז' מבני</h2>${chip}
+      ${live ? '<button class="btn" data-neon-mode="shadow">⏸ חזרה לצל</button>' : `<button class="btn primary" data-neon-mode="live" ${R.ready ? "" : "disabled title=\"המוכנות עוד לא עברה\""}>▶ לכסף אמיתי</button>`}</div>${kill}${why}
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px">
+      <label>תקציב = ההפסד המקסימלי ($)<br><input id="neon-budget" type="number" min="0" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
+      <label style="display:flex;gap:6px;align-items:center"><input id="neon-auto" type="checkbox" ${St.auto_live ? "checked" : ""}> לעבור לכסף אמיתי לבד כשהמוכנות עוברת</label>
+      <button class="btn" data-neon-save>💾 שמור</button>
+      <span class="muted">בארנק: <b>${D.cash == null ? "–" : usd(D.cash)}</b> פנויים${D.wallet ? "" : " (הארנק לא מחובר)"}</span></div>
+    <p class="help" style="margin:10px 0 0">כל 30 שניות נבדקים ספרי ההזמנות של סטים שמשלמים יותר ממה שהם עולים (אחרי עמלות). בכסף אמיתי: עד ${usd(RU.max_usd)} להזדמנות, עד ${usd(RU.daily_cap)} ביום,
+      כל רגל בקנייה "הכל או כלום" מהרגל הדלילה ביותר; רגל שנכשלה: מה שנקנה נמכר בחזרה. <b>התקציב</b> = ההפסד שמומש + מה שפתוח, ולכן זה ההפסד המקסימלי.
+      מתג ההשבתה נדלק לבד אחרי ${RU.max_unwinds} ביטולים ברצף או הפסד של ${usd(RU.max_daily_loss)} ביום, ושולח מייל.</p></div>`;
+  const chart = `<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · רווח והפסד בכסף אמיתי</h2>${D.daily.length ? drbRealBars(D.daily, false, St.first_live || D.now) : `<p class="muted" style="margin:0">עוד אין יום שבו באנדל בכסף אמיתי נסגר${live ? "" : " (Neon עדיין בצל)"}.</p>`}</div>`;
+  const legs = (x) => x.legs.map((l) => `${esc(l.name)}: ${(l.shares || 0).toFixed(1)} ב-${l.price == null ? "–" : (l.price * 100).toFixed(1) + "¢"}${l.sold ? ` · נמכר ${usd(l.got)}` : ""}`).join("<br>");
+  const open = `<div class="card"><h2 style="margin:0 0 8px">הטריידים הפתוחים עכשיו</h2>${D.open.length ? D.open.map((x) => `<div class="mn-sig"><div class="mn-head"><span class="chip">${KIND[x.kind] || x.kind}</span>
+      <span class="mn-what">${esc(x.title)}</span><small class="muted">${when(x.ts)}</small></div>
+      <small>שולם ${usd(x.cost_usd)} · צפוי ${x.expect == null ? "–" : usd(x.expect)}${x.lock_end ? ` · הכרעה עד ${when(x.lock_end)}` : ""}</small>${x.why ? `<br><small class="muted">${esc(x.why)}</small>` : ""}
+      <details><summary class="muted">${x.legs.length} רגליים</summary><small>${legs(x)}</small></details></div>`).join("") : '<p class="muted" style="margin:0">אין כרגע.</p>'}</div>`;
+  const ST = { merged: ["מוזג לכסף", "pos"], held: ["מוחזק", ""], unwound: ["בוטל", "neg"], resolved: ["הוכרע", ""], failed: ["לא נקנה", "muted"] };
+  const recent = D.recent.length ? `<div class="card"><h2 style="margin:0 0 8px">הבאנדלים האחרונים</h2><div style="overflow-x:auto"><table class="pt-table"><tr><th>מתי</th><th>סוג</th><th>אירוע</th><th>שולם</th><th>מצב</th><th>רווח</th></tr>
+      ${D.recent.map((x) => `<tr><td class="nowrap">${when(x.ts)}</td><td>${KIND[x.kind] || x.kind}</td><td>${esc(x.title)}</td><td>${usd(x.cost_usd)}</td><td class="${(ST[x.status] || [])[1] || ""}">${(ST[x.status] || [x.status])[0]}${x.why ? ` <small class="muted">${esc(x.why)}</small>` : ""}</td>
+        <td>${x.realized_pnl == null ? "⏳" : `<b class="${cls(x.realized_pnl)}">${signedUsd(x.realized_pnl)}</b>`}</td></tr>`).join("")}</table></div></div>` : "";
+  const prog = Math.min(1, D.hours / D.need_hours);
+  const chk = (ok, txt) => `<li>${ok ? "✅" : "⬜"} ${txt}</li>`;
+  const research = `<div class="card"><h2 style="margin:0 0 4px">🔬 המחקר: ההתקדמות, ואם אנחנו מרוויחים</h2>
+    <p class="help" style="margin:0 0 8px">${live ? "בכסף אמיתי" : `בצל: ${D.hours} מתוך ${D.need_hours} שעות`}. השער לכסף אמיתי (על 48 השעות האחרונות, ההחלטה שלך מ-10.12):</p>
+    <div class="mk-bar"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>
+    <ul style="margin:10px 0 0;padding-inline-start:18px">${chk(R.opps_48h >= R.rules.min_opps, `לפחות ${R.rules.min_opps} הזדמנויות: <b>${R.opps_48h}</b>`)}
+      ${chk(R.survived_1s_pct != null && R.survived_1s_pct >= R.rules.survived_1s_pct, `לפחות ${R.rules.survived_1s_pct}% עדיין שם אחרי שנייה: <b>${R.survived_1s_pct == null ? "–" : R.survived_1s_pct + "%"}</b>`)}
+      ${chk(R.avg_net_edge != null && R.avg_net_edge > 0, `רווח נקי ממוצע חיובי אחרי עמלות: <b>${R.avg_net_edge == null ? "–" : (R.avg_net_edge * 100).toFixed(2) + "¢ לסט"}</b>`)}</ul>
+    <p style="margin:10px 0 0">${R.ready ? "✅ <b>השער עבר.</b>" : "⏳ <b>השער עוד לא עבר.</b>"} מאז ש-Neon התחיל: ${S.opps} הזדמנויות, ${S.opps_s1} שרדו שנייה.
+      על הנייר, בגודל של כסף אמיתי: <b class="${cls(S.paper)}">${signedUsd(S.paper)}</b> · בכסף אמיתי: <b class="${cls(S.realized)}">${signedUsd(S.realized)}</b>
+      (${S.merged} מוזגו, ${S.unwound} בוטלו, ${S.open_n} פתוחים).</p>
+    <p class="muted" style="margin:6px 0 0">סריקה אחרונה: ${when(D.scan.polled)} · ${D.scan.watch ?? "–"} סטים במעקב מתוך ${D.scan.universe ?? "–"}${D.scan.error ? ` · <span class="neg">${esc(D.scan.error)}</span>` : ""}</p></div>`;
+  setHtml(el, `${ctl}${chart}${open}${research}${recent}`);
+}
+document.addEventListener("click", async (e) => {
+  const sv = e.target.closest("[data-neon-save]"), md = e.target.closest("[data-neon-mode]"), rs = e.target.closest("[data-neon-reset]");
+  if (!sv && !md && !rs) return;
+  e.preventDefault();
+  const body = {};
+  if (sv) {
+    const b = $("neon-budget"), a = $("neon-auto");
+    body.budget = b && b.value !== "" ? Number(b.value) : null;
+    body.auto_live = !!(a && a.checked);
+    if (body.budget > 0) {
+      const ok = await confirmDialog("תקציב בכסף אמיתי ל-Neon?", `<p>התקציב: <b>${usd(body.budget)}</b>. זה ההפסד המקסימלי של Neon, והכסף הפנוי שצריך בארנק בשבילו.</p>
+        <p>${body.auto_live ? "כש-48 השעות בצל עוברות והמוכנות עוברת, Neon יעבור לכסף אמיתי לבד ותקבל מייל." : "Neon יעבור לכסף אמיתי רק כשתלחץ על הכפתור."}</p>`, { okText: "כן, לשמור", okClass: "danger" });
+      if (!ok) return;
+      body.confirm = true;
+    }
+  } else if (md) {
+    body.mode = md.dataset.neonMode;
+    if (body.mode === "live") {
+      const ok = await confirmDialog("להעביר את Neon לכסף אמיתי?", `<p>מעכשיו כל הזדמנות חדשה תיקנה בכסף אמיתי: עד ${usd(NEON.rules.max_usd)} להזדמנות, עד ${usd(NEON.rules.daily_cap)} ביום, בתוך התקציב (${usd(NEON.settings.budget)}).</p>`, { okText: "כן, לכסף אמיתי", okClass: "danger" });
+      if (!ok) return;
+      body.confirm = true;
+    }
+  } else {
+    const ok = await confirmDialog("לאפס את מתג ההשבתה?", "<p>Neon יחזור לשלוח הוראות בכסף אמיתי (אם הוא במצב כסף אמיתי ויש תקציב).</p>", { okText: "כן, לאפס", okClass: "danger" });
+    if (!ok) return;
+    Object.assign(body, { reset: true, confirm: true });
+  }
+  const res = await post("/api/neon/set", body);
+  if (res) { toast(rs ? "✓ המתג אופס" : md ? (body.mode === "live" ? "💠 Neon בכסף אמיתי" : "⏸ Neon בצל") : "✓ נשמר"); const a = document.activeElement; if (a && a.blur) a.blur(); await neonLoad(); }
 });
 function makerRender() {
   const btn = $("tabbtn-maker"), el = $("maker-tab"); if (!btn || !el) return;

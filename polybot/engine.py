@@ -2640,6 +2640,7 @@ class Engine:
         from .notify import _shell
         self.aiscan = AIScan(self.papertests, mail=lambda subject, body: self.notifier.send(subject, _shell(subject, body, None, subject)))
         self.notifier.atlas_mail = AtlasMail(self.notifier, self.atlas)  # its mails, on the notifier's loop
+        self.papertests.arbx.mail = self.notifier.alert  # (1.534: 💠 Neon's kill switch and its move to real money, mailed)
         self._trade_buf = []  # the markets' trades waiting to be written (_flush_trades)
         self.trade_side_check = {k: 0 for k in ("BUY", "BUY_above", "BUY_below", "SELL", "SELL_above", "SELL_below")}
         self.rr_research = {}

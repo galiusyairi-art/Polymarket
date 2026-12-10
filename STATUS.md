@@ -1,8 +1,39 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.533. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.534. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.534 (10.12.2026): 💠 Neon, the arbitrage with real money once ready; the NegRisk safety filter (the owner's ask, 10.12)
+The owner: "Neon ... with real money, how much is mine to decide, a daily chart of profit or loss, a simple card of the trades
+now open"; his spec "Arbitrage Live-Readiness" (tasks 1-3); "run arb.py 48 hours in the shadow; if readiness.ready, to live";
+"no need to take it to the team, just build it". Then his NegRisk patch ("this too is a fix").
+- A new tab 💠 Neon: a control card (the budget, the mode, the kill switch and its reset), a daily P&L chart, the open
+  trades, the research progress (48 h, the readiness checks) and the recent trades. GET `/api/neon`, POST `/api/neon/set`
+  (live, a reset, or a budget above 0: only with a confirmation in the dialog).
+- arb.py: `execute` (live only: the least liquid leg first, FOK buys; a later leg refused: the bought ones are sold back
+  at up to 5c under, an "unwind"), `arb_trades` and `arb_state` tables, `arb_readiness()` (48 h, at least 10 opportunities,
+  survived_1s at least 35%, a positive average net edge), `/api/research/live?view=arb` carries mode, kill_switch,
+  consecutive_unwinds, daily_realized_pnl, readiness and the last 20 trades.
+- Constants: ARB_LIVE_MAX_USD = 15 a bundle (ARB_MAX_USD stays 25 for the shadow card), ARB_DAILY_CAP = 100,
+  ARB_MAX_DAILY_LOSS = 10, ARB_MAX_UNWINDS = 2, READY_HOURS = 48, READY_MIN_OPPS = 10, READY_S1 = 0.35,
+  MERGE_BACKOFF = (5, 15, 30) s. The budget starts at $0: nothing is bought until the owner sets it on the tab.
+- The kill switch: 2 unwinds in a row or $10 lost in a day; kept in the DB across restarts, with a mail. Reset: the tab's
+  "אפס את המתג" button (or POST `/api/neon/set` with reset and confirm).
+- To live by itself: 48 h after Neon started, if readiness.ready, auto_live on and no kill: a mail (and a warning if the
+  budget is still $0). The owner putting it back to the shadow by hand turns auto_live off.
+- A limit of the SDK, not the spec's: a merge is only of a Yes+No pair of one market (polymarket-client 0.14 has no
+  negative-risk convert), so the "no" and "mono" bundles can't be merged at once: they are held to the resolution and
+  redeemed by the hourly sweep (`_final` on Gamma, then redeem). A failed merge: merge_due, retried by the sweep, a mail.
+- The NegRisk filter (the owner's patch): a negRisk event makes a bundle only when `complete()`: not augmented, every
+  outcome named (no placeholder like "Person C", "Option 2", "TBD", "Other", no negRiskOther), the names distinct, and one
+  resolution rule for all (the descriptions the same but for the outcome's name). The Yes set is gone altogether (only an
+  "Other" leg ever proved that the outcomes cover every result; the filter now refuses those events). The No set stays:
+  it pays at least n-1 whatever wins. Measured on live Gamma, 10.12: of 134 negRisk events in the first 500, 19 pass;
+  111 refused as augmented, 4 for differing rules.
+- Since 04.12 the shadow has found 0 opportunities, so readiness will likely stay false: Neon then stays in the shadow.
+- Tests: NeonTest (8), ArbShadowTest (+1: a placeholder / "Other" / augmented / mixed rules event is skipped though
+  its Yes asks sum to 0.80). Full suite: 889 passed.
 
 ## 1.533 (10.12.2026): his messages at night, a research card in the SHADOW (the owner's yes, 10.12; never an order)
 - **Why:** since 06.12.2026 Nasdaq and NYSE Arca trade 21:00-04:00 New York (23x5) and IBKR's "outside RTH" is said to

@@ -586,6 +586,9 @@ def make_handler(engine, password=None):
             elif self.route == "/api/deribit/wins":
                 # (1.514: the cash register's toast while the page is hidden: just its wins, every minute)
                 self._send(200, engine.papertests.deribit.wins())
+            elif self.route == "/api/neon":
+                # (1.534: 💠 Neon, the arbitrage's real-money tab)
+                self._send(200, engine.papertests.arbx.view_neon())
             elif self.route == "/api/deribit":
                 # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
                 self._send(200, engine.papertests.deribit.view())
@@ -872,6 +875,17 @@ def make_handler(engine, password=None):
                         res = {"error": "שינוי בכסף אמיתי: רק באישור"}
                     else:
                         res = engine.papertests.improve_set(bool(body.get("on")))
+                    self._send(400 if "error" in res else 200, res)
+                elif self.route == "/api/neon/set":
+                    # (1.534: 💠 Neon's controls: the budget, the move to live by itself, the mode, the kill switch's reset;
+                    #  real money by his confirmation only)
+                    if (body.get("mode") == "live" or body.get("reset") or (body.get("budget") not in (None, "") and float(body.get("budget") or 0) > 0)) \
+                            and not body.get("confirm"):
+                        res = {"error": "שינוי בכסף אמיתי: רק באישור"}
+                    else:
+                        res = engine.papertests.arbx.neon_set(
+                            budget=float(body["budget"]) if body.get("budget") not in (None, "") else None,
+                            auto_live=body.get("auto_live"), mode=body.get("mode"), reset=bool(body.get("reset")))
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/set":
                     # (the owner's control bar in the 🐸 tab: on/off, the stake, the budget; real money by his confirmation only)

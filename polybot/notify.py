@@ -353,6 +353,11 @@ class Notifier:
                 log.warning("Email failed: %s", e)
                 raise
 
+    def alert(self, subject, body):
+        """(1.534) A high-priority mail of a strategy of its own (💠 Neon's kill switch, its move to real money, a merge that
+        failed): sent at once, whatever the quiet hours; the dashboard's link in it."""
+        self.send(subject, _shell(subject, body, self.url, subject))
+
     def send_test(self):
         self.send("בדיקה: התראות בוט פולימרקט עובדות",
                   _shell("ההתראות עובדות ✓", "<p>מעכשיו יגיעו לכאן מיילים על טריידים שנפתחים ונסגרים, וסיכום יומי.</p>",
