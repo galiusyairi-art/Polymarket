@@ -5716,7 +5716,7 @@ class PaperTests:
                 out["safe_card"] = self.safe_view(now)
                 out["brain"] = self.brain_view(now)
                 if getattr(self, "deribit", None) is not None:  # (1.548: the early sale's shadow card, in the research zone too)
-                    out["drb_exit"] = self.deribit.exit_card(now, kept=True)
+                    out["drb_exit"] = self.deribit._exit_card[1]  # (1.549: only the one kept: never worked out behind this lock)
             out.update(markets=n, need=round(stake * n, 2), real=self.live_real(key, now), book=book, mkts=mkts,
                        per_day=round(sum(m["per_day"] or 0.0 for m in mkts), 2), cool=cool, now=now,
                        held=held and {"reason": held.get("reason"), "ts": held.get("ts")},

@@ -17874,6 +17874,7 @@ class PaperTestsTest(unittest.TestCase):
             self.assertEqual({r["key"]: r["adv"] for r in c["rules"]}, {"A": 5.8, "B": 7.4})
             self.assertIsNone(c["rules"][0]["p"])  # (the bootstrap waits for the verdict's day)
             self.assertIn("error", T.deribit.exit_push("A"))  # (only a rule the research passed)
+            self.assertTrue(c["big_unread"])  # (1.549: Bitcoin's candles not read: no verdict this pass)
 
     def test_the_early_sales_verdict_kept_and_pushed_to_the_pilots_real_positions(self):
         from polybot import deribit as D
@@ -17939,6 +17940,16 @@ class PaperTestsTest(unittest.TestCase):
             T.deribit.exit_live(now + 60)
             self.assertEqual(sells, [])  # (not pushed: nothing sold)
             self.assertTrue(T.deribit.exit_push("A")["ok"])
+            bid["p"] = 0.56
+            T.deribit.exit_live(now + 90)
+            self.assertEqual(sells, [])  # (1.549: the pilot itself off: no real order of its at all)
+            self.assertTrue(T.deribit.set(live=True, now=now)["ok"])
+            T.trader.token_balance = lambda token: None
+            T.deribit.exit_live(now + 100)
+            self.assertEqual(sells, [])  # (what is held not known: no sale)
+            T.trader.token_balance = lambda token: 9.996
+            T.deribit.exit_judge(now + 110)  # (a pass of the judge keeps the owner's push)
+            self.assertEqual(T.deribit.exit_state()["live_rule"], "A")
             bid["p"] = 0.54  # (9.99 x 54c = $5.39: under $5.50)
             T.deribit.exit_live(now + 120)
             self.assertEqual(sells, [])

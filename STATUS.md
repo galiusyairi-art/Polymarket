@@ -1,8 +1,18 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.548. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.549. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.549 (10.12.2026): the review's fixes to 1.548 (an independent reviewer, before the card has any data)
+- Two changes to the owner's on/off are no longer able to undo each other: the card's state is read and written under
+  the lock (an "off" could be overwritten by a verdict being given at the same moment).
+- Bitcoin's daily candles not read: no verdict that pass (it could have frozen a DROP on a failed read).
+- The bootstrap: a group drawn twice counts as two groups (its own $15 cap blocked the copy, which made P too low).
+- The real sale (dormant until a push): only while the pilot itself is on; never when what is held can't be read; the book
+  read again just before the order, and the lowest price the order may fill at must itself bring the stake and x.
+- The research zone shows only the card already worked out (never worked out behind the maker's lock).
+- Open: the research card's improve-key part (improve/safe/brain views) is still one hold; measured after the deploy.
 
 ## 1.548 (10.12.2026): the early sale's shadow card (Deribit), and the maker no longer waits behind the research card (the owner's yes to both, 10.12)
 - **The maker:** the research zone's card (`papertests._view`) held the researches' lock in one piece of 8-12 s (the live

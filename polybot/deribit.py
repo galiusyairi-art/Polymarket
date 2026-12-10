@@ -412,18 +412,22 @@ class Deribit:
         r = self._read("SELECT value FROM meta WHERE key='deribit_exit'")
         return (json.loads(r[0][0]) if r else None) or {}
 
-    def _exit_save(self, st):
+    def _exit_save(self, change):
+        """change(st) on the state as it is now, read and written under the lock (1.549, the review: a save from a copy
+        read seconds before could undo the owner's "off" or a verdict just given)."""
         with self.lock:
+            st = self.T.meta("deribit_exit", {}) or {}
+            change(st)
             self.T.set_meta("deribit_exit", st)
         self._exit_card = (0.0, None)
+        return st
 
     def exit_enroll(self, now):
         """Each new signal from the shadow's start on, sized as the pilot would buy it: min(stake, the book's depth at the
         signal's price)."""
         st = self.exit_state()
         if not st.get("since"):
-            st["since"] = now
-            self._exit_save(st)
+            st = self._exit_save(lambda x: x.setdefault("since", now))
         stake = self.settings()["stake"]
         with self.lock:
             new = self.db.execute("SELECT s.id, s.ts, s.cid, s.cur, s.expiry, s.side, s.price, s.fee, s.token, s.size FROM ld_signals s "
@@ -530,8 +534,11 @@ class Deribit:
                     return (r[1], grp(r), r[7], ts, got - r[7] - r[8] * (r[6] or 0.0))
             return (r[1], grp(r), r[7], r[3], hold)
 
-        def adv(rs, k):
-            return replay([item(r, k) for r in rs], budget, per_exp)[0] - replay([item(r, None) for r in rs], budget, per_exp)[0]
+        def adv(rs, k, tag=None):
+            def its(k2):
+                out = [item(r, k2) for r in rs]
+                return out if tag is None else [(x[0], (x[1], t), *x[2:]) for x, t in zip(out, tag)]
+            return replay(its(k), budget, per_exp)[0] - replay(its(None), budget, per_exp)[0]
         groups = sorted({grp(r) for r in settled})
         big = self._big_days(now) if settled else set()
         span = lambda r: {time.strftime("%Y-%m-%d", time.gmtime(t)) for t in range(int(r[1]), int(r[3]) + 1, 86400)} | \
@@ -556,8 +563,9 @@ class Deribit:
                 if gate:  # (the bootstrap, seconds of work: only once there is a verdict to give)
                     le0 = 0
                     for _ in range(EXIT_BOOT):
-                        pick = [r for g in (groups[rng.randrange(len(groups))] for _ in groups) for r in by[g]]
-                        le0 += adv(pick, k) <= 0
+                        draws = [groups[rng.randrange(len(groups))] for _ in groups]
+                        pick = [(r, j) for j, g in enumerate(draws) for r in by[g]]
+                        le0 += adv([r for r, _ in pick], k, [j for _, j in pick]) <= 0
                     p = le0 / EXIT_BOOT
                 half = len(settled) // 2
                 halves = [round(adv(settled[:half], k), 2), round(adv(settled[half:], k), 2)]
@@ -568,7 +576,7 @@ class Deribit:
                   "drop_best": drop_best is not None and drop_best >= 0, "no_big": no_big is not None and no_big >= 0,
                   "fill": fill is not None and fill >= EXIT_FILL}
             passed = all(ok.values())
-            if not gate:
+            if not gate or big is None:  # (1.549: Bitcoin's candles not read: no verdict this pass, never a DROP for it)
                 v = "collecting"
             elif passed:
                 v = "go"
@@ -595,7 +603,7 @@ class Deribit:
                 "open": len(open_), "watching": sum(1 for r in open_ if r[3] > now), "checks": sum(r[16] or 0 for r in rows),
                 "need": {"n": EXIT_N, "n_max": EXIT_N_MAX, "groups": EXIT_CLUSTERS, "days": EXIT_DAYS, "p_go": EXIT_P_GO,
                          "p_fail": EXIT_P_FAIL, "fill": EXIT_FILL, "big_move": EXIT_BIG_MOVE},
-                "budget": budget, "per_expiry": per_exp, "big_days": None if big is None else sorted(big),
+                "budget": budget, "per_expiry": per_exp, "big_days": None if big is None else sorted(big), "big_unread": big is None,
                 "hold": {"pnl": round(hold_pnl, 2), "taken": hold_n, "mean_cents": None if hm is None else round(hm * 100, 2),
                          "t": None if ht is None else round(ht, 2)},
                 "rules": rules, "verdict": verdict, "winner": win, "progress": round(progress, 4),
@@ -608,31 +616,25 @@ class Deribit:
 
     def exit_judge(self, now):
         """A verdict, once given, kept (the card would otherwise move with each new signal). Every EXIT_CARD_TTL."""
-        st = self.exit_state()
         c = self.exit_card(now)
-        frozen = st.get("verdict") or {}
+        frozen = self.exit_state().get("verdict") or {}
         new = {r["key"]: {"verdict": r["verdict"], "at": now, "then": {k: r[k] for k in ("adv", "p", "halves", "drop_best", "no_big", "fill")}
                           | {"n": c["n"], "groups": c["groups"]}}
                for r in c["rules"] if r["verdict"] in ("go", "drop") and r["key"] not in frozen}
         if new:
-            st["verdict"] = dict(frozen, **new)
-            self._exit_save(st)
+            self._exit_save(lambda x: x.__setitem__("verdict", dict(new, **(x.get("verdict") or {}))))
             log.warning("DERIBIT early sale's verdict: %s", new)
 
     def exit_push(self, rule, now=None):
         """The owner's push (his click is the confirmation): the rule that passed sells the pilot's real positions early.
         Only a rule whose verdict is GO; rule None switches it off."""
         now = now or time.time()
-        st = self.exit_state()
         if rule is None:
-            st.pop("live_rule", None)
-            st["off_at"] = now
-            self._exit_save(st)
+            self._exit_save(lambda x: (x.pop("live_rule", None), x.__setitem__("off_at", now)))
             return {"ok": True, "card": self.exit_card(now, fresh=True)}
-        if (st.get("verdict") or {}).get(rule, {}).get("verdict") != "go":
+        if (self.exit_state().get("verdict") or {}).get(rule, {}).get("verdict") != "go":
             return {"error": "אפשר לדחוף רק כלל שהמחקר אישר"}
-        st.update(live_rule=rule, pushed_at=now)
-        self._exit_save(st)
+        self._exit_save(lambda x: x.update(live_rule=rule, pushed_at=now))
         log.warning("DERIBIT early sale pushed: rule %s", rule)
         return {"ok": True, "card": self.exit_card(now, fresh=True)}
 
@@ -643,7 +645,7 @@ class Deribit:
         rule = self.exit_state().get("live_rule")
         x = dict(EXIT_RULES).get(rule)
         t = self.T.trader
-        if x is None or not (t and t.configured()):
+        if x is None or not (t and t.configured()) or not self.settings()["live"]:  # (the pilot off: no real order of its at all)
             return
         try:
             if t.stopped():
@@ -662,9 +664,16 @@ class Deribit:
             if tok not in books:
                 continue
             held = t.token_balance(tok) if hasattr(t, "token_balance") else None
-            n = math.floor(min(sh, held if held is not None else sh) * 100 + 1e-9) / 100
+            if held is None:  # (1.549: what is held not known: no sale)
+                continue
+            n = math.floor(min(sh, held) * 100 + 1e-9) / 100
             walk = walk_bids(books[tok], n, self._rate(price, fee)) if n > 0 else None
             if not walk or walk[0] - paid < x * paid:
+                continue
+            # (the book read again just before the order: the lowest price it may fill at must still bring the stake and x)
+            walk = walk_bids(self._books([tok]).get(tok) or [], n, self._rate(price, fee))
+            rate = self._rate(price, fee)
+            if not walk or walk[0] - paid < x * paid or n * (walk[1] - rate * walk[1] * (1 - walk[1])) - paid < x * paid:
                 continue
             self._sell_tried[i] = now
             status, got, sold, err = t.sell(tok, n, walk[1])
