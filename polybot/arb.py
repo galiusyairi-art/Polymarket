@@ -40,6 +40,11 @@ then the hourly sweep); the bundles the scanner finds (every No of an event, eve
 are NOT pairs of one market: Polymarket's SDK has no call that turns them into cash before the resolution (the
 negative-risk "convert" isn't in it), so they are held, and the hourly sweep settles and redeems them when the markets
 resolve. Every bundle in arb_trades.
+
+1.543, retired (the outside advisor's answer E, 10.12.2026, built on the owner's word): 15,503 polls in 7 days found no
+opportunity over 1.5c (the best 0.80c), 19 of 134 negative-risk events pass the safety filters, and without the SDK's
+convert the money stays locked to the resolution. ARB_RETIRED: no scan, no poll, no promotion to live, no real order;
+only the hourly sweep goes on (anything still held settled and redeemed). The code and its tables stay, as the record.
 """
 
 import datetime as dt
@@ -52,6 +57,7 @@ import time
 
 log = logging.getLogger("polybot.arb")
 
+ARB_RETIRED = True  # (1.543) see the module's note: the scanner stopped, the sweep kept
 ARB_SHADOW = True  # (no order of any kind from here; see the module's note)
 ARB_MIN_EDGE = 0.015  # $ a set (or a pair) after the taker fees, at least
 ARB_MAX_USD = 25.0  # $ of an opportunity's legs, at most (the size it is judged at)
@@ -479,6 +485,12 @@ class Arb:
             log.exception("arb: a recheck")
 
     def tick(self, now):
+        if ARB_RETIRED:
+            if now - self._swept_at >= SWEEP_EVERY:
+                self._swept_at = now
+                self.sweep(now)
+            self.status["retired"] = True
+            return
         if now - self._universe_at >= ARB_UNIVERSE_EVERY:
             self.refresh(now)
         try:
@@ -523,7 +535,7 @@ class Arb:
         N = self.neon()
         with self.lock:
             last = self.db.execute("SELECT " + ", ".join(TRADE_COLS) + " FROM arb_trades ORDER BY id DESC LIMIT 20").fetchall()
-        return {"shadow": N["mode"] != "live", "mode": N["mode"], "kill_switch": N["kill"], "kill_why": N["kill_why"],
+        return {"retired": ARB_RETIRED, "shadow": N["mode"] != "live", "mode": N["mode"], "kill_switch": N["kill"], "kill_why": N["kill_why"],
                 "consecutive_unwinds": N["unwinds"], "daily_realized_pnl": round(self.day_pnl(now), 2), "readiness": self.arb_readiness(now),
                 "trades": [self._trade_out(dict(zip(TRADE_COLS, r))) for r in last],
                 "status": self.status, "per_day": per_day,
@@ -903,6 +915,8 @@ class Arb:
         if mode == "shadow" and N["mode"] != "shadow":
             self._put(mode="shadow", auto_live=False)  # (back by hand: no promotion by itself after it)
         elif mode == "live" and N["mode"] != "live":
+            if ARB_RETIRED:
+                return {"error": "אסטרטגיה 1 הוצאה משימוש (1.543, לפי היועץ): אין מעבר לכסף אמיתי"}
             t = self.T.trader
             if not (t and t.configured()):
                 return {"error": "הארנק של פולימרקט לא מחובר"}
@@ -942,7 +956,7 @@ class Arb:
             cash = None
         ok, left, why = self.live_ok(now)
         used = self.budget_used()
-        return {"now": now, "settings": N, "wallet": cash is not None, "cash": cash, "can_buy": ok, "can_buy_why": why,
+        return {"now": now, "retired": ARB_RETIRED, "settings": N, "wallet": cash is not None, "cash": cash, "can_buy": ok, "can_buy_why": why,
                 "readiness": R, "hours": round((now - start) / 3600, 1), "need_hours": READY_HOURS,
                 "summary": {"realized": round(sum(x["realized_pnl"] for x in real), 2), "today": round(self.day_pnl(now), 2),
                             "day_loss": round(self.day_loss(now), 2), "day_volume": round(self.day_volume(now), 2),

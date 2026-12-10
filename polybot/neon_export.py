@@ -39,6 +39,12 @@ TIMELINE = """\
   same-direction resting buys, the 85% / 60% capital caps, the volatility at the strike, barriers off, the 15c-85c band,
   maker buys in the top 12 markets; the paper restarted at $600 (the old record kept as mode "paper@1540").
 - 10.12.2026, 1.541: a buy is sized again as it is placed (the two quotes of a market could pass the 85% by one order).
+- 10.12.2026, 1.542: the team's letter to the advisor (advisor/).
+- 10.12.2026, 1.543: the advisor's answers built in (the owner's word): MAX_GAP 0.12 and no taker on a Deribit read
+  older than 15 s; Mode B's pass/fail card (a fail turns the taker off for good); the quoted markets ranked by
+  |FV - mid| * ln(1 + liquidity) among liquidity >= $2,000 and a Yes book >= 2c wide, at most 4 a coin and 2 a coin's
+  expiry; the paper gate card; every fill's markout at +1h / +24h (fairbot_markouts.csv); strategy 1 retired (its
+  scanner stopped; only the sweep of anything held goes on). No paper reset: the cards count from 1.543's first pass.
 """
 
 
@@ -101,6 +107,7 @@ def _fairbot_results(F, now):
             "by_fill": _group(trades, "kind"), "by_way_in": _group(trades, "entry_kind"), "by_outcome": _group(trades, "outcome"),
             "buy_edge_vs_fv_cents": {"n": len(edge), "mean": round(sum(edge) / len(edge), 2) if edge else None,
                                      "note": "fair value minus the price paid, at the fill, in cents (Yes, or No as 1 - FV)"},
+            "markouts": F.markout_summary(mode),
         }
     return res
 
@@ -147,6 +154,11 @@ def readme(now, summary):
         "- `fairbot_positions.csv`: what is held now (cost, opened, origin, the contract). `fairbot_daily_pnl.csv`: each",
         "  UTC day's realised, unrealised at the start and end, net, trades, equity.",
         f"- `fairbot_orders.csv`: the quotes placed (the last {ORDER_DAYS} days): price, shares, matched, FV when placed, why.",
+        "- `fairbot_markouts.csv` (1.543): each Maker / Taker fill with the Polymarket mid of its token +1h and +24h later",
+        "  (`src`: the live book, `settle` = the settlement value when the market resolved first, `history` = the CLOB price",
+        "  history when the moment was missed, `unknown` = -1, left out). `markout_1h_c` / `markout_24h_c`: the net markout in",
+        "  cents a share after the fee (a buy: mid - price - fee; a sale: price - mid - fee). The summary by Maker / Taker is",
+        "  in `summary.json` -> strategy2_fairbot.results.<mode>.markouts; Mode B's card and the paper gate in .state.",
         "- `markets_now.csv`: every market followed, now: spot, volatility and its source, FV, mid, edge, our bid/ask, why",
         "  it isn't quoted (`note`).",
         "- `code/`: the exact source of both strategies; every constant (edges, sizes, limits) is at the top of each.",
@@ -164,7 +176,7 @@ def readme(now, summary):
     if letters:
         lines += ["## Letters between the team and the advisor (`advisor/`, newest first)",
                   "The owner (10.12.2026): what the team knows or wants to say to the advisor goes here; he is glad to have",
-                  "the advisor challenged. Read the newest first; it asks questions we would like answered.", ""]
+                  "the advisor challenged. Read the newest first.", ""]
         lines += [f"- `advisor/{n}`" for n in letters]
     return "\n".join(lines) + "\n"
 
@@ -207,6 +219,19 @@ def build(engine, f, now=None):
                 z.writestr(f"strategy2_fairbot/{name}.csv", text)
             except Exception as e:
                 counts[name] = f"{type(e).__name__}: {e}"
+        try:  # (1.543, the advisor's request: the markouts, by Maker / Taker)
+            mcols = ("trade_id", "mode", "ts", "cid", "token", "coin", "expiry", "side", "kind", "price", "shares", "fee",
+                     "mid_1h", "at_1h", "src_1h", "mid_24h", "at_24h", "src_24h")
+            mrows = []
+            for r in F._q(f"SELECT {', '.join(mcols)} FROM fairbot_markouts ORDER BY ts"):
+                x = dict(zip(mcols, r))
+                m1 = F.markout_c(x["side"], x["price"], x["shares"], x["fee"], x["mid_1h"])
+                m24 = F.markout_c(x["side"], x["price"], x["shares"], x["fee"], x["mid_24h"])
+                mrows.append(list(r) + [None if m1 is None else round(m1, 3), None if m24 is None else round(m24, 3)])
+            z.writestr("strategy2_fairbot/fairbot_markouts.csv", _csv(mrows, mcols + ("markout_1h_c", "markout_24h_c")))
+            counts["fairbot_markouts"] = len(mrows)
+        except Exception as e:
+            counts["fairbot_markouts"] = f"{type(e).__name__}: {e}"
         if st and st.get("markets"):
             cols = sorted({k for r in st["markets"] for k in r})
             z.writestr("strategy2_fairbot/markets_now.csv",

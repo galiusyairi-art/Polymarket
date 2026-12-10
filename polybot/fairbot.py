@@ -28,7 +28,25 @@ cost + resting buys <= 85% of the bankroll, the cost alone <= 60%; the volatilit
 one-touch barriers off (ALLOW_BARRIERS) and new buys only between 15c and 85c; maker buys in the top MAX_QUOTED_MARKETS
 markets only (tightest book, then deepest; sales everywhere); the paper started afresh (the old one kept as "paper@1540").
 
-Its own database (fairbot.sqlite): fairbot_trades, fairbot_positions, fairbot_daily_pnl, fairbot_orders, fairbot_state.
+1.543, the outside advisor's answers (10.12.2026, polybot/advisor/; the owner: "build them into the code"):
+- A, Mode B (taker): MAX_GAP 0.25 -> 0.12, and no taker action on a Deribit read older than TAKER_IV_AGE (15 s). Its
+  card, set before its data: from 1.543's start, >= 40 taker buys over >= 5 expiries, net markout (after the taker fee)
+  at +1h > +1.5c AND at +24h > +1.0c, each with the cluster bootstrap's 90% lower bound > 0: pass. At >= 30 taker buys
+  a mean +1h markout under 0: Mode B off for good (state "taker_on"; the bot runs as a pure informed maker).
+- B, the quoted markets: eligible = no barrier, FV 15c-85c, |FV - mid| <= 12c, Gamma liquidity >= $2,000, the Yes book
+  2 ticks (2c) wide or more (not a 1c queue a $600 account loses); ranked by |FV - mid| * ln(1 + liquidity); at most
+  4 a coin and 2 a coin's expiry.
+- C, the barriers stay off until a calibration on 1-minute high/low candles matches touch rates within 1.5c over >= 200
+  windows and a 50-trade shadow markout passes (> +1.0c at +1h): not built yet.
+- D, paper -> live: the paper gate (>= 7 days from 1.543, >= 100 closed round trips, net > +1.5% of the bankroll,
+  <= 1 day the live bot would have stopped on) shown as a card; Stage 1 ($100 live, maker only, 6 markets, a parallel
+  shadow, hard kill at -$15 or a live-vs-paper +1h markout gap under -2c after 40 fills) needs the owner's yes and is
+  not built.
+- Every maker / taker fill's Polymarket mid +1h and +24h later (fairbot_markouts; the settlement value when the market
+  resolved first; the CLOB price history when the moment was missed).
+
+Its own database (fairbot.sqlite): fairbot_trades, fairbot_positions, fairbot_daily_pnl, fairbot_orders, fairbot_state,
+fairbot_markouts.
 """
 
 import datetime as dt
@@ -72,7 +90,8 @@ BINANCE_RETRY = 60.0
 MIN_DAYS, MAX_DAYS = 1.0, 30.0
 MIN_LIQUIDITY = 1000.0  # $: Gamma's liquidity of the market
 MIN_FV, MAX_FV = 0.15, 0.85  # no new buy outside (1.540, the owner's fix: not the 85c-97c tails, where one move wipes ten wins)
-MAX_GAP = 0.25  # |mid - FV| over this: the market isn't what the model reads (a touch already made...): left alone
+MAX_GAP = 0.12  # (1.543, the advisor: was 0.25; a gap over 12c is stale or unmodelled news, not free money)
+# |mid - FV| over this: the market isn't what the model reads (a touch already made...): left alone
 # --- Mode A / B ---
 HALF_SPREAD = 0.025
 SKEW_CENTS = 0.02
@@ -99,6 +118,28 @@ BARRIERS = ("reach_up", "reach_down")
 MAX_QUOTED_MARKETS = 12  # the markets with a maker buy at once: the tightest books (then the deepest); sales everywhere
 MANUAL_KILL = "עצירת חירום ידנית"
 MIN_BUY_USD = 1.0
+# (1.543, the advisor's answers)
+TAKER_IV_AGE = 15.0  # s: a taker action only on a Deribit read this fresh (IV_EVERY is 30 s: about half the passes)
+QUOTE_MIN_LIQUIDITY = 2000.0  # $ of Gamma's liquidity, for a maker buy
+QUOTE_MIN_SPREAD = 0.02  # the Yes book at least this wide (2 ticks), for a maker buy
+QUOTE_PER_COIN = 4  # quoted markets of one coin, at most
+QUOTE_PER_EXPIRY = 2  # quoted markets of one coin and expiry, at most
+MARKOUTS = ((3600, "1h"), (86400, "24h"))
+MARKOUT_EVERY = 30.0  # s
+MARKOUT_LIVE_WINDOW = 1800.0  # s: a snapshot later than this after its moment: the price history instead
+MARKOUT_HTTP = 12  # reads a round, at most
+B_PASS_N = 40  # Mode B's card: taker buys with both markouts
+B_FAIL_N = 30  # ... with the +1h markout, for the fail rule
+B_EXPIRIES = 5
+B_PASS_1H = 1.5  # cents, net of the taker fee
+B_PASS_24H = 1.0
+B_BOOT = 2000
+GATE_DAYS = 7  # the paper gate (D)
+GATE_ROUND_TRIPS = 100
+GATE_PNL_PCT = 1.5
+GATE_DD_DAYS = 1
+STAGE1 = {"bankroll": 100.0, "max_quoted": 6, "maker_only": True, "kill_loss": 15.0, "kill_after_fills": 40, "kill_gap_c": -2.0,
+          "promote_after_fills": 50, "promote_gap_c": 1.5, "promote_to": 600.0}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS fairbot_state (k TEXT PRIMARY KEY, v TEXT);
@@ -112,6 +153,10 @@ CREATE TABLE IF NOT EXISTS fairbot_daily_pnl (day TEXT, mode TEXT, realized REAL
     net REAL, trades INTEGER, equity REAL, PRIMARY KEY (day, mode));
 CREATE TABLE IF NOT EXISTS fairbot_orders (id INTEGER PRIMARY KEY, mode TEXT, cid TEXT, slot TEXT, token TEXT, side TEXT,
     price REAL, shares REAL, matched REAL, fv0 REAL, why TEXT, ts REAL, queue REAL, oid TEXT, status TEXT);
+CREATE TABLE IF NOT EXISTS fairbot_markouts (trade_id INTEGER PRIMARY KEY, mode TEXT, ts REAL, cid TEXT, token TEXT, coin TEXT,
+    expiry REAL, side TEXT, kind TEXT, price REAL, shares REAL, fee REAL, mid_1h REAL, at_1h REAL, src_1h TEXT, mid_24h REAL,
+    at_24h REAL, src_24h TEXT);
+CREATE INDEX IF NOT EXISTS fairbot_markouts_ts ON fairbot_markouts (mode, ts);
 """
 
 
@@ -289,7 +334,7 @@ class FairBot:
         self.cool = {}  # cid -> no taker before
         self.seen = {}  # cid -> (the last print's time, {keys at it})
         self.last_error = None
-        self._found_at = self._iv_at = self._rv_at = self._trades_at = self._settled_at = 0.0
+        self._found_at = self._iv_at = self._rv_at = self._trades_at = self._settled_at = self._markout_at = 0.0
         self._binance_after = {}
         self._started = False
         self._rr = 0
@@ -415,10 +460,14 @@ class FairBot:
         else:
             self._x("INSERT OR REPLACE INTO fairbot_positions (mode, token, cid, coin, outcome, shares, cost, opened, origin, contract) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (mode, token, c["cid"], c["coin"], outcome, sh, cost, opened, origin, json.dumps(c)))
-        self._x("INSERT INTO fairbot_trades (ts, mode, cid, token, question, coin, outcome, side, kind, entry_kind, price, shares, usd, fee, "
-                "fv, entry, realized, oid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (now, mode, c["cid"], token, c["question"], c["coin"], outcome, side, kind, entry_kind, price, shares,
-                 shares * price, fee_usd, fv, entry, realized, oid))
+        cur = self._x("INSERT INTO fairbot_trades (ts, mode, cid, token, question, coin, outcome, side, kind, entry_kind, price, shares, usd, fee, "
+                      "fv, entry, realized, oid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      (now, mode, c["cid"], token, c["question"], c["coin"], outcome, side, kind, entry_kind, price, shares,
+                       shares * price, fee_usd, fv, entry, realized, oid))
+        if kind in ("Maker", "Taker"):  # (1.543) the mid +1h and +24h later, for the markout
+            self._x("INSERT OR IGNORE INTO fairbot_markouts (trade_id, mode, ts, cid, token, coin, expiry, side, kind, price, shares, fee) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (cur.lastrowid, mode, now, c["cid"], token, c["coin"], c.get("expiry"), side, kind, price, shares, fee_usd))
         self._pcache.clear()
         return realized
 
@@ -605,6 +654,20 @@ class FairBot:
                 self.settle(t)
             self.risk(t)
             self.evaluate(clock(), clock=None if now is not None else time.time)
+            t = clock()
+            if self._get("card_b_since") is None:  # (1.543: the card and the gate count from the first pass)
+                self._put("card_b_since", t)
+            if self._get("gate_since") is None and self.mode == "paper":
+                self._put("gate_since", t)
+                self._put("gate_equity0", self.day_pnl(t)["equity"])
+        if t - self._markout_at >= MARKOUT_EVERY:
+            self._markout_at = t
+            try:
+                self.markouts(t)
+                with self.lock:
+                    self.taker_card(t, act=True)
+            except Exception as e:
+                self.last_error = f"markouts: {e}"[:200]
 
     def _restart(self, now):
         """After a restart: paper quotes forgotten; live ones read (what was taken recorded) and cancelled."""
@@ -686,10 +749,10 @@ class FairBot:
                 self._cancel_market(cid, now)
                 continue
             ready.append((cid, c, fv))
-        # (1.540) the maker's buys only in the top max_quoted markets that may be bought: the tightest Yes book, then the
-        #  deepest; every market keeps its sales of what is held
-        top = sorted((x for x in ready if self.buyable(x[1], x[2])), key=lambda x: (self._spread(x[1]), -(x[1].get("liquidity") or 0.0)))
-        quoted = {x[0] for x in top[:self.max_quoted]}
+        # (1.543, the advisor's B) the maker's buys only in max_quoted markets: of those eligible (quotable), the most
+        #  mispriced and deepest first, |FV - mid| * ln(1 + liquidity), at most QUOTE_PER_COIN a coin and QUOTE_PER_EXPIRY a
+        #  coin's expiry; every market keeps its sales of what is held
+        quoted, capped, per_coin, per_exp = self.pick_quoted(ready)
         for cid, c, fv in ready:
             row = self.rows[cid]
             if clock is not None:
@@ -706,8 +769,8 @@ class FairBot:
                 self._apply(c, slot, want[slot], fv, now)
             if c["kind"] in BARRIERS and not ALLOW_BARRIERS:
                 row["note"] = "barrier"
-            elif cid not in quoted and self.buyable(c, fv):
-                row["note"] = "not_top"
+            elif self.buyable(c, fv) and cid not in quoted:
+                row["note"] = self.why_not_quoted(c, fv) or ("cap" if cid in capped else "not_top")
             elif not self.buyable(c, fv):
                 row["note"] = "band"
             for slot in ("bid", "ask"):
@@ -719,6 +782,39 @@ class FairBot:
     def buyable(self, c, fv):
         """A new buy may be made here: inside the band, and not a one-touch barrier while they are off."""
         return fv is not None and MIN_FV <= fv <= MAX_FV and (ALLOW_BARRIERS or c["kind"] not in BARRIERS)
+
+    def why_not_quoted(self, c, fv):
+        """None when the market may carry a maker buy (after buyable), else why not: "thin" / "tight" / "no_mid"."""
+        mid = self._mid(c["yes"])
+        if mid is None:
+            return "no_mid"
+        if (c.get("liquidity") or 0.0) < QUOTE_MIN_LIQUIDITY:
+            return "thin"
+        if self._spread(c) < QUOTE_MIN_SPREAD - 1e-9:
+            return "tight"
+        if abs(fv - mid) > MAX_GAP:
+            return "gap"
+        return None
+
+    def quote_score(self, c, fv):
+        return abs(fv - self._mid(c["yes"])) * math.log1p(c.get("liquidity") or 0.0)
+
+    def pick_quoted(self, ready):
+        """(quoted cids, the eligible ones left out by a cap, per coin, per (coin, expiry))."""
+        elig = [x for x in ready if self.buyable(x[1], x[2]) and self.why_not_quoted(x[1], x[2]) is None]
+        elig.sort(key=lambda x: (-self.quote_score(x[1], x[2]), x[0]))
+        quoted, capped, per_coin, per_exp = set(), set(), {}, {}
+        for cid, c, fv in elig:
+            if len(quoted) >= self.max_quoted:
+                break
+            k = (c["coin"], c["expiry"])
+            if per_coin.get(c["coin"], 0) >= QUOTE_PER_COIN or per_exp.get(k, 0) >= QUOTE_PER_EXPIRY:
+                capped.add(cid)
+                continue
+            quoted.add(cid)
+            per_coin[c["coin"]] = per_coin.get(c["coin"], 0) + 1
+            per_exp[k] = per_exp.get(k, 0) + 1
+        return quoted, capped, per_coin, per_exp
 
     def _spread(self, c):
         bid, ask = self._best(c["yes"])
@@ -873,8 +969,12 @@ class FairBot:
     # --- Mode B ---
     def _taker(self, c, fv, now):
         """A buy at the ask when it is under FV by the edge and the fee (Yes, or No when the Yes bid is that far over FV);
-        a sale of the Yes held into the bid when the bid is that far over. Then the maker's sale is placed at once."""
-        if not self.entries_ok(c["coin"], now):
+        a sale of the Yes held into the bid when the bid is that far over. Then the maker's sale is placed at once.
+        (1.543) Never once Mode B's card failed, nor on a Deribit read older than TAKER_IV_AGE."""
+        if not self.entries_ok(c["coin"], now) or not self.taker_on:
+            return False
+        iv = self.iv.get(c["coin"])
+        if not iv or now - iv["ts"] > TAKER_IV_AGE:
             return False
         yb = self._best(c["yes"])[0]
         held = self._pos(c["yes"])
@@ -1206,6 +1306,209 @@ class FairBot:
                     except Exception as e:
                         self.last_error = f"redeem: {e}"[:200]
 
+    # --- (1.543) the markouts, Mode B's card, the paper gate ---
+    @property
+    def taker_on(self):
+        return self._get("taker_on", True) is not False
+
+    def _settled_value(self, cid, token):
+        """The token's settlement value (1 / 0) once Gamma shows the market closed at 1 / 0, else None."""
+        try:
+            ms = self.http(f"{GAMMA}/markets?condition_ids={cid}", timeout=15) or []
+        except Exception:
+            return None
+        m = ms[0] if ms else None
+        prices = _js((m or {}).get("outcomePrices")) or []
+        if not m or not m.get("closed") or len(prices) != 2:
+            return None
+        try:
+            yes = float(prices[0])
+        except (TypeError, ValueError):
+            return None
+        if yes not in (0.0, 1.0):
+            return None
+        toks = _js(m.get("clobTokenIds")) or []
+        return yes if not toks or str(toks[0]) == str(token) else 1 - yes
+
+    def _history_mid(self, token, at):
+        """The CLOB price history's point nearest to at (within 10 minutes), else None."""
+        try:
+            h = (self.http(f"{CLOB}/prices-history?market={token}&startTs={int(at - 600)}&endTs={int(at + 600)}&fidelity=1",
+                           timeout=15) or {}).get("history") or []
+        except Exception:
+            return None
+        if not h:
+            return None
+        best = min(h, key=lambda x: abs(float(x["t"]) - at))
+        return float(best["p"]) if abs(float(best["t"]) - at) <= 600 else None
+
+    def markouts(self, now):
+        """Each Maker / Taker fill's mid of its token +1h and +24h later: the book's mid when the moment is fresh, the
+        settlement value when the market expired first, the price history when the moment was missed (a restart)."""
+        reads = 0
+        settled = {}
+        for h, col in MARKOUTS:
+            rows = self._q(f"SELECT trade_id, cid, token, expiry, ts FROM fairbot_markouts WHERE mid_{col} IS NULL AND ts + ? <= ? "
+                           "ORDER BY ts LIMIT 200", (h, now))
+            for tid, cid, token, expiry, ts in rows:
+                at = ts + h
+                mid = src = None
+                if expiry and at >= expiry:
+                    if now < expiry + 300:
+                        continue
+                    if (cid, token) not in settled:
+                        if reads >= MARKOUT_HTTP:
+                            continue
+                        reads += 1
+                        settled[(cid, token)] = self._settled_value(cid, token)
+                    mid, src = settled[(cid, token)], "settle"
+                    if mid is None and now - expiry > 7 * 86400:
+                        mid, src = -1.0, "unknown"  # (never resolved in a week: given up, left out of every mean)
+                elif now - at <= MARKOUT_LIVE_WINDOW:
+                    b = self.books.get(token)
+                    if b and b.get("bids") and b.get("asks") and now - b.get("ts", 0) <= 60:
+                        mid, src = self._mid(token), "book"
+                    elif reads < MARKOUT_HTTP:
+                        reads += 1
+                        try:
+                            b = self.book_once(token)
+                        except Exception:
+                            b = None
+                        if b and b.get("bids") and b.get("asks"):
+                            mid, src = (b["bids"][0][0] + b["asks"][0][0]) / 2, "book"
+                if mid is None and src is None and now - at > MARKOUT_LIVE_WINDOW / 2 and reads < MARKOUT_HTTP:
+                    reads += 1
+                    mid, src = self._history_mid(token, at), "history"
+                    if mid is None and now - at > 3 * 86400:
+                        mid, src = -1.0, "unknown"
+                if mid is None:
+                    continue
+                self._x(f"UPDATE fairbot_markouts SET mid_{col}=?, at_{col}=?, src_{col}=? WHERE trade_id=?", (mid, now, src, tid))
+
+    @staticmethod
+    def markout_c(side, price, shares, fee, mid):
+        """Net markout in cents a share: a buy (mid - price - fee), a sale (price - mid - fee)."""
+        if mid is None or mid < 0:
+            return None
+        f = (fee or 0.0) / shares if shares else 0.0
+        return ((mid - price) if side == "BUY" else (price - mid)) * 100 - f * 100
+
+    def _markout_rows(self, mode, since=0.0, kind=None, side=None):
+        cols = ("trade_id", "ts", "coin", "expiry", "side", "kind", "price", "shares", "fee", "mid_1h", "mid_24h")
+        sql = f"SELECT {', '.join(cols)} FROM fairbot_markouts WHERE mode=? AND ts>=?"
+        args = [mode, since]
+        if kind:
+            sql += " AND kind=?"
+            args.append(kind)
+        if side:
+            sql += " AND side=?"
+            args.append(side)
+        out = []
+        for r in self._q(sql + " ORDER BY ts", tuple(args)):
+            x = dict(zip(cols, r))
+            x["m_1h"] = self.markout_c(x["side"], x["price"], x["shares"], x["fee"], x["mid_1h"])
+            x["m_24h"] = self.markout_c(x["side"], x["price"], x["shares"], x["fee"], x["mid_24h"])
+            out.append(x)
+        return out
+
+    @staticmethod
+    def _boot_low(rows, key, n=B_BOOT, q=0.10, seed=1543):
+        """The cluster bootstrap's lower bound (the q quantile) of the mean of key, the (coin, expiry) clusters resampled."""
+        import random
+        cl = {}
+        for x in rows:
+            if x[key] is not None:
+                cl.setdefault((x["coin"], x["expiry"]), []).append(x[key])
+        groups = list(cl.values())
+        if len(groups) < 2:
+            return None
+        rnd = random.Random(seed)
+        means = []
+        for _ in range(n):
+            pick = [groups[rnd.randrange(len(groups))] for _ in groups]
+            vals = [v for g in pick for v in g]
+            means.append(sum(vals) / len(vals))
+        means.sort()
+        return means[int(q * n)]
+
+    def markout_summary(self, mode=None, since=0.0):
+        """By Maker / Taker and side: n and the mean net markout (cents) at +1h and +24h."""
+        mode = mode or self.mode
+        out = {}
+        for x in self._markout_rows(mode, since):
+            g = out.setdefault(f"{x['kind']} {x['side']}", {"fills": 0, "n_1h": 0, "sum_1h": 0.0, "n_24h": 0, "sum_24h": 0.0})
+            g["fills"] += 1
+            for col in ("1h", "24h"):
+                if x["m_" + col] is not None:
+                    g["n_" + col] += 1
+                    g["sum_" + col] += x["m_" + col]
+        for g in out.values():
+            for col in ("1h", "24h"):
+                s = g.pop("sum_" + col)
+                g["mean_" + col] = round(s / g["n_" + col], 2) if g["n_" + col] else None
+        return out
+
+    def taker_card(self, now, act=False):
+        """Mode B's card (the advisor's A, set 10.12.2026 before its data). act: a fail turns Mode B off for good."""
+        since = self._get("card_b_since") or now
+        rows = self._markout_rows(self.mode, since, kind="Taker", side="BUY")
+        m1 = [x["m_1h"] for x in rows if x["m_1h"] is not None]
+        m24 = [x["m_24h"] for x in rows if x["m_24h"] is not None]
+        mean1 = sum(m1) / len(m1) if m1 else None
+        mean24 = sum(m24) / len(m24) if m24 else None
+        expiries = len({x["expiry"] for x in rows if x["m_1h"] is not None})
+        full = len(m1) >= B_PASS_N and len(m24) >= B_PASS_N
+        lo1 = self._boot_low(rows, "m_1h") if full else None
+        lo24 = self._boot_low(rows, "m_24h") if full else None
+        checks = [{"k": "n", "ok": full, "v": min(len(m1), len(m24))}, {"k": "expiries", "ok": expiries >= B_EXPIRIES, "v": expiries},
+                  {"k": "mean_1h", "ok": mean1 is not None and mean1 > B_PASS_1H, "v": None if mean1 is None else round(mean1, 2)},
+                  {"k": "mean_24h", "ok": mean24 is not None and mean24 > B_PASS_24H, "v": None if mean24 is None else round(mean24, 2)},
+                  {"k": "low_1h", "ok": lo1 is not None and lo1 > 0, "v": None if lo1 is None else round(lo1, 2)},
+                  {"k": "low_24h", "ok": lo24 is not None and lo24 > 0, "v": None if lo24 is None else round(lo24, 2)}]
+        if len(m1) >= B_FAIL_N and mean1 < 0:
+            verdict = "no"
+        elif all(c["ok"] for c in checks):
+            verdict = "go"
+        else:
+            verdict = "collecting" if rows else "waiting"
+        if act and verdict == "no" and self.taker_on:
+            self._put("taker_on", False)
+            self._put("taker_off_at", now)
+            self._put("taker_off_why", f"{len(m1)} קניות טייקר, markout ממוצע אחרי שעה {mean1:+.2f}¢")
+            self._alert("💠 FairBot: מצב B (טייקר) כובה לצמיתות",
+                        f"<p>כלל הכישלון של היועץ (נקבע מראש): {len(m1)} קניות טייקר, markout נטו ממוצע אחרי שעה {mean1:+.2f}¢ (מתחת ל-0). "
+                        "מעכשיו FairBot הוא מייקר בלבד.</p>")
+        return {"since": since, "taker_buys": len(rows), "n_1h": len(m1), "n_24h": len(m24), "verdict": verdict, "checks": checks,
+                "on": self.taker_on, "off_why": self._get("taker_off_why"), "off_at": self._get("taker_off_at"),
+                "rules": {"pass_n": B_PASS_N, "fail_n": B_FAIL_N, "expiries": B_EXPIRIES, "pass_1h_c": B_PASS_1H, "pass_24h_c": B_PASS_24H,
+                          "low": "cluster bootstrap 10th percentile (90% one-sided) > 0", "iv_age_s": TAKER_IV_AGE, "max_gap": MAX_GAP}}
+
+    def paper_gate(self, now):
+        """The advisor's D, the paper gate before any live stage (set 10.12.2026): never switches anything by itself."""
+        since = self._get("gate_since")
+        if since is None:
+            return {"verdict": "waiting", "since": None, "checks": [], "stage1": STAGE1}
+        days = (now - since) / 86400
+        rt = self._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode='paper' AND side='SELL' AND ts>=?", (since,))[0][0]
+        pnl = pct = None
+        if self.mode == "paper":
+            pnl = self.day_pnl(now)["equity"] - float(self._get("gate_equity0") or 0.0)
+            pct = pnl / self.bankroll * 100 if self.bankroll else None
+        dd = [d for d in (self._get("paper_dd_days", []) or []) if d >= self.day_of(since)]
+        checks = [{"k": "days", "ok": days >= GATE_DAYS, "v": round(days, 2)},
+                  {"k": "round_trips", "ok": rt >= GATE_ROUND_TRIPS, "v": rt},
+                  {"k": "pnl_pct", "ok": pct is not None and pct > GATE_PNL_PCT, "v": None if pct is None else round(pct, 2),
+                   "usd": None if pnl is None else round(pnl, 2)},
+                  {"k": "dd_days", "ok": len(dd) <= GATE_DD_DAYS, "v": len(dd)}]
+        if len(dd) > GATE_DD_DAYS:
+            verdict = "no"
+        elif all(c["ok"] for c in checks):
+            verdict = "go"
+        else:
+            verdict = "collecting"
+        return {"verdict": verdict, "since": since, "checks": checks, "stage1": STAGE1,
+                "rules": {"days": GATE_DAYS, "round_trips": GATE_ROUND_TRIPS, "pnl_pct": GATE_PNL_PCT, "dd_days": GATE_DD_DAYS}}
+
     # --- the controls ---
     def set_config(self, bankroll_usd=None, mode=None, now=None, max_quoted=None):
         now = now or time.time()
@@ -1303,6 +1606,7 @@ class FairBot:
                                  "cap": MAX_DEPLOYED_FRAC * B, "open_cap": MAX_OPEN_COST_FRAC * B},
                     "quoted_buys": len({k[1] for k in self.orders if k[0] == mode and self.orders[k]["side"] == "BUY"}),
                     "paper_since": self._get("paper_since"),
+                    "taker": self.taker_card(now), "gate": self.paper_gate(now), "markouts": self.markout_summary(mode),
                     "resting": sum(1 for k in self.orders if k[0] == mode),
                     "markets": rows, "trades": closed, "fills": fills, "daily": daily,
                     "wallet": self._wallet(),
@@ -1313,4 +1617,7 @@ class FairBot:
                               "net_delta": NET_DELTA, "daily_dd": DAILY_DD, "spot_stale_s": SPOT_STALE, "poll_s": POLL,
                               "min_days": MIN_DAYS, "max_days": MAX_DAYS, "min_liquidity": MIN_LIQUIDITY, "max_gap": MAX_GAP,
                               "min_fv": MIN_FV, "max_fv": MAX_FV, "max_deployed": MAX_DEPLOYED_FRAC, "max_open_cost": MAX_OPEN_COST_FRAC,
-                              "allow_barriers": ALLOW_BARRIERS, "max_quoted": self.max_quoted}}
+                              "allow_barriers": ALLOW_BARRIERS, "max_quoted": self.max_quoted,
+                              "quote_min_liquidity": QUOTE_MIN_LIQUIDITY, "quote_min_spread": QUOTE_MIN_SPREAD,
+                              "quote_per_coin": QUOTE_PER_COIN, "quote_per_expiry": QUOTE_PER_EXPIRY, "taker_iv_age_s": TAKER_IV_AGE,
+                              "taker_on": self.taker_on}}

@@ -8170,8 +8170,9 @@ function neonRender() {
   const kill = St.kill ? `<div class="a-banner" style="margin:8px 0 0">🛑 <b>${esc(St.kill_why || "")}</b> (${when(St.kill_at)}). אין הוראות חדשות בכסף אמיתי עד שתאפס. <button class="btn small danger" data-neon-reset>אפס את המתג</button></div>` : "";
   const why = live && !St.kill && !D.can_buy ? `<p class="muted" style="margin:8px 0 0">לא קונה עכשיו: ${esc({ "no budget left": "אין תקציב פנוי (קבע תקציב)", "the day's cap": "הגיע לתקרה היומית", "the wallet isn't connected": "הארנק לא מחובר", "real money is stopped": "המסחר בכסף אמיתי עצור" }[D.can_buy_why] || D.can_buy_why || "")}</p>` : "";
   const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
-      <h2 style="margin:0;margin-inline-end:auto">💠 Neon · ארביטראז' מבני</h2>${chip}
-      ${live ? '<button class="btn" data-neon-mode="shadow">⏸ חזרה לצל</button>' : `<button class="btn primary" data-neon-mode="live" ${R.ready ? "" : "disabled title=\"המוכנות עוד לא עברה\""}>▶ לכסף אמיתי</button>`}</div>${kill}${why}
+      <h2 style="margin:0;margin-inline-end:auto">💠 Neon · ארביטראז' מבני</h2>${D.retired ? '<span class="chip">🗄 הוצאה משימוש</span>' : chip}
+      ${D.retired ? "" : live ? '<button class="btn" data-neon-mode="shadow">⏸ חזרה לצל</button>' : `<button class="btn primary" data-neon-mode="live" ${R.ready ? "" : "disabled title=\"המוכנות עוד לא עברה\""}>▶ לכסף אמיתי</button>`}</div>${kill}${why}
+    ${D.retired ? `<div class="a-banner" style="margin:10px 0 0">🗄 <b>אסטרטגיה 1 הוצאה משימוש (1.543), לפי התשובה של היועץ ובאישור שלך.</b> ב-7 ימים ו-15,503 סריקות לא נמצאה אף הזדמנות מעל 1.5¢, ובלי המרה של ה-SDK הכסף נשאר נעול עד ההכרעה. הסריקה עצרה; מה שהוחזק (אם יש) עוד מוכרע ונפדה. הנתונים נשארים כאן כתיעוד.</div>` : ""}
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px">
       <label>תקציב = ההפסד המקסימלי ($)<br><input id="neon-budget" type="number" min="0" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
       <label style="display:flex;gap:6px;align-items:center"><input id="neon-auto" type="checkbox" ${St.auto_live ? "checked" : ""}> לעבור לכסף אמיתי לבד כשהמוכנות עוברת</label>
@@ -8215,7 +8216,8 @@ function fairRender(el) {
   const KIND = { above: "מעל", below: "מתחת", reach_up: "נוגע ↑", reach_down: "נוגע ↓" };
   const SRC = { deribit: "Deribit", dvol: "DVOL", rv7d: "תנודתיות 7 ימים", binance: "Binance", coinbase: "Coinbase" };
   const NOTE = { stale: "ספוט ישן: ציטוטים בוטלו", no_iv: "אין תנודתיות", gap: "רחוק מדי מהמחיר: לא נוגעים", expired: "פג", kill: "עצור",
-    barrier: "שוק נגיעה (reach/dip): כבוי", band: "מחוץ לטווח 15¢–85¢", not_top: "לא בין השווקים המובילים: בלי קנייה" };
+    barrier: "שוק נגיעה (reach/dip): כבוי", band: "מחוץ לטווח 15¢–85¢", not_top: "לא בין השווקים המובילים: בלי קנייה",
+    thin: "נזילות מתחת ל-$2,000: בלי קנייה", tight: "ספר צפוף מ-2¢: בלי קנייה", cap: "התקרה למטבע / לתפוגה מלאה: בלי קנייה", no_mid: "אין ספר: בלי קנייה" };
   const feedChips = Object.entries(D.feeds).map(([c, f]) => `<span class="chip ${f.ok ? "good" : "bad"}" title="ספוט ${esc(SRC[f.spot_src] || f.spot_src || "–")}${f.spot_age == null ? "" : `, לפני ${Math.round(f.spot_age)} שנ׳`}">${f.ok ? "🟢" : "🔴"} ${c} ${f.spot == null ? "" : ltr(f.spot.toLocaleString("en-US", { maximumFractionDigits: 2 }))} · IV: ${esc(SRC[f.iv_src] || "–")}</span>`).join("");
   const kill = C.kill ? `<div class="a-banner" style="margin:10px 0 0">🛑 <b>${esc(C.kill_why || "")}</b> (${when(C.kill_at)}). כל הציטוטים בוטלו ואין כניסות חדשות. <button class="btn small danger" data-fb-reset>אפס את המתג</button></div>` : "";
   const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
@@ -8257,7 +8259,35 @@ function fairRender(el) {
       <tr><th>יום</th><th>ממומש</th><th>נטו היום</th><th>טריידים</th><th>הון</th></tr>
       ${D.daily.map((d) => `<tr><td>${esc(d.day)}</td><td class="${cls(d.realized)}">${signedUsd(d.realized)}</td><td class="${cls(d.net)}"><b>${signedUsd(d.net)}</b></td><td>${d.trades}</td><td>${usd(d.equity)}</td></tr>`).join("")}</table></div>`
       : '<p class="muted" style="margin:0">עוד אין.</p>'}</div>`;
-  setHtml(el, `${neonSubBar()}${ctl}${table}${trades}${daily}`);
+  // (1.543, the advisor's answers A and D: Mode B's card and the paper gate, set before their data)
+  const TK = D.taker, GT = D.gate, MO = D.markouts || {};
+  const vtxt = (v) => ({ waiting: "⏳ ממתין לנתונים", collecting: "⏳ אוסף נתונים", go: "✅ עבר", no: "❌ נכשל" }[v] || v);
+  const ck = (ok, t) => `<li>${ok ? "✅" : "⬜"} ${t}</li>`;
+  const cv = (arr, k) => (arr || []).find((x) => x.k === k) || {};
+  const cents = (v) => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "¢";
+  const takerCard = TK ? `<div class="card"><h2 style="margin:0 0 4px">⚡ מצב B (טייקר): ${vtxt(TK.verdict)}${TK.on ? "" : " · כבוי לצמיתות"}</h2>
+    <p class="help" style="margin:0 0 8px">הכלל של היועץ (נקבע לפני הנתונים), מאז ${when(TK.since)}: markout נטו (אחרי עמלת טייקר) של קניות טייקר, שעה ו-24 שעות אחרי.
+      טייקר רק כשהקריאה מ-Deribit טרייה מ-${TK.rules.iv_age_s} שניות, ופער עד ${c1(TK.rules.max_gap)}.</p>
+    <ul style="margin:0;padding-inline-start:18px">${ck(cv(TK.checks, "n").ok, `לפחות ${TK.rules.pass_n} קניות עם שני המדדים: <b>${cv(TK.checks, "n").v ?? 0}</b> (${TK.taker_buys} קניות עד עכשיו)`)}
+      ${ck(cv(TK.checks, "expiries").ok, `לפחות ${TK.rules.expiries} תפוגות שונות: <b>${cv(TK.checks, "expiries").v ?? 0}</b>`)}
+      ${ck(cv(TK.checks, "mean_1h").ok, `ממוצע אחרי שעה מעל +${TK.rules.pass_1h_c}¢: <b>${cents(cv(TK.checks, "mean_1h").v)}</b>`)}
+      ${ck(cv(TK.checks, "mean_24h").ok, `ממוצע אחרי 24 שעות מעל +${TK.rules.pass_24h_c}¢: <b>${cents(cv(TK.checks, "mean_24h").v)}</b>`)}
+      ${ck(cv(TK.checks, "low_1h").ok && cv(TK.checks, "low_24h").ok, `הגבול התחתון (bootstrap, 90%) מעל 0 בשניהם: <b>${cents(cv(TK.checks, "low_1h").v)} / ${cents(cv(TK.checks, "low_24h").v)}</b>`)}</ul>
+    <p class="muted" style="margin:8px 0 0">כישלון: אחרי ${TK.rules.fail_n} קניות, ממוצע של שעה מתחת ל-0 ← מצב B נכבה לצמיתות ו-FairBot ממשיך כמייקר בלבד.${TK.off_why ? ` <b>כובה ${when(TK.off_at)}: ${esc(TK.off_why)}</b>` : ""}</p></div>` : "";
+  const moRows = Object.entries(MO).map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g.fills}</td><td>${g.n_1h}</td><td class="${cls(g.mean_1h)}">${cents(g.mean_1h)}</td><td>${g.n_24h}</td><td class="${cls(g.mean_24h)}">${cents(g.mean_24h)}</td></tr>`).join("");
+  const moCard = `<div class="card"><h2 style="margin:0 0 8px">📏 Markout: מה קרה למחיר אחרי כל מילוי</h2>${moRows ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
+      <tr><th>סוג</th><th>מילויים</th><th>נמדדו אחרי שעה</th><th>ממוצע שעה</th><th>נמדדו אחרי 24 שעות</th><th>ממוצע 24 שעות</th></tr>${moRows}</table></div>` : '<p class="muted" style="margin:0">עוד אין מילויים שנמדדו.</p>'}
+    <p class="help" style="margin:8px 0 0">בסנטים למניה, אחרי עמלה: לקנייה, אמצע השוק אחרי הזמן פחות המחיר ששולם; למכירה, להפך. חיובי = המחיר הלך לטובתנו.</p></div>`;
+  const S1 = GT && GT.stage1;
+  const gateCard = GT ? `<div class="card"><h2 style="margin:0 0 4px">🚦 השער מנייר לכסף אמיתי: ${vtxt(GT.verdict)}</h2>
+    <p class="help" style="margin:0 0 8px">הכלל של היועץ, מאז ${when(GT.since)}. גם כשהשער עובר, שום דבר לא עובר לכסף אמיתי בלי האישור שלך.</p>
+    ${GT.checks && GT.checks.length ? `<ul style="margin:0;padding-inline-start:18px">${ck(cv(GT.checks, "days").ok, `לפחות ${GT.rules.days} ימים: <b>${cv(GT.checks, "days").v}</b>`)}
+      ${ck(cv(GT.checks, "round_trips").ok, `לפחות ${GT.rules.round_trips} עסקאות סגורות: <b>${cv(GT.checks, "round_trips").v}</b>`)}
+      ${ck(cv(GT.checks, "pnl_pct").ok, `רווח נטו מעל ${GT.rules.pnl_pct}% מהתיק: <b>${cv(GT.checks, "pnl_pct").v == null ? "–" : cv(GT.checks, "pnl_pct").v + "%"}</b> (${signedUsd(cv(GT.checks, "pnl_pct").usd)})`)}
+      ${ck(cv(GT.checks, "dd_days").ok, `לכל היותר ${GT.rules.dd_days} יום שבו כסף אמיתי היה נעצר: <b>${cv(GT.checks, "dd_days").v}</b>`)}</ul>` : '<p class="muted" style="margin:0">מתחיל בסבב הראשון של 1.543.</p>'}
+    ${S1 ? `<p class="muted" style="margin:8px 0 0">השלב הבא (רק באישור שלך, עוד לא בנוי): ${usd(S1.bankroll)} אמיתיים, מייקר בלבד, ${S1.max_quoted} שווקים, ונייר במקביל על אותם שווקים.
+      עצירה: הפסד של ${usd(S1.kill_loss)}, או אחרי ${S1.kill_after_fills} מילויים פער markout מול הנייר מתחת ל-${S1.kill_gap_c}¢. הגדלה ל-${usd(S1.promote_to)}: אחרי ${S1.promote_after_fills} מילויים, רווח חיובי ופער קטן מ-${S1.promote_gap_c}¢.</p>` : ""}</div>` : "";
+  setHtml(el, `${neonSubBar()}${ctl}${takerCard}${gateCard}${moCard}${table}${trades}${daily}`);
 }
 document.addEventListener("click", async (e) => {
   const sv = e.target.closest("[data-fb-save]"), md = e.target.closest("[data-fb-mode]"), kl = e.target.closest("[data-fb-kill]"), rs = e.target.closest("[data-fb-reset]");

@@ -23572,6 +23572,10 @@ class FairBotTest(unittest.TestCase):
             B = self._bot(tmp)
             B._put("max_quoted", 400)
             cs = []
+            # (the quoting's own filters and caps of 1.543 lifted here: this is about the capital caps)
+            patcher = mock.patch.multiple(F, QUOTE_PER_COIN=400, QUOTE_PER_EXPIRY=400, QUOTE_MIN_LIQUIDITY=0.0)
+            patcher.start()
+            self.addCleanup(patcher.stop)
             for j, coin in enumerate(("BTC", "ETH", "SOL")):  # (three coins, both ways: the coins' 15% would allow $540)
                 self._feed(B, coin=coin)
                 for c in self._many(B, 20, coin=coin):
@@ -23654,27 +23658,186 @@ class FairBotTest(unittest.TestCase):
             self.assertEqual(B.rows["f1"]["note"], "band")
             self.assertTrue(any(k[1] == "o1" for k in B.orders))
 
-    def test_maker_buys_in_the_top_markets_only_sales_everywhere(self):
+    def _priced(self, B, c, off=0.0, spread=0.02):
+        """The Yes book with its mid off FV by off (and the No book its mirror)."""
+        from polybot import fairbot as F
+        S = B.spot[c["coin"]]["price"]
+        fv = F.fair_value(S, c["strike"], (c["expiry"] - self.NOW) / F.YEAR, 0.6, c["kind"])
+        m = round(fv + off, 3)
+        B.books[c["yes"]] = {"bids": [(round(m - spread / 2, 3), 500)], "asks": [(round(m + spread / 2, 3), 500)], "ts": self.NOW}
+        B.books[c["no"]] = {"bids": [(round(1 - m - spread / 2, 3), 500)], "asks": [(round(1 - m + spread / 2, 3), 500)], "ts": self.NOW}
+        return fv
+
+    def test_quoted_markets_ranked_by_mispricing_and_depth_with_the_caps(self):
+        """1.543, the advisor's B: eligible = liquidity >= $2,000 and a Yes book >= 2c wide (besides the band, no barrier,
+        the 12c gap); ranked by |FV - mid| * ln(1 + liquidity); at most 4 a coin and 2 a coin's expiry; sales everywhere."""
         from polybot import fairbot as F
         with tempfile.TemporaryDirectory() as tmp:
             B = self._bot(tmp)
-            B._put("bankroll_usd", 100000.0)  # (so only the count binds)
+            B._put("bankroll_usd", 100000.0)
             self._feed(B)
-            cs = self._many(B, 20)
-            held = cs[-1]  # (a wide book: not in the top) with a position to sell
-            B.books[held["yes"]] = {"bids": [(0.30, 500)], "asks": [(0.70, 500)], "ts": self.NOW}
-            B._fill(held, held["yes"], "BUY", 0.45, 50, "Maker", self.NOW)
+            self._feed(B, S=3000.0, coin="ETH")
+            cs = []
+            for i in range(9):  # BTC: three expiries, three markets each, the mispricing growing with i
+                c = self._c(f"b{i}", K=100000.0 + 300 * (i % 3), days=2 + i // 3)
+                B.markets[c["cid"]] = c
+                self._priced(B, c, off=-0.002 * (i + 1), spread=0.02)
+                cs.append(c)
+            for i in range(3):
+                c = self._c(f"e{i}", coin="ETH", K=3000.0 + 10 * i, days=2 + i)
+                B.markets[c["cid"]] = c
+                self._priced(B, c, off=-0.01, spread=0.03)
+            thin = self._c("thin", K=100100.0)
+            thin["liquidity"] = 1500.0
+            tight = self._c("tight", K=99900.0)
+            for c in (thin, tight):
+                B.markets[c["cid"]] = c
+            self._priced(B, thin, off=-0.025)
+            self._priced(B, tight, off=-0.025, spread=0.01)
             B.evaluate(self.NOW)
-            buy_mkts = {k[1] for k, o in B.orders.items() if o["side"] == "BUY"}
-            self.assertLessEqual(len(buy_mkts), F.MAX_QUOTED_MARKETS)
-            self.assertEqual(len(buy_mkts), F.MAX_QUOTED_MARKETS)
-            self.assertNotIn(held["cid"], buy_mkts)
-            self.assertTrue(any(o["side"] == "SELL" and o["cid"] == held["cid"] for o in B.orders.values()))
-            self.assertEqual(B.rows[cs[-2]["cid"]]["note"], "not_top") if cs[-2]["cid"] not in buy_mkts else None
-            # configurable
+            buys = {o["cid"] for o in B.orders.values() if o["side"] == "BUY"}
+            self.assertNotIn("thin", buys)
+            self.assertNotIn("tight", buys)
+            self.assertEqual((B.rows["thin"]["note"], B.rows["tight"]["note"]), ("thin", "tight"))
+            btc = sorted(x for x in buys if x.startswith("b"))
+            self.assertEqual(len(btc), F.QUOTE_PER_COIN)  # (9 eligible, 4 a coin)
+            by_exp = {}
+            for x in btc:
+                e = B.markets[x]["expiry"]
+                by_exp[e] = by_exp.get(e, 0) + 1
+            self.assertLessEqual(max(by_exp.values()), F.QUOTE_PER_EXPIRY)
+            # the most mispriced first: b8 and b7 (the last expiry), then b5 and b4; b6 capped by its expiry
+            self.assertEqual(btc, ["b4", "b5", "b7", "b8"])
+            self.assertEqual(B.rows["b6"]["note"], "cap")
+            self.assertEqual({x for x in buys if x.startswith("e")}, {"e0", "e1", "e2"})
+            # a held position in a market not quoted still gets its sale
+            B._fill(cs[0], cs[0]["yes"], "BUY", 0.45, 50, "Maker", self.NOW)
+            B.evaluate(self.NOW + 1)
+            self.assertTrue(any(o["side"] == "SELL" and o["cid"] == "b0" for o in B.orders.values()))
+            self.assertNotIn("b0", {o["cid"] for o in B.orders.values() if o["side"] == "BUY"})
+            # the count is still configurable
             B.set_config(max_quoted=3)
             B.evaluate(self.NOW + 60)
-            self.assertLessEqual(len({k[1] for k, o in B.orders.items() if o["side"] == "BUY"}), 3)
+            self.assertLessEqual(len({o["cid"] for o in B.orders.values() if o["side"] == "BUY"}), 3)
+
+    def test_the_taker_needs_a_fresh_deribit_read_and_a_gap_under_12c(self):
+        """1.543, the advisor's A: no taker action on a Deribit read older than 15 s; a market over 12c from FV is left."""
+        from polybot import fairbot as F
+        def http(url, body=None, timeout=30):  # (the paper taker reads the book a moment later)
+            tok = url.split("token_id=")[-1]
+            b = B.books[tok]
+            return {"bids": [{"price": str(p), "size": str(z)} for p, z in b["bids"]],
+                    "asks": [{"price": str(p), "size": str(z)} for p, z in b["asks"]]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp, http=http)
+            c = self._c()
+            B.markets = {"c1": c}
+            self._feed(B)
+            B.iv["BTC"]["ts"] = self.NOW - 20
+            fv = self._priced(B, c, off=-0.08, spread=0.02)
+            self.assertFalse(B._taker(c, fv, self.NOW))
+            B.iv["BTC"]["ts"] = self.NOW - 5
+            self.assertTrue(B._taker(c, fv, self.NOW))
+            self.assertIn("c1y", B.positions())
+            c2 = self._c("c2", K=100500.0)
+            B.markets["c2"] = c2
+            self._priced(B, c2, off=-0.13)
+            B.evaluate(self.NOW + 10)
+            self.assertEqual(B.rows["c2"]["note"], "gap")
+            self.assertEqual(F.MAX_GAP, 0.12)
+
+    def test_markouts_and_mode_b_card_a_fail_turns_the_taker_off_for_good(self):
+        """1.543, the advisor's A, set before its data: each fill's mid +1h / +24h; at >= 30 taker buys a mean +1h
+        markout under 0 turns Mode B off for good (a mail); >= 40 over >= 5 expiries over the bars: pass."""
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            B._put("card_b_since", self.NOW - 1)
+            self._feed(B)
+            cs = [self._c(f"m{i}", K=100000.0 + 100 * i, days=3 + i % 6) for i in range(30)]
+            for c in cs:
+                B.markets[c["cid"]] = c
+                B._fill(c, c["yes"], "BUY", 0.50, 10, "Taker", self.NOW, fee_usd=0.05)
+            B._fill(cs[0], cs[0]["yes"], "SELL", 0.52, 10, "Maker", self.NOW)
+            later = self.NOW + 3600 + 5
+            for c in cs:  # (the mid an hour later: 0.49, one cent under what was paid)
+                B.books[c["yes"]] = {"bids": [(0.48, 100)], "asks": [(0.50, 100)], "ts": later}
+            B.markouts(later)
+            rows = B._markout_rows("paper", kind="Taker", side="BUY")
+            self.assertEqual(len(rows), 30)
+            self.assertAlmostEqual(rows[0]["m_1h"], (0.49 - 0.50) * 100 - 0.5, places=6)  # (and the fee, 0.5c a share)
+            mk = [x for x in B._markout_rows("paper", kind="Maker")][0]
+            self.assertAlmostEqual(mk["m_1h"], (0.52 - 0.49) * 100, places=6)  # (a sale: price - mid)
+            self.assertEqual(B.markout_summary()["Taker BUY"]["n_1h"], 30)
+            card = B.taker_card(later, act=True)
+            self.assertEqual(card["verdict"], "no")
+            self.assertFalse(B.taker_on)
+            self.assertTrue(any("טייקר" in m for m in B.mails))
+            fv = self._priced(B, cs[1], off=-0.08)
+            self.assertFalse(B._taker(cs[1], fv, self.NOW))  # (off for good: even a fresh, big edge)
+            self.assertFalse(B.state(later)["rules"]["taker_on"])
+
+        with tempfile.TemporaryDirectory() as tmp:  # a pass: 40 buys over 5 expiries, the bars and the bootstrap's floor
+            B = self._bot(tmp)
+            B._put("card_b_since", self.NOW - 1)
+            for i in range(40):
+                c = self._c(f"p{i}", K=100000.0 + 100 * i, days=3 + i % 5)
+                B._fill(c, c["yes"], "BUY", 0.50, 10, "Taker", self.NOW)
+            B._x("UPDATE fairbot_markouts SET mid_1h = 0.52 + (trade_id % 3) * 0.005, mid_24h = 0.515")
+            card = B.taker_card(self.NOW + 90000, act=True)
+            self.assertEqual(card["verdict"], "go")
+            self.assertTrue(B.taker_on)
+
+    def test_a_markout_past_the_expiry_is_the_settlement_value(self):
+        from polybot import fairbot as F
+
+        def http(url, body=None, timeout=30):
+            if "condition_ids=s1" in url:
+                return [{"closed": True, "outcomePrices": '["1", "0"]', "clobTokenIds": '["s1y", "s1n"]'}]
+            raise AssertionError(url)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp, http=http)
+            c = self._c("s1", days=0.5)
+            B._fill(c, "s1y", "BUY", 0.70, 10, "Maker", self.NOW)
+            B.markouts(self.NOW + 86400 + 10)  # (the 1h moment missed, before the expiry: the history (none in the test); the 24h: settled)
+            r = B._q("SELECT mid_24h, src_24h FROM fairbot_markouts")[0]
+            self.assertEqual(r, (1.0, "settle"))
+
+    def test_the_paper_gate_never_switches_anything(self):
+        """1.543, the advisor's D: >= 7 days, >= 100 closed round trips, net > +1.5%, <= 1 day the live bot would have
+        stopped on; its verdict is only shown."""
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            since = self.NOW - 8 * 86400
+            B._put("gate_since", since)
+            B._put("gate_equity0", 600.0)
+            c = self._c()
+            for i in range(100):
+                B._x("INSERT INTO fairbot_trades (ts, mode, cid, token, side, kind, price, shares, realized) VALUES (?, 'paper', 'c1', 'c1y', "
+                     "'SELL', 'Maker', 0.5, 1, 0.1)", (since + 60 + i,))
+            g = B.paper_gate(self.NOW)
+            self.assertEqual(g["verdict"], "go")  # ($10 = 1.67%)
+            self.assertEqual(B.mode, "paper")
+            B._put("paper_dd_days", [B.day_of(since + 86400), B.day_of(since + 3 * 86400)])
+            self.assertEqual(B.paper_gate(self.NOW)["verdict"], "no")
+
+    def test_strategy_one_is_retired_its_sweep_kept(self):
+        """1.543, the advisor's E on the owner's word: no scan, no poll, no promotion, no live switch; the sweep stays."""
+        import sqlite3, threading, types
+        from polybot import arb
+        tests = types.SimpleNamespace(db=sqlite3.connect(":memory:", check_same_thread=False), lock=threading.RLock(), trader=None)
+        A = arb.Arb(tests)
+        A.refresh = lambda now: (_ for _ in ()).throw(AssertionError("a retired scanner refreshed"))
+        A.poll = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a retired scanner polled"))
+        swept = []
+        A.sweep = lambda now: swept.append(now)
+        A.tick(self.NOW)
+        self.assertEqual(len(swept), 1)
+        self.assertTrue(A.view(self.NOW)["retired"])
+        self.assertIn("error", A.neon_set(mode="live", now=self.NOW))
+        self.assertEqual(A.neon()["mode"], "shadow")
 
     def test_the_paper_starts_fresh_once_the_old_record_kept(self):
         from polybot import fairbot as F
@@ -23728,6 +23891,13 @@ class FairBotTest(unittest.TestCase):
             self.assertIn("advisor/2026-12-10-team-to-advisor.md", names)
             self.assertIn("advisor/2026-12-10-team-to-advisor.md", z.read("README.md").decode())
             self.assertIn("Questions we'd like you to answer", z.read("advisor/2026-12-10-team-to-advisor.md").decode())
+            # (1.543) the advisor's answer, newest first, and the markouts he asked for
+            self.assertEqual(S["advisor_letters"][0], "2026-12-10b-advisor-to-team.md")
+            self.assertIn("advisor/2026-12-10b-advisor-to-team.md", names)
+            mo = z.read("strategy2_fairbot/fairbot_markouts.csv").decode().splitlines()
+            self.assertEqual(len(mo), 3)
+            self.assertIn("markout_1h_c", mo[0])
+            self.assertEqual(R["markouts"]["Taker BUY"]["fills"], 1)
             self.assertEqual([k for k in S["strategy1_arb"] if k.endswith("_error")], [])
             self.assertEqual(S["strategy1_arb"]["view"]["mode"], "shadow")
 
@@ -23755,6 +23925,7 @@ class FairBotTest(unittest.TestCase):
             self._feed(B)
             self._books(B, c, fv)
             B.books["c1y"]["asks"] = [(cheap, 30), (round(fv + 0.05, 2), 500)]
+            B.books["c1y"]["bids"] = [(round(fv - 0.12, 2), 100)]  # (not crossed: the book as it is a moment later)
             B.evaluate(self.NOW)
             # Mode B: the cheap ask taken (30 shares: what the book had at or under the limit), the fee paid
             pos = B.positions()["c1y"]

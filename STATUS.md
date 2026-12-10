@@ -1,8 +1,37 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.542. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.543. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.543 (10.12.2026): the advisor's answers built in (the owner: "build these changes into the code")
+His letter is `polybot/advisor/2026-12-10b-advisor-to-team.md`, with the team's notes on how each point was built.
+1. A, FairBot's Mode B (taker): `MAX_GAP` 0.25 -> 0.12; no taker action on a Deribit read older than 15 s (Deribit is read
+   every 30 s, so about half the passes). Its card (set before its data, from 1.543's first pass; on the FairBot tab):
+   >= 40 taker buys over >= 5 expiries, net markout after the fee +1h > +1.5c AND +24h > +1.0c, each with the (coin,
+   expiry) cluster bootstrap's 10th percentile > 0: PASS. At >= 30 taker buys a mean +1h markout under 0: FAIL, and the
+   taker turns itself off for good (state `taker_on`, a mail); FairBot then runs as a maker only.
+2. B, the quoted markets: eligible = no barrier, FV 15c-85c, |FV - mid| <= 12c, liquidity >= $2,000, a Yes book >= 2c
+   wide; ranked by |FV - mid| * ln(1 + liquidity); at most 4 a coin and 2 a coin's expiry (12 in all). On 10.12, 37 of
+   the 44 markets in the band were eligible. A market left out says why (thin / tight / cap / not_top).
+3. C: barriers stay off. Not built: the calibration on 1-minute high/low candles (+-1.5c over >= 200 windows) and a
+   50-trade shadow markout (> +1.0c at +1h) before they can come back.
+4. D: the paper gate card (from 1.543's first pass, no reset): >= 7 days, >= 100 closed round trips, net > +1.5% of the
+   bankroll, <= 1 day the live bot would have stopped on. It never switches anything. Not built: Stage 1 ($100 live,
+   maker only, 6 markets, a parallel paper book on the same markets, hard kill -$15 or a live-vs-paper +1h markout gap
+   under -2c after 40 fills; $600 after 50 fills with P&L > 0 and the gap < 1.5c): it needs the owner's yes.
+5. E: strategy 1 (arb.py) retired, `ARB_RETIRED`: no scan, no poll, no promotion to live, no live switch; the hourly
+   sweep stays for anything held (nothing was). Its tab shows a banner; its code and tables stay as the record.
+6. Every FairBot maker / taker fill gets its token's mid +1h and +24h later (`fairbot_markouts`; the settlement value when
+   the market resolved first; the CLOB price history when the moment was missed); in the ZIP as
+   `strategy2_fairbot/fairbot_markouts.csv`, the summary by Maker / Taker in `summary.json`, and on the FairBot tab.
+Waits: Mode B's card and the paper gate fill with data; C's calibration and D's Stage 1 wait for a decision.
+
+## The Deribit pilot: sell early to lock profits? The team's research (10.12.2026, read only; nothing changed)
+The owner's idea: sell a position once in profit (X% or a price such as $0.70), free the money, enter again.
+Data: all 143 ladder signals (the pilot's own stream: drb_live = signals 129-143), their tokens' minute prices to
+the settlement, BTC/ETH minute prices from Deribit. Scripts and reports: the session's scratchpad `exit/`.
+The verdict is with the owner (see the chat of 10.12); nothing changes in real money without his yes.
 
 ## 1.542 (10.12.2026): the team's letters to the advisor travel in Neon's ZIP (the owner's ask, 10.12)
 The owner: what the team knows or wants to say to the outside advisor is written to him, and he is glad to have the
