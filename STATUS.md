@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.541. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.542. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.542 (10.12.2026): the team's letters to the advisor travel in Neon's ZIP (the owner's ask, 10.12)
+The owner: what the team knows or wants to say to the outside advisor is written to him, and he is glad to have the
+advisor challenged. The letters live in `polybot/advisor/*.md` (the name starts with the date); "מידע מלא ניאון💠"
+puts every one in the ZIP under `advisor/`, newest first, listed in its README. The first, 2026-12-10: what we found
+ourselves (the fill models optimistic 3-5x, SOL's volatility, the 85% cap's one-order leak, the markets left after the
+fixes, strategy 1's empty 48 h, paper never stopping) and questions A-E with his pass/fail numbers asked before the data.
+His answers go in as a new letter, checked against the data with the team first.
 
 ## 1.541 (10.12.2026): the maker's shadow card "A + B" (the owner's yes to the team's proposals A and B with rules C)
 In the lab only, never an order (control centre › 🔬 research, at the top; `?view=ab` on the research API):

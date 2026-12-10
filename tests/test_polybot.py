@@ -23724,6 +23724,10 @@ class FairBotTest(unittest.TestCase):
             self.assertEqual(R["by_market_kind"]["above"]["fills"], 2)
             self.assertAlmostEqual(R["realized"], 0.7, places=2)
             self.assertIn("Neon", z.read("README.md").decode())
+            # (the owner, 10.12.2026: the team's letters to the advisor travel in the ZIP)
+            self.assertIn("advisor/2026-12-10-team-to-advisor.md", names)
+            self.assertIn("advisor/2026-12-10-team-to-advisor.md", z.read("README.md").decode())
+            self.assertIn("Questions we'd like you to answer", z.read("advisor/2026-12-10-team-to-advisor.md").decode())
             self.assertEqual([k for k in S["strategy1_arb"] if k.endswith("_error")], [])
             self.assertEqual(S["strategy1_arb"]["view"]["mode"], "shadow")
 

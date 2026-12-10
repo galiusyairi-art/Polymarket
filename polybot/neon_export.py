@@ -35,6 +35,10 @@ TIMELINE = """\
 - 10.12.2026, 1.537 (the owner: "as long as we are not in real money, strategies 1+2 never stop and always enter
   trades"): in paper the -3% day no longer stops FairBot; the day is only counted (paper_dd_days). In real money the
   kill switch is as specified. Strategy 1 in the shadow never stopped (its kill switch only blocks real orders).
+- 10.12.2026, 1.540: the advisor's "FairBot Critical Risk & Pricing Fixes", as specified: the coin's cap counts only
+  same-direction resting buys, the 85% / 60% capital caps, the volatility at the strike, barriers off, the 15c-85c band,
+  maker buys in the top 12 markets; the paper restarted at $600 (the old record kept as mode "paper@1540").
+- 10.12.2026, 1.541: a buy is sized again as it is placed (the two quotes of a market could pass the 85% by one order).
 """
 
 
@@ -155,12 +159,13 @@ def readme(now, summary):
         "```",
         summary.get("strategy2_fairbot", {}).get("doc") or "",
         "```",
-        "## Questions worth an outside view",
-        "- FairBot uses the at-the-money volatility only: does the smile/skew explain the taker's buys of No on 'dip to'?",
-        "- In live, ~200-300 resting quotes at once: how many markets should be quoted, and which?",
-        "- Is the paper fill model (real prints, queue, latency) fair or optimistic for the maker side?",
-        "- Strategy 1: in days of scanning, how many opportunities survive a second with a net edge, and at what size?",
     ]
+    letters = summary.get("advisor_letters") or []
+    if letters:
+        lines += ["## Letters between the team and the advisor (`advisor/`, newest first)",
+                  "The owner (10.12.2026): what the team knows or wants to say to the advisor goes here; he is glad to have",
+                  "the advisor challenged. Read the newest first; it asks questions we would like answered.", ""]
+        lines += [f"- `advisor/{n}`" for n in letters]
     return "\n".join(lines) + "\n"
 
 
@@ -171,7 +176,7 @@ def build(engine, f, now=None):
     import polybot.fairbot as fb_mod
     A = engine.papertests.arbx
     F = engine.fairbot
-    summary = {"made": now, "version": _version()}
+    summary = {"made": now, "version": _version(), "advisor_letters": _letters()}
     s1 = {"doc": arb_mod.__doc__}
     for k, fn in (("view", A.view), ("neon", A.view_neon)):
         try:
@@ -210,6 +215,12 @@ def build(engine, f, now=None):
         summary["rows"] = counts
         z.writestr("summary.json", json.dumps(summary, ensure_ascii=False, indent=1, default=str))
         z.writestr("README.md", readme(now, summary))
+        for name in summary["advisor_letters"]:
+            try:
+                with open(os.path.join(ADVISOR_DIR, name), encoding="utf-8") as src:
+                    z.writestr("advisor/" + name, src.read())
+            except OSError:
+                pass
         for mod in (arb_mod, fb_mod):
             try:
                 with open(mod.__file__, encoding="utf-8") as src:
@@ -217,6 +228,17 @@ def build(engine, f, now=None):
             except OSError:
                 pass
     return counts
+
+
+ADVISOR_DIR = os.path.join(os.path.dirname(__file__), "advisor")
+
+
+def _letters():
+    """The letters between the team and the advisor (polybot/advisor/*.md), newest first (their names start with the date)."""
+    try:
+        return sorted((n for n in os.listdir(ADVISOR_DIR) if n.endswith(".md")), reverse=True)
+    except OSError:
+        return []
 
 
 def _version():
