@@ -2641,6 +2641,11 @@ class Engine:
         self.aiscan = AIScan(self.papertests, mail=lambda subject, body: self.notifier.send(subject, _shell(subject, body, None, subject)))
         self.notifier.atlas_mail = AtlasMail(self.notifier, self.atlas)  # its mails, on the notifier's loop
         self.papertests.arbx.mail = self.notifier.alert  # (1.534: 💠 Neon's kill switch and its move to real money, mailed)
+        # (1.535: 💠 Neon, strategy 2: FairBot, the crypto threshold markets at their fair value; paper unless the owner
+        #  switches it to real money; its own file)
+        from .fairbot import FairBot
+        self.fairbot = FairBot(os.path.join(os.path.dirname(cfg.db_path) or ".", "fairbot.sqlite"), trader=self.live,
+                               mail=self.notifier.alert)
         self._trade_buf = []  # the markets' trades waiting to be written (_flush_trades)
         self.trade_side_check = {k: 0 for k in ("BUY", "BUY_above", "BUY_below", "SELL", "SELL_above", "SELL_below")}
         self.rr_research = {}
@@ -2687,6 +2692,7 @@ class Engine:
             self.papertests.on_job = self.health.job
             self.papertests.start(self._stop)
             threading.Thread(target=self.aiscan.loop, args=(self._stop,), daemon=True, name="aiscan").start()
+            threading.Thread(target=self.fairbot.loop, args=(self._stop,), daemon=True, name="fairbot").start()
         # Learning runs the moment trades are settled (_settle); these timers are only the fallback.
         self._apply_final()  # (the final strategy's ways with real money, if the owner applied it)
         existing = bool(self.store.get_setting("smart_added"))  # (a system that ran before this start, not a new one)

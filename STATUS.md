@@ -1,8 +1,42 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.534. The owner is in Vienna. Polymarket pays the
+Last updated 10.12.2026, at version 1.535. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.535 (10.12.2026): 💠 Neon › two strategies; strategy 2 = FairBot, fair-value trading, in PAPER (the owner's spec, 10.12)
+The owner: "under Neon two tabs, strategy 1 (what we have) and strategy 2", strategy 2 = his spec "Polybot v1.508: FairBot"
+("again without the team, build it exactly as written"); then "if we need this or anything else for the strategies to
+work, do it; don't change anything, but understand what is needed to make it work".
+- **Where:** tab 💠 Neon › "אסטרטגיה 2" (strategy 1, the arbitrage, is "אסטרטגיה 1"). Title "FairBot (שווי הוגן)".
+  Files: `polybot/fairbot.py` (new, its own `fairbot.sqlite`), routes in `web.py`, its thread in `engine.py`, the UI.
+  Not touched: atlas, mentor, ibkr, papertests, arb, aiscan (it imports helpers from papertests and arb read-only).
+- **Routes:** GET `/api/fairbot/state`; POST `/api/fairbot/config` (bankroll_usd; mode live only with confirm);
+  POST `/api/fairbot/kill` (engage at once; reset only with confirm); research read: `/api/research/live?view=fairbot`.
+- **Feeds (every 5 s):** spot from Binance (the markets' resolution source), Coinbase when Binance can't be reached;
+  volatility from Deribit's option books (the at-the-money volatility of the market's expiry), DVOL, then the 7-day
+  realised volatility. The spot older than 15 s: that coin's quotes cancelled, no entry.
+- **Markets:** BTC/ETH/SOL, 1-30 days, liquidity >= $1,000, four exact wordings only (above / less than / reach / dip to)
+  with the description's Binance rule and the label's strike; measured 10.12: 355-365 markets.
+- **Engine:** Mode A maker (post-only, FV -/+ 2.5c, inventory skew 2c, replaced at a 1.5c move, untouched under 1c);
+  Mode B taker (ask under FV by 3.5c + fee: fill-and-kill, then a sale at FV + 0.5c); time stop 24 h; quarter-Kelly,
+  3% a trade, 8% a market, 15% net a coin; the day's P&L (realised + unrealised at the mid) under -3%: kill + mail.
+  Paper (the default) fills on the real books and the real prints (latency, the queue ahead). bankroll default $600.
+- **One deviation, to make it work (measured on live data, 10.12):** the spec gave SOL the 7-day realised volatility
+  (it took SOL to have no Deribit options). Realised 7-day was 123% (a crash week) against ~75-85% implied; on the
+  first live tick 20 of 27 taker trades were SOL bought on that gap and the -3% day stop tripped within a minute.
+  Deribit does list SOL options (the USDC book, 618 of them): SOL now reads them like BTC/ETH; realised stays the
+  fallback. After it: mean |FV - mid| 1.0-1.4c, 11 taker trades on the first tick, the day -$1.32, no trip.
+- **Open, for the owner before Live:**
+  1. The taker buys "No" on "dip to" markets (the at-the-money volatility ignores the skew: the market prices a crash
+     higher). Paper will show whether that pays.
+  2. ~225-300 resting quotes in paper. In Live each one is a real order, placed and replaced one by one: the 5 s loop
+     would take minutes. A cap on the markets quoted is needed before Live.
+  3. Binance answers 451 from the build machine (US); from Fly (Stockholm) it should answer; Coinbase covers it.
+- The header's red dots (Chainlink / Polymarket) and "last trade 10 days ago" are the old crypto rounds bot (real
+  money locked since 1.505); neither Neon strategy uses those streams.
+- Tests: FairBotTest (8): the formulas, the parser, anti-snipe and the stale feed, the net-delta cap, the -3% kill,
+  paper fills without the trader, the volatility sources, the routes. Full suite: 897 passed.
 
 ## 1.534 (10.12.2026): 💠 Neon, the arbitrage with real money once ready; the NegRisk safety filter (the owner's ask, 10.12)
 The owner: "Neon ... with real money, how much is mine to decide, a daily chart of profit or loss, a simple card of the trades

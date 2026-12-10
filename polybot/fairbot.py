@@ -1,0 +1,1193 @@
+"""💠 Neon, strategy 2: FairBot, oracle-anchored fair-value trading (1.535; the owner's spec "Polybot v1.508: FairBot",
+10.12.2026: "build it exactly as written").
+
+Polymarket's daily / weekly / monthly crypto price-threshold markets (BTC, ETH, SOL) priced in real time against the
+spot (Binance, the markets' own resolution source; Coinbase when Binance can't be reached) and the options' implied
+volatility (Deribit's free public API: the at-the-money volatility of the expiry, from its option book; its DVOL index,
+then the coin's own 7-day realised volatility as the fallbacks; SOL by its realised volatility):
+
+- the parser takes only four exact wordings ("above", "less than", "reach", "dip to"), with the resolution rules the
+  description must state (Binance, the coin's USDT pair, Close / High / Low) and the strike the outcome's own label
+  names; anything else is ignored;
+- fair_value(): the European digital for "above" / "below", the exact one-touch barrier for "reach" / "dip to";
+- Mode A, an informed maker (0% maker fee): post-only quotes FV -/+ the half spread, skewed by the inventory, never
+  crossing the book; replaced when FV moves 1.5c or more, left alone under 1c;
+- Mode B, an opportunistic taker: a fill-and-kill buy when the ask is under FV by the edge and the taker fee, then at
+  once a post-only sale at FV + 0.5c;
+- the time stop: a position held over 24 hours is offered at min(FV, best ask);
+- the risk: quarter-Kelly, at most 3% of the bankroll a trade and 8% a market, the net directional exposure of a coin
+  at most 15%, and the day's P&L under -3% trips the kill switch (every quote cancelled, no entry, a mail);
+- paper (the default) is filled against the real books and the real prints, with latency and the queue ahead; live
+  only by the owner's switch, with its confirmation.
+
+Its own database (fairbot.sqlite): fairbot_trades, fairbot_positions, fairbot_daily_pnl, fairbot_orders, fairbot_state.
+"""
+
+import datetime as dt
+import json
+import logging
+import math
+import re
+import sqlite3
+import threading
+import time
+import urllib.parse
+
+log = logging.getLogger("polybot.fairbot")
+
+COINS = ("BTC", "ETH", "SOL")
+NAMES = {"Bitcoin": "BTC", "Ethereum": "ETH", "Solana": "SOL"}
+BINANCE_SYM = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT"}
+TAGS = ("bitcoin", "ethereum", "solana")
+GAMMA = "https://gamma-api.polymarket.com"
+CLOB = "https://clob.polymarket.com"
+DATA = "https://data-api.polymarket.com"
+DERIBIT = "https://www.deribit.com/api/v2/public"
+BINANCE = "https://api.binance.com"
+COINBASE = "https://api.exchange.coinbase.com"
+YEAR = 365 * 86400
+
+# --- the feeds ---
+POLL = 5.0  # s: the loop (spot, books, fills, the evaluation)
+SPOT_STALE = 15.0  # s: a spot older than this: no entry, every quote of the coin cancelled
+IV_EVERY = 30.0  # s: Deribit's option book read again (a volatility doesn't move in 5 s; ~1 MB a read)
+IV_STALE = 600.0  # s: older than this, the fallback
+RV_EVERY = 600.0  # s: the 7-day realised volatility
+FIND_EVERY = 600.0  # s: the markets found again
+TRADES_EVERY = 10.0  # s: the prints read for the paper quotes
+TRADES_PER_ROUND = 20  # markets' prints read a round, in turn (each read gives its last 100, by their time: none lost)
+SETTLE_EVERY = 300.0
+BINANCE_RETRY = 60.0
+# --- the markets ---
+MIN_DAYS, MAX_DAYS = 1.0, 30.0
+MIN_LIQUIDITY = 1000.0  # $: Gamma's liquidity of the market
+MIN_FV, MAX_FV = 0.03, 0.97  # no new buy outside
+MAX_GAP = 0.25  # |mid - FV| over this: the market isn't what the model reads (a touch already made...): left alone
+# --- Mode A / B ---
+HALF_SPREAD = 0.025
+SKEW_CENTS = 0.02
+REFRESH_MOVE = 0.015
+NO_CHURN = 0.01
+TAKER_MIN_EDGE = 0.035
+EXIT_PAD = 0.005
+TIME_STOP = 24 * 3600
+TAKER_COOLDOWN = 60.0
+TAKER_LATENCY = 0.3  # s: a paper taker's order meets the book read this much later
+MAKER_LATENCY = 0.5  # s: a paper quote rests from this much after it was sent
+# --- the risk ---
+BANKROLL = 600.0
+KELLY = 0.25
+PER_TRADE = 0.03
+PER_MARKET = 0.08
+NET_DELTA = 0.15
+DAILY_DD = 0.03
+MIN_BUY_USD = 1.0
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS fairbot_state (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS fairbot_trades (id INTEGER PRIMARY KEY, ts REAL, mode TEXT, cid TEXT, token TEXT, question TEXT,
+    coin TEXT, outcome TEXT, side TEXT, kind TEXT, entry_kind TEXT, price REAL, shares REAL, usd REAL, fee REAL, fv REAL,
+    entry REAL, realized REAL, oid TEXT);
+CREATE INDEX IF NOT EXISTS fairbot_trades_ts ON fairbot_trades (mode, ts);
+CREATE TABLE IF NOT EXISTS fairbot_positions (mode TEXT, token TEXT, cid TEXT, coin TEXT, outcome TEXT, shares REAL, cost REAL,
+    opened REAL, origin TEXT, contract TEXT, PRIMARY KEY (mode, token));
+CREATE TABLE IF NOT EXISTS fairbot_daily_pnl (day TEXT, mode TEXT, realized REAL, unrealized_start REAL, unrealized_end REAL,
+    net REAL, trades INTEGER, equity REAL, PRIMARY KEY (day, mode));
+CREATE TABLE IF NOT EXISTS fairbot_orders (id INTEGER PRIMARY KEY, mode TEXT, cid TEXT, slot TEXT, token TEXT, side TEXT,
+    price REAL, shares REAL, matched REAL, fv0 REAL, why TEXT, ts REAL, queue REAL, oid TEXT, status TEXT);
+"""
+
+
+def _http(url, body=None, timeout=30):
+    from .papertests import http
+    return http(url, body, timeout=timeout)
+
+
+# ---------------------------------------------------------------- the math
+def _phi(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def fair_value(S, K, T_years, sigma, kind):
+    """The chance a contract pays, by the spec's exact formulas: mu = -sigma^2/2; "above" Phi(d2), "below" 1 - that;
+    "reach_up" / "reach_down" the one-touch barrier (1.0 when the barrier is already breached). Clamped to [0.01, 0.99]."""
+    if kind not in ("above", "below", "reach_up", "reach_down"):
+        raise ValueError(kind)
+    if not (S and K and S > 0 and K > 0):
+        return None
+    if kind == "reach_up" and S >= K:
+        return 1.0
+    if kind == "reach_down" and S <= K:
+        return 1.0
+    if T_years <= 0 or not sigma or sigma <= 0:
+        p = {"above": float(S > K), "below": float(S < K)}.get(kind, 0.0)
+        return min(0.99, max(0.01, p))
+    mu = -0.5 * sigma * sigma
+    volT = sigma * math.sqrt(T_years)
+    if kind in ("above", "below"):
+        d2 = (math.log(S / K) + mu * T_years) / volT
+        p = _phi(d2)
+        if kind == "below":
+            p = 1 - p
+    elif kind == "reach_up":
+        x = math.log(K / S)
+        p = _phi((-x + mu * T_years) / volT) + (K / S) ** (2 * mu / sigma ** 2) * _phi((-x - mu * T_years) / volT)
+    else:  # reach_down, K < S: the same barrier for the falling price
+        x = math.log(S / K)
+        p = _phi((-x - mu * T_years) / volT) + (K / S) ** (2 * mu / sigma ** 2) * _phi((-x + mu * T_years) / volT)
+    return min(0.99, max(0.01, p))
+
+
+def taker_fee(fs, p):
+    """A taker's fee a share at price p, by the market's feeSchedule (the same rule as the arbitrage's)."""
+    from .arb import fee
+    return fee(fs, p)
+
+
+# ---------------------------------------------------------------- the parser
+_M = "January|February|March|April|May|June|July|August|September|October|November|December"
+_NUM = r"\$(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+_COIN = r"(Bitcoin|Ethereum|Solana)"
+_DAY = rf"(?:{_M}) \d{{1,2}}"
+_PERIOD = (rf"(?:in (?:{_M})|(?:{_M}) \d{{1,2}}-\d{{1,2}}|(?:{_M}) \d{{1,2}}-(?:{_M}) \d{{1,2}}"
+           rf"|by (?:{_M}) \d{{1,2}}(?:, \d{{4}})?)")
+PATTERNS = (
+    ("above", re.compile(rf"^Will the price of {_COIN} be above {_NUM} on {_DAY}\?$")),
+    ("below", re.compile(rf"^Will the price of {_COIN} be less than {_NUM} on {_DAY}\?$")),
+    ("reach_up", re.compile(rf"^Will {_COIN} reach {_NUM} {_PERIOD}\?$")),
+    ("reach_down", re.compile(rf"^Will {_COIN} dip to {_NUM} {_PERIOD}\?$")),
+)
+# what the description must say, by kind (lower case): the resolution source and its exact rule
+RULES = {
+    "above": ("close", "higher than the price specified"),
+    "below": ("close",),
+    "reach_up": ("high", "equal to or greater than"),
+    "reach_down": ("low", "equal to or lower than"),
+}
+
+
+def _js(v):
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return None
+    return v
+
+
+def _ts(iso):
+    try:
+        return dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_market(m, now):
+    """A Gamma market into {cid, question, coin, kind, strike, expiry, yes, no, tick, min_size, fee, liquidity}, or
+    (None, why not). Strict: one of four exact wordings, the description's own rules, the label's strike, 1-30 days."""
+    q = (m.get("question") or "").strip()
+    kind = got = None
+    for k, rx in PATTERNS:
+        got = rx.match(q)
+        if got:
+            kind = k
+            break
+    if not got:
+        return None, "wording"
+    coin = NAMES[got.group(1)]
+    K = float(got.group(2).replace(",", ""))
+    desc = (m.get("description") or "").lower()
+    if "binance" not in desc or f"{coin.lower()}/usdt" not in desc or not all(w in desc for w in RULES[kind]):
+        return None, "rules"
+    label = re.sub(r"[^\d.]", "", (m.get("groupItemTitle") or "").replace(",", ""))
+    try:
+        if abs(float(label) - K) > 1e-9:
+            return None, "label"
+    except ValueError:
+        return None, "label"
+    if m.get("closed") or m.get("acceptingOrders") is False or m.get("active") is False:
+        return None, "closed"
+    toks, outs = _js(m.get("clobTokenIds")), _js(m.get("outcomes"))
+    if not (isinstance(toks, list) and len(toks) == 2) or (outs is not None and [str(o).lower() for o in outs] != ["yes", "no"]):
+        return None, "tokens"
+    end = _ts(m.get("endDate"))
+    if end is None or not MIN_DAYS * 86400 <= end - now <= MAX_DAYS * 86400:
+        return None, "expiry"
+    try:
+        liq = float(m.get("liquidityNum") if m.get("liquidityNum") is not None else m.get("liquidity") or 0)
+    except (TypeError, ValueError):
+        liq = 0.0
+    if liq < MIN_LIQUIDITY:
+        return None, "liquidity"
+    try:
+        tick = float(m.get("orderPriceMinTickSize") or 0.01)
+        least = float(m.get("orderMinSize") or 5)
+    except (TypeError, ValueError):
+        tick, least = 0.01, 5.0
+    return {"cid": str(m.get("conditionId") or ""), "question": q, "coin": coin, "kind": kind, "strike": K, "expiry": end,
+            "yes": str(toks[0]), "no": str(toks[1]), "tick": tick, "min_size": least, "fee": m.get("feeSchedule"),
+            "liquidity": liq, "slug": m.get("slug")}, None
+
+
+def direction(c, token):
+    """+1 when the token gains as the coin rises, -1 when it gains as it falls."""
+    up = c["kind"] in ("above", "reach_up")
+    yes = token == c["yes"]
+    return 1 if up == yes else -1
+
+
+def _floor(p, tick):
+    return round(math.floor(p / tick + 1e-9) * tick, 6)
+
+
+def _ceil(p, tick):
+    return round(math.ceil(p / tick - 1e-9) * tick, 6)
+
+
+def _levels(b):
+    bids = sorted(((float(x["price"]), float(x["size"])) for x in b.get("bids") or []), reverse=True)
+    asks = sorted((float(x["price"]), float(x["size"])) for x in b.get("asks") or [])
+    return {"bids": bids, "asks": asks}
+
+
+# ---------------------------------------------------------------- the bot
+class FairBot:
+    def __init__(self, path, trader=None, mail=None, http=None):
+        self.path = path
+        self.db = sqlite3.connect(path, check_same_thread=False, timeout=10)
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+        self.lock = threading.RLock()
+        self.trader = trader
+        self.mail = mail
+        self.http = http or _http
+        self.sleep = time.sleep
+        self.spot = {}  # coin -> {price, ts, src}
+        self.iv = {}  # coin -> {smiles | flat, ts, src}
+        self.rv = {}  # coin -> {v, ts}
+        self.markets = {}  # cid -> contract
+        self.books = {}  # token -> {bids, asks, ts}
+        self.fv = {}  # cid -> the last fair value
+        self.rows = {}  # cid -> the view's row
+        self.cool = {}  # cid -> no taker before
+        self.seen = {}  # cid -> (the last print's time, {keys at it})
+        self.last_error = None
+        self._found_at = self._iv_at = self._rv_at = self._trades_at = self._settled_at = 0.0
+        self._binance_after = 0.0
+        self._started = False
+        self._rr = 0
+        self._pcache = {}
+        self.orders = {}
+        for r in self._q("SELECT id, mode, cid, slot, token, side, price, shares, matched, fv0, why, ts, queue, oid, status "
+                         "FROM fairbot_orders"):
+            o = dict(zip(("id", "mode", "cid", "slot", "token", "side", "price", "shares", "matched", "fv0", "why", "ts",
+                          "queue", "oid", "status"), r))
+            self.orders[(o["mode"], o["cid"], o["slot"])] = o
+
+    # --- storage ---
+    def _q(self, sql, args=()):
+        with self.lock:
+            return self.db.execute(sql, args).fetchall()
+
+    def _x(self, sql, args=()):
+        with self.lock:
+            cur = self.db.execute(sql, args)
+            self.db.commit()
+            return cur
+
+    def _get(self, k, default=None):
+        r = self._q("SELECT v FROM fairbot_state WHERE k=?", (k,))
+        if not r:
+            return default
+        try:
+            return json.loads(r[0][0])
+        except ValueError:
+            return default
+
+    def _put(self, k, v):
+        self._x("INSERT OR REPLACE INTO fairbot_state (k, v) VALUES (?, ?)", (k, json.dumps(v)))
+
+    def config(self):
+        return {"bankroll_usd": float(self._get("bankroll_usd", BANKROLL)), "mode": self._get("mode", "paper"),
+                "kill": bool(self._get("kill", False)), "kill_why": self._get("kill_why"), "kill_at": self._get("kill_at")}
+
+    @property
+    def mode(self):
+        return self._get("mode", "paper")
+
+    @property
+    def bankroll(self):
+        return float(self._get("bankroll_usd", BANKROLL))
+
+    def _alert(self, subject, body):
+        if self.mail:
+            try:
+                self.mail(subject, body)
+            except Exception as e:
+                log.warning("fairbot mail: %s", e)
+
+    # --- positions ---
+    def positions(self, mode=None):
+        mode = mode or self.mode
+        hit = self._pcache.get(mode)
+        if hit is not None:
+            return dict(hit)
+        cols = ("token", "cid", "coin", "outcome", "shares", "cost", "opened", "origin", "contract")
+        out = {}
+        for r in self._q(f"SELECT {', '.join(cols)} FROM fairbot_positions WHERE mode=? AND shares>0", (mode,)):
+            p = dict(zip(cols, r))
+            p["contract"] = _js(p["contract"]) or {}
+            out[p["token"]] = p
+        self._pcache[mode] = out
+        return dict(out)
+
+    def _pos(self, token, mode=None):
+        return self.positions(mode).get(token)
+
+    def _contract(self, cid):
+        c = self.markets.get(cid)
+        if c:
+            return c
+        for p in self.positions().values():
+            if p["cid"] == cid:
+                return p["contract"]
+        return None
+
+    def _fill(self, c, token, side, price, shares, kind, now, fee_usd=0.0, oid=None, fv=None, mode=None):
+        """A fill into the position and the trade log. kind: Maker / Taker / Settle."""
+        mode = mode or self.mode
+        self._pcache.clear()
+        if shares <= 1e-9:
+            return None
+        outcome = "Yes" if token == c["yes"] else "No"
+        p = self._pos(token, mode)
+        sh0, cost0 = (p["shares"], p["cost"]) if p else (0.0, 0.0)
+        entry = realized = None
+        entry_kind = kind
+        if side == "BUY":
+            sh, cost = sh0 + shares, cost0 + shares * price + fee_usd
+            opened = p["opened"] if p else now
+            origin = kind
+        else:
+            shares = min(shares, sh0)
+            if shares <= 1e-9:
+                return None
+            entry = cost0 / sh0 if sh0 else 0.0
+            realized = shares * price - fee_usd - entry * shares
+            sh, cost = sh0 - shares, cost0 - entry * shares
+            opened, origin = (p["opened"], p["origin"]) if p else (now, kind)
+            entry_kind = p["origin"] if p else kind
+        if sh <= 1e-6:
+            self._x("DELETE FROM fairbot_positions WHERE mode=? AND token=?", (mode, token))
+        else:
+            self._x("INSERT OR REPLACE INTO fairbot_positions (mode, token, cid, coin, outcome, shares, cost, opened, origin, contract) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (mode, token, c["cid"], c["coin"], outcome, sh, cost, opened, origin, json.dumps(c)))
+        self._x("INSERT INTO fairbot_trades (ts, mode, cid, token, question, coin, outcome, side, kind, entry_kind, price, shares, usd, fee, "
+                "fv, entry, realized, oid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (now, mode, c["cid"], token, c["question"], c["coin"], outcome, side, kind, entry_kind, price, shares,
+                 shares * price, fee_usd, fv, entry, realized, oid))
+        self._pcache.clear()
+        return realized
+
+    # --- the feeds ---
+    def feed_spot(self, now):
+        got = {}
+        if now >= self._binance_after:
+            try:
+                syms = json.dumps([BINANCE_SYM[c] for c in COINS], separators=(",", ":"))
+                rs = self.http(f"{BINANCE}/api/v3/ticker/price?symbols={urllib.parse.quote(syms)}", timeout=4)
+                if not isinstance(rs, list):
+                    raise ValueError(str(rs)[:120])
+                back = {v: k for k, v in BINANCE_SYM.items()}
+                for r in rs:
+                    if r.get("symbol") in back and float(r["price"]) > 0:
+                        got[back[r["symbol"]]] = (float(r["price"]), "binance")
+            except Exception as e:
+                self._binance_after = now + BINANCE_RETRY
+                self.last_error = f"binance: {e}"[:200]
+        for c in COINS:
+            if c not in got:
+                try:  # (feeds.spot_price's own endpoint, Coinbase)
+                    got[c] = (float(self.http(f"{COINBASE}/products/{c}-USD/ticker", timeout=4)["price"]), "coinbase")
+                except Exception:
+                    pass
+        for c, (p, src) in got.items():
+            self.spot[c] = {"price": p, "ts": now, "src": src}
+
+    # (1.535) Deribit's options by coin: BTC and ETH in their own books; SOL in the USDC book (SOL_USDC-<expiry>-<strike>-<C/P>).
+    #  The spec took SOL to have none and gave it the 7-day realised volatility; it has them, and the realised one of the
+    #  week measured (10.12, after a crash week) 123% against the options' ~85%: 20 of the first tick's 27 taker trades were
+    #  SOL bought on that gap, and the day's -3% stop tripped in a minute. So SOL from its options too; realised, the fallback.
+    IV_BOOKS = {"BTC": ("BTC", None), "ETH": ("ETH", None), "SOL": ("USDC", "SOL_USDC-")}
+
+    def feed_iv(self, now):
+        from .papertests import smiles
+        for c in COINS:
+            book, prefix = self.IV_BOOKS[c]
+            try:
+                rows = self.http(f"{DERIBIT}/get_book_summary_by_currency?currency={book}&kind=option", timeout=20)["result"]
+                if prefix:
+                    rows = [x for x in rows if str(x.get("instrument_name", "")).startswith(prefix)]
+                sm = smiles(rows)
+                if sm:
+                    self.iv[c] = {"smiles": sm, "ts": now, "src": "deribit"}
+                    continue
+            except Exception as e:
+                self.last_error = f"deribit {c}: {e}"[:200]
+            if c not in ("BTC", "ETH"):
+                continue  # (DVOL is BTC's and ETH's only)
+            try:  # (Deribit's own volatility index, DVOL)
+                end = int(now * 1000)
+                d = self.http(f"{DERIBIT}/get_volatility_index_data?currency={c}&resolution=3600&start_timestamp={end - 6 * 3600 * 1000}"
+                              f"&end_timestamp={end}", timeout=10)["result"]["data"]
+                if d:
+                    self.iv[c] = {"flat": float(d[-1][4]) / 100, "ts": now, "src": "dvol"}
+            except Exception:
+                pass
+
+    def feed_rv(self, now):
+        """The 7-day realised volatility, from Coinbase's hourly candles (SOL's volatility, everyone's fallback)."""
+        for c in COINS:
+            try:
+                rows = self.http(f"{COINBASE}/products/{c}-USD/candles?granularity=3600", timeout=10)
+                closes = [float(r[4]) for r in sorted(rows, key=lambda r: r[0])][-169:]
+                rets = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+                if len(rets) >= 48:
+                    m = sum(rets) / len(rets)
+                    sd = math.sqrt(sum((r - m) ** 2 for r in rets) / (len(rets) - 1))
+                    self.rv[c] = {"v": sd * math.sqrt(24 * 365), "ts": now}
+            except Exception:
+                pass
+
+    def sigma(self, coin, expiry, S, now):
+        """(sigma, source): Deribit's at-the-money volatility at the expiry, DVOL, or the 7-day realised volatility."""
+        iv = self.iv.get(coin)
+        if iv and now - iv["ts"] <= IV_STALE:
+            if "smiles" in iv:
+                from .papertests import _total_var
+                tau = (expiry - now) / YEAR
+                try:
+                    w = _total_var(iv["smiles"], now, expiry, S) if tau > 0 else None
+                except (ValueError, ZeroDivisionError):
+                    w = None
+                if w and w > 0:
+                    return math.sqrt(w / tau), "deribit"
+            if "flat" in iv:
+                return iv["flat"], iv["src"]
+        rv = self.rv.get(coin)
+        if rv and now - rv["ts"] <= 3 * RV_EVERY:
+            return rv["v"], "rv7d"
+        return None, None
+
+    def spot_ok(self, coin, now):
+        s = self.spot.get(coin)
+        return bool(s) and now - s["ts"] <= SPOT_STALE
+
+    def discover(self, now):
+        found = {}
+        lo = dt.datetime.fromtimestamp(now + MIN_DAYS * 86400, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        hi = dt.datetime.fromtimestamp(now + MAX_DAYS * 86400 + 86400, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for tag in TAGS:
+            for off in range(0, 1000, 100):
+                page = self.http(f"{GAMMA}/events?tag_slug={tag}&closed=false&active=true&limit=100&offset={off}"
+                                 f"&end_date_min={lo}&end_date_max={hi}", timeout=30) or []
+                for e in page:
+                    for m in e.get("markets") or []:
+                        c, _ = parse_market(m, now)
+                        if c and c["cid"]:
+                            found[c["cid"]] = c
+                if len(page) < 100:
+                    break
+        return found
+
+    def fetch_books(self, tokens, now):
+        out = {}
+        toks = list(dict.fromkeys(tokens))
+        for i in range(0, len(toks), 100):
+            for b in self.http(f"{CLOB}/books", [{"token_id": t} for t in toks[i:i + 100]], timeout=20) or []:
+                lv = _levels(b)
+                lv["ts"] = now
+                out[str(b.get("asset_id"))] = lv
+        return out
+
+    def book_once(self, token):
+        lv = _levels(self.http(f"{CLOB}/book?token_id={token}", timeout=8) or {})
+        lv["ts"] = time.time()
+        return lv
+
+    # --- the loop ---
+    def loop(self, stop):
+        while not stop.is_set():
+            t0 = time.time()
+            try:
+                self.tick(t0)
+            except Exception as e:
+                self.last_error = f"tick: {type(e).__name__}: {e}"[:300]
+                log.warning("fairbot: %s", e)
+            stop.wait(max(0.5, POLL - (time.time() - t0)))
+
+    def tick(self, now=None):
+        """One pass. The slow reads first (Deribit, the markets), then the spot and the books, so the evaluation sees a
+        spot as fresh as it can be; its age is judged by the clock at the evaluation, not at the pass's start."""
+        clock = (lambda: now) if now is not None else time.time
+        t = clock()
+        if not self._started:
+            self._started = True
+            self._restart(t)
+        if t - self._iv_at >= IV_EVERY:
+            self._iv_at = t
+            self.feed_iv(t)
+        if t - self._rv_at >= RV_EVERY:
+            self._rv_at = t
+            self.feed_rv(t)
+        if t - self._found_at >= FIND_EVERY:
+            try:
+                found = self.discover(t)
+                self._found_at = t
+                if found:
+                    self.markets = found
+            except Exception as e:
+                self._found_at = t - FIND_EVERY + 60
+                self.last_error = f"gamma: {e}"[:200]
+        self.feed_spot(clock())
+        cids = set(self.markets) | {p["cid"] for p in self.positions().values()}
+        toks = []
+        for cid in cids:
+            c = self._contract(cid)
+            if c:
+                toks += [c["yes"], c["no"]]
+        try:
+            if toks:
+                self.books.update(self.fetch_books(toks, clock()))
+        except Exception as e:
+            self.last_error = f"books: {e}"[:200]
+        with self.lock:
+            t = clock()
+            self.sync_fills(t)
+            if t - self._settled_at >= SETTLE_EVERY:
+                self._settled_at = t
+                self.settle(t)
+            self.risk(t)
+            self.evaluate(clock(), clock=None if now is not None else time.time)
+
+    def _restart(self, now):
+        """After a restart: paper quotes forgotten; live ones read (what was taken recorded) and cancelled."""
+        for key, o in list(self.orders.items()):
+            if o["mode"] == "paper":
+                self._drop(key)
+            else:
+                self._cancel(key, now)
+
+    # --- the evaluation ---
+    def _mid(self, token):
+        b = self.books.get(token)
+        if b and b["bids"] and b["asks"]:
+            return (b["bids"][0][0] + b["asks"][0][0]) / 2
+        return None
+
+    def _best(self, token):
+        b = self.books.get(token) or {"bids": [], "asks": []}
+        return (b["bids"][0][0] if b["bids"] else None), (b["asks"][0][0] if b["asks"] else None)
+
+    def _fv_of(self, c, token):
+        fv = self.fv.get(c["cid"])
+        if fv is None:
+            return None
+        return fv if token == c["yes"] else 1 - fv
+
+    def _mark(self, c, token, p):
+        m = self._mid(token)
+        if m is None:
+            m = self._fv_of(c, token)
+        return m if m is not None else (p["cost"] / p["shares"] if p["shares"] else 0.0)
+
+    def entries_ok(self, coin, now):
+        return not self.config()["kill"] and self.spot_ok(coin, now)
+
+    def evaluate(self, now, clock=None):
+        """Every market on the latest spot and books. clock (the live loop): each market judged by the clock at its turn
+        (the taker's orders take time: a spot that went stale meanwhile is seen)."""
+        mode = self.mode
+        self._pcache.clear()
+        cids = set(self.markets) | {p["cid"] for p in self.positions().values()} | {k[1] for k in self.orders if k[0] == mode}
+        self.rows = {}
+        for cid in cids:
+            if clock is not None:
+                now = clock()
+            c = self._contract(cid)
+            if not c:
+                for slot in ("bid", "ask"):
+                    if (mode, cid, slot) in self.orders:
+                        self._cancel((mode, cid, slot), now)
+                continue
+            row = {"cid": cid, "question": c["question"], "coin": c["coin"], "kind": c["kind"], "strike": c["strike"],
+                   "expiry": c["expiry"], "spot": (self.spot.get(c["coin"]) or {}).get("price"), "iv": None, "iv_src": None,
+                   "fv": None, "mid": self._mid(c["yes"]), "edge_c": None, "bid": None, "ask": None, "note": None}
+            self.rows[cid] = row
+            S = row["spot"]
+            sig, src = self.sigma(c["coin"], c["expiry"], S, now) if S else (None, None)
+            row["iv"], row["iv_src"] = sig, src
+            if self.config()["kill"]:
+                row["note"] = "kill"
+                self._cancel_market(cid, now)
+                continue
+            if not self.spot_ok(c["coin"], now) or sig is None:
+                row["note"] = "stale" if not self.spot_ok(c["coin"], now) else "no_iv"
+                self._cancel_market(cid, now)
+                continue
+            if now >= c["expiry"]:
+                row["note"] = "expired"
+                self._cancel_market(cid, now)
+                continue
+            fv = fair_value(S, c["strike"], (c["expiry"] - now) / YEAR, sig, c["kind"])
+            self.fv[cid] = row["fv"] = fv
+            mid = row["mid"]
+            if mid is not None and fv is not None:
+                row["edge_c"] = round((fv - mid) * 100, 2)
+            if fv is None or (mid is not None and abs(mid - fv) > MAX_GAP):
+                row["note"] = "gap"
+                self._cancel_market(cid, now)
+                continue
+            if MIN_FV <= fv <= MAX_FV and now >= self.cool.get(cid, 0):
+                if self._taker(c, fv, now):
+                    self.cool[cid] = now + TAKER_COOLDOWN
+            want = self._desired(c, fv, now)
+            for slot in ("bid", "ask"):
+                self._apply(c, slot, want[slot], fv, now)
+            for slot in ("bid", "ask"):
+                o = self.orders.get((mode, cid, slot))
+                if o:
+                    yes_px = o["price"] if o["token"] == c["yes"] else 1 - o["price"]
+                    row[slot] = round(yes_px, 4)
+
+    def _desired(self, c, fv, now):
+        """The two quotes, in the Yes price: "bid" buys the Yes exposure (a Yes buy, or a sale of the No held), "ask" sells
+        it (a sale of the Yes held, or a No buy). A held position's sale: FV + 0.5c after a taker's buy, min(FV, ask)
+        after 24 hours."""
+        pos = self.positions()
+        bk = self.bankroll
+        yes_p, no_p = pos.get(c["yes"]), pos.get(c["no"])
+        inv = (yes_p["shares"] * fv if yes_p else 0.0) - (no_p["shares"] * (1 - fv) if no_p else 0.0)
+        r = fv - (inv / (PER_MARKET * bk)) * SKEW_CENTS if bk > 0 else fv
+        b, a = r - HALF_SPREAD, r + HALF_SPREAD
+        buys = MIN_FV <= fv <= MAX_FV
+        out = {}
+        for slot, held, other, yes_px in (("bid", no_p, c["yes"], b), ("ask", yes_p, c["no"], a)):
+            if held and held["shares"] >= c["min_size"]:
+                token = held["token"]
+                fv_t = fv if token == c["yes"] else 1 - fv
+                px, why = (yes_px if token == c["yes"] else 1 - yes_px), "maker"
+                if held["origin"] == "Taker":
+                    px, why = fv_t + EXIT_PAD, "exit"
+                if now - (held["opened"] or now) > TIME_STOP:
+                    ask = self._best(token)[1]
+                    px, why = (min(fv_t, ask) if ask is not None else fv_t), "time_stop"
+                px = self._clamp(c, token, "SELL", px)
+                out[slot] = {"token": token, "side": "SELL", "price": px, "shares": round(held["shares"], 2), "why": why} if px else None
+            elif buys:
+                token = other
+                px = yes_px if token == c["yes"] else 1 - yes_px
+                px = self._clamp(c, token, "BUY", px)
+                fv_t = fv if token == c["yes"] else 1 - fv
+                if not px:
+                    out[slot] = None
+                    continue
+                usd = self._size_usd(c, token, fv_t - px, px, exclude=(self.mode, c["cid"], slot))
+                sh = math.floor(usd / px * 100) / 100 if px > 0 else 0
+                out[slot] = {"token": token, "side": "BUY", "price": px, "shares": sh, "why": "maker"} if sh >= c["min_size"] else None
+            else:
+                out[slot] = None
+        return out
+
+    def _clamp(self, c, token, side, px):
+        """Post-only: a buy under the best ask, a sale over the best bid; on the market's tick, inside (0, 1)."""
+        tick = c["tick"] or 0.01
+        bid, ask = self._best(token)
+        if side == "BUY":
+            if ask is not None:
+                px = min(px, ask - tick)
+            px = _floor(px, tick)
+        else:
+            if bid is not None:
+                px = max(px, bid + tick)
+            px = _ceil(px, tick)
+        if px < tick - 1e-9 or px > 1 - tick + 1e-9:
+            return None
+        return px
+
+    def _apply(self, c, slot, want, fv, now):
+        key = (self.mode, c["cid"], slot)
+        o = self.orders.get(key)
+        if o and o["status"] == "cancel_pending":
+            self._cancel(key, now)
+            return
+        if want is None:
+            if o:
+                self._cancel(key, now)
+            return
+        if o:
+            same = o["token"] == want["token"] and o["side"] == want["side"] and o["why"] == want["why"]
+            grew = want["side"] == "SELL" and want["shares"] > (o["shares"] - o["matched"]) + c["min_size"] - 1e-9
+            if same and abs(fv - o["fv0"]) < REFRESH_MOVE and not grew:
+                return  # (under 1.5c: the order keeps its place in the queue; under 1c it is never touched)
+            if not self._cancel(key, now):
+                return
+        self._place(c, slot, want, fv, now)
+
+    def _place(self, c, slot, want, fv, now):
+        mode = self.mode
+        oid = None
+        if mode == "live":
+            T = self.trader
+            if T is None or not T.configured() or T.stopped():
+                return None
+            oid, err = T.place_maker(want["token"], want["price"], want["shares"], want["side"])
+            if not oid:
+                self.last_error = f"place: {err}"[:300]
+                return None
+        lv = (self.books.get(want["token"]) or {}).get("bids" if want["side"] == "BUY" else "asks") or []
+        queue = sum(s for p, s in lv if abs(p - want["price"]) < 1e-9)
+        o = {"mode": mode, "cid": c["cid"], "slot": slot, "token": want["token"], "side": want["side"], "price": want["price"],
+             "shares": want["shares"], "matched": 0.0, "fv0": fv, "why": want["why"], "ts": now, "queue": queue, "oid": oid,
+             "status": "resting"}
+        cur = self._x("INSERT INTO fairbot_orders (mode, cid, slot, token, side, price, shares, matched, fv0, why, ts, queue, oid, status) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      tuple(o[k] for k in ("mode", "cid", "slot", "token", "side", "price", "shares", "matched", "fv0", "why", "ts",
+                                           "queue", "oid", "status")))
+        o["id"] = cur.lastrowid
+        self.orders[(mode, c["cid"], slot)] = o
+        return o
+
+    def _save(self, o):
+        self._x("UPDATE fairbot_orders SET matched=?, queue=?, status=? WHERE id=?", (o["matched"], o["queue"], o["status"], o["id"]))
+
+    def _drop(self, key):
+        o = self.orders.pop(key, None)
+        if o:
+            self._x("DELETE FROM fairbot_orders WHERE id=?", (o["id"],))
+            self.seen.pop((o["cid"], o["id"]), None)
+
+    def _cancel(self, key, now):
+        """True once the order is out of the book (live: what was taken recorded first); False: it may still rest."""
+        o = self.orders.get(key)
+        if not o:
+            return True
+        if o["mode"] == "live":
+            T = self.trader
+            self._live_read(key, o, now)
+            if key not in self.orders:
+                return True
+            if T is None or not T.cancel_maker(o["oid"]):
+                o["status"] = "cancel_pending"
+                self._save(o)
+                return False
+            self._live_read(key, o, now)
+        self._drop(key)
+        return True
+
+    def _cancel_market(self, cid, now):
+        for slot in ("bid", "ask"):
+            if (self.mode, cid, slot) in self.orders:
+                self._cancel((self.mode, cid, slot), now)
+
+    def cancel_all(self, now, mode=None):
+        ok = True
+        for key in [k for k in self.orders if mode is None or k[0] == mode]:
+            ok = self._cancel(key, now) and ok
+        return ok
+
+    # --- Mode B ---
+    def _taker(self, c, fv, now):
+        """A buy at the ask when it is under FV by the edge and the fee (Yes, or No when the Yes bid is that far over FV);
+        a sale of the Yes held into the bid when the bid is that far over. Then the maker's sale is placed at once."""
+        if not self.entries_ok(c["coin"], now):
+            return False
+        yb = self._best(c["yes"])[0]
+        held = self._pos(c["yes"])
+        if yb is not None and held and held["shares"] >= c["min_size"] and yb > fv + TAKER_MIN_EDGE + taker_fee(c["fee"], yb):
+            return self._sell_now(c, c["yes"], held["shares"], _ceil(fv + TAKER_MIN_EDGE + taker_fee(c["fee"], yb), c["tick"]), fv, now)
+        for token, fv_t in ((c["yes"], fv), (c["no"], 1 - fv)):
+            ask = self._best(token)[1]
+            if ask is None:
+                continue
+            f = taker_fee(c["fee"], ask)
+            if ask < fv_t - TAKER_MIN_EDGE - f:
+                usd = self._size_usd(c, token, fv_t - ask - f, ask)
+                if usd < MIN_BUY_USD:
+                    continue
+                max_px = _floor(fv_t - TAKER_MIN_EDGE - f, c["tick"])
+                return self._buy_now(c, token, usd, max_px, fv, now)
+        return False
+
+    def _buy_now(self, c, token, usd, max_px, fv, now):
+        if self.mode == "live":
+            T = self.trader
+            if T is None or not T.configured() or T.stopped():
+                return False
+            shares, paid, oid, err = T.buy_token(token, usd, max_px, "FAK")
+            if not shares:
+                self.last_error = f"taker buy: {err}"[:300]
+                return False
+            px = paid / shares
+            self._fill(c, token, "BUY", px, shares, "Taker", now, shares * taker_fee(c["fee"], px), oid, fv)
+            return True
+        self.sleep(TAKER_LATENCY)
+        try:
+            bk = self.book_once(token)
+        except Exception as e:
+            self.last_error = f"paper taker book: {e}"[:200]
+            return False
+        left, shares, paid, fees = usd, 0.0, 0.0, 0.0
+        for p, s in bk["asks"]:
+            if p > max_px + 1e-9 or left <= 1e-9:
+                break
+            take = min(s, left / p)
+            shares += take
+            paid += take * p
+            fees += take * taker_fee(c["fee"], p)
+            left -= take * p
+        if shares * (paid / shares if shares else 0) < MIN_BUY_USD:
+            return False
+        self._fill(c, token, "BUY", paid / shares, shares, "Taker", now, fees, None, fv)
+        return True
+
+    def _sell_now(self, c, token, shares, min_px, fv, now):
+        if self.mode == "live":
+            T = self.trader
+            if T is None or not T.configured():
+                return False
+            status, got, sold, err = T.sell(token, shares, min_px)
+            if status != "filled" or not sold:
+                self.last_error = f"taker sell: {err}"[:300]
+                return False
+            px = got / sold
+            self._fill(c, token, "SELL", px, sold, "Taker", now, sold * taker_fee(c["fee"], px), None, fv)
+            return True
+        self.sleep(TAKER_LATENCY)
+        try:
+            bk = self.book_once(token)
+        except Exception:
+            return False
+        total = sum(s for p, s in bk["bids"] if p >= min_px - 1e-9)
+        if total < shares - 1e-9:  # (fill-or-kill, as live)
+            return False
+        left, got, fees = shares, 0.0, 0.0
+        for p, s in bk["bids"]:
+            if left <= 1e-9:
+                break
+            take = min(s, left)
+            got += take * p
+            fees += take * taker_fee(c["fee"], p)
+            left -= take
+        self._fill(c, token, "SELL", got / shares, shares, "Taker", now, fees, None, fv)
+        return True
+
+    # --- the risk ---
+    def _size_usd(self, c, token, edge, price, exclude=None):
+        """Quarter-Kelly, at most 3% of the bankroll a trade, 8% in a market (held + resting buys), and the coin's net
+        directional exposure within 15% either way."""
+        B = self.bankroll
+        if edge <= 0 or not 0 < price < 1 or B <= 0:
+            return 0.0
+        usd = min(KELLY * edge / (1 - price) * B, PER_TRADE * B)
+        mode = self.mode
+        pos = self.positions()
+        used = sum(p["cost"] for p in pos.values() if p["cid"] == c["cid"])
+        used += sum((o["shares"] - o["matched"]) * o["price"] for k, o in self.orders.items()
+                    if k[0] == mode and o["cid"] == c["cid"] and o["side"] == "BUY" and k != exclude)
+        usd = min(usd, PER_MARKET * B - used)
+        d = direction(c, token)
+        usd = min(usd, NET_DELTA * B - d * self.net_exposure(c["coin"], exclude))
+        return max(0.0, usd)
+
+    def net_exposure(self, coin, exclude=None):
+        """A coin's signed directional dollars: the positions at their mark, the resting buys at their price."""
+        mode = self.mode
+        net = 0.0
+        for p in self.positions().values():
+            c = self._contract(p["cid"])
+            if c and c["coin"] == coin:
+                net += direction(c, p["token"]) * p["shares"] * self._mark(c, p["token"], p)
+        for k, o in self.orders.items():
+            if k[0] != mode or o["side"] != "BUY" or k == exclude:
+                continue
+            c = self._contract(o["cid"])
+            if c and c["coin"] == coin:
+                net += direction(c, o["token"]) * (o["shares"] - o["matched"]) * o["price"]
+        return net
+
+    @staticmethod
+    def day_of(ts):
+        return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%d")
+
+    def unrealized(self):
+        u = 0.0
+        for p in self.positions().values():
+            c = self._contract(p["cid"])
+            if c:
+                u += p["shares"] * self._mark(c, p["token"], p) - p["cost"]
+        return u
+
+    def day_pnl(self, now):
+        mode, day = self.mode, self.day_of(now)
+        start = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc).timestamp()
+        realized = self._q("SELECT COALESCE(SUM(realized), 0), COUNT(*) FROM fairbot_trades WHERE mode=? AND ts>=?", (mode, start))[0]
+        u = self.unrealized()
+        r = self._q("SELECT unrealized_start FROM fairbot_daily_pnl WHERE day=? AND mode=?", (day, mode))
+        u0 = r[0][0] if r else u
+        total = self._q("SELECT COALESCE(SUM(realized), 0) FROM fairbot_trades WHERE mode=?", (mode,))[0][0]
+        return {"day": day, "realized": realized[0], "trades": realized[1], "unrealized": u, "unrealized_start": u0,
+                "net": realized[0] + u - u0, "equity": self.bankroll + total + u, "total": total + u}
+
+    def risk(self, now):
+        d = self.day_pnl(now)
+        self._x("INSERT INTO fairbot_daily_pnl (day, mode, realized, unrealized_start, unrealized_end, net, trades, equity) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day, mode) DO UPDATE SET realized=excluded.realized, "
+                "unrealized_end=excluded.unrealized_end, net=excluded.net, trades=excluded.trades, equity=excluded.equity",
+                (d["day"], self.mode, d["realized"], d["unrealized_start"], d["unrealized"], d["net"], d["trades"], d["equity"]))
+        if not self.config()["kill"] and d["net"] < -DAILY_DD * self.bankroll:
+            self.trip(now, f"הפסד יומי {d['net']:+.2f}$ (מתחת ל-{-DAILY_DD * 100:.0f}% מהתיק)")
+        return d
+
+    def trip(self, now, why):
+        self.cancel_all(now)
+        self._put("kill", True)
+        self._put("kill_why", why)
+        self._put("kill_at", now)
+        self._alert("💠 FairBot נעצר", f"{why}. כל הציטוטים בוטלו ואין כניסות חדשות עד שתאפס בטאב Neon › אסטרטגיה 2.")
+
+    # --- the fills ---
+    def sync_fills(self, now):
+        mode = self.mode
+        if mode == "live":
+            for key, o in list(self.orders.items()):
+                if o["mode"] == "live":
+                    self._live_read(key, o, now)
+            return
+        self._paper_fills(now)
+
+    def _live_read(self, key, o, now):
+        T = self.trader
+        if T is None or not o.get("oid"):
+            return
+        try:
+            matched, status = T.maker_matched(o["oid"])
+        except Exception:
+            return
+        new = matched - o["matched"]
+        c = self._contract(o["cid"])
+        if new > 1e-6 and c:
+            self._fill(c, o["token"], o["side"], o["price"], new, "Maker", now, 0.0, o["oid"], self.fv.get(o["cid"]), mode="live")
+            o["matched"] = matched
+            self._save(o)
+        if T.order_gone(status):
+            self._drop(key)
+
+    def _paper_fills(self, now):
+        """A paper quote fills by the real market: a book that crossed its price (a seller came to it), or the real prints
+        at or through its price after it was sent, the queue ahead of it at its price first."""
+        mine = {k: o for k, o in self.orders.items() if o["mode"] == "paper"}
+        if not mine:
+            return
+        prints = {}
+        if now - self._trades_at >= TRADES_EVERY:
+            self._trades_at = now
+            todo = sorted({o["cid"] for o in mine.values()})
+            k = self._rr % len(todo)
+            self._rr += TRADES_PER_ROUND
+            for cid in (todo[k:] + todo[:k])[:TRADES_PER_ROUND]:
+                try:
+                    prints[cid] = self.http(f"{DATA}/trades?market={cid}&limit=100&takerOnly=true", timeout=10) or []
+                except Exception:
+                    pass
+        for key, o in mine.items():
+            c = self._contract(o["cid"])
+            if not c:
+                continue
+            left = o["shares"] - o["matched"]
+            got = 0.0
+            for t in self._new_prints(o["cid"], prints.get(o["cid"]), o):
+                if left - got <= 1e-9:
+                    break
+                p, s = float(t.get("price") or 0), float(t.get("size") or 0)
+                if str(t.get("asset")) != o["token"]:
+                    continue
+                if o["side"] == "BUY" and str(t.get("side")).upper() == "SELL" and p <= o["price"] + 1e-9:
+                    at = abs(p - o["price"]) < 1e-9
+                elif o["side"] == "SELL" and str(t.get("side")).upper() == "BUY" and p >= o["price"] - 1e-9:
+                    at = abs(p - o["price"]) < 1e-9
+                else:
+                    continue
+                if at:
+                    eat = min(s, o["queue"])
+                    o["queue"] -= eat
+                    s -= eat
+                got += min(s, left - got)
+            bid, ask = self._best(o["token"])
+            crossed = (o["side"] == "BUY" and ask is not None and ask <= o["price"] + 1e-9) or \
+                      (o["side"] == "SELL" and bid is not None and bid >= o["price"] - 1e-9)
+            if crossed and now - o["ts"] >= MAKER_LATENCY:
+                got = left
+            lv = (self.books.get(o["token"]) or {}).get("bids" if o["side"] == "BUY" else "asks") or []
+            o["queue"] = min(o["queue"], sum(s for p, s in lv if abs(p - o["price"]) < 1e-9))  # (those ahead who left)
+            if got > 1e-9:
+                if o["side"] == "SELL":
+                    held = self._pos(o["token"], "paper")
+                    got = min(got, held["shares"] if held else 0.0)
+                self._fill(c, o["token"], o["side"], o["price"], got, "Maker", now, 0.0, None, self.fv.get(o["cid"]), mode="paper")
+                o["matched"] += got
+            if o["shares"] - o["matched"] <= 1e-6:
+                self._drop(key)
+            else:
+                self._save(o)
+
+    def _new_prints(self, cid, rows, o):
+        if not rows:
+            return []
+        since = o["ts"] + MAKER_LATENCY
+        out = []
+        last, keys = self.seen.get((cid, o["id"]), (since, set()))
+        top, top_keys = last, set(keys)
+        for t in sorted(rows, key=lambda t: float(t.get("timestamp") or 0)):
+            ts = float(t.get("timestamp") or 0)
+            k = (t.get("transactionHash"), t.get("asset"), t.get("size"), t.get("price"), t.get("side"))
+            if ts < since or ts < last or (ts == last and k in keys):
+                continue
+            out.append(t)
+            if ts > top:
+                top, top_keys = ts, {k}
+            else:
+                top_keys.add(k)
+        self.seen[(cid, o["id"])] = (top, top_keys)
+        return out
+
+    # --- the resolution ---
+    def settle(self, now):
+        for mode in ("paper", "live"):
+            for p in list(self.positions(mode).values()):
+                c = p["contract"]
+                if not c or now < c.get("expiry", now + 1) + 300:
+                    continue
+                for slot in ("bid", "ask"):
+                    if (mode, c["cid"], slot) in self.orders:
+                        self._cancel((mode, c["cid"], slot), now)
+                try:
+                    ms = self.http(f"{GAMMA}/markets?condition_ids={c['cid']}", timeout=15) or []
+                except Exception:
+                    continue
+                m = ms[0] if ms else None
+                prices = _js((m or {}).get("outcomePrices")) or []
+                if not m or not m.get("closed") or len(prices) != 2:
+                    continue
+                try:
+                    yes = float(prices[0])
+                except (TypeError, ValueError):
+                    continue
+                if yes not in (0.0, 1.0):
+                    continue
+                won = yes if p["token"] == c["yes"] else 1 - yes
+                self._fill(c, p["token"], "SELL", won, p["shares"], "Settle", now, 0.0, None, won, mode=mode)
+                if mode == "live" and won and self.trader is not None:
+                    try:
+                        self.trader.redeem(c["cid"])
+                    except Exception as e:
+                        self.last_error = f"redeem: {e}"[:200]
+
+    # --- the controls ---
+    def set_config(self, bankroll_usd=None, mode=None, now=None):
+        now = now or time.time()
+        with self.lock:
+            if bankroll_usd is not None:
+                if not 10 <= float(bankroll_usd) <= 1_000_000:
+                    return {"error": "גודל התיק: בין $10 ל-$1,000,000"}
+                self._put("bankroll_usd", float(bankroll_usd))
+            if mode is not None and mode != self.mode:
+                if mode not in ("paper", "live"):
+                    return {"error": "מצב לא מוכר"}
+                if mode == "live" and (self.trader is None or not self.trader.configured()):
+                    return {"error": "הארנק לא מחובר"}
+                if not self.cancel_all(now, self.mode):
+                    return {"error": "ביטול הציטוטים לא אושר עדיין: נסה שוב בעוד רגע"}
+                self._put("mode", mode)
+                self._alert("💠 FairBot: " + ("כסף אמיתי" if mode == "live" else "נייר"),
+                            f"FairBot עבר ל-{'כסף אמיתי' if mode == 'live' else 'נייר'}. גודל תיק: ${self.bankroll:,.0f}.")
+            return self.config()
+
+    def kill(self, reset=False, now=None):
+        now = now or time.time()
+        with self.lock:
+            if reset:
+                self._put("kill", False)
+                self._put("kill_why", None)
+                self._put("kill_at", None)
+            else:
+                self.trip(now, "עצירת חירום ידנית")
+            return self.config()
+
+    # --- the view ---
+    def _wallet(self):
+        try:
+            return bool(self.trader is not None and self.trader.configured())
+        except Exception:
+            return False
+
+    def state(self, now=None):
+        now = now or time.time()
+        with self.lock:
+            cfg = self.config()
+            mode = cfg["mode"]
+            d = self.day_pnl(now)
+            pos = self.positions()
+            feeds = {}
+            for c in COINS:
+                s = self.spot.get(c) or {}
+                iv = self.iv.get(c) or {}
+                rv = self.rv.get(c) or {}
+                feeds[c] = {"spot": s.get("price"), "spot_src": s.get("src"), "spot_age": now - s["ts"] if s else None,
+                            "ok": self.spot_ok(c, now), "iv_src": iv.get("src") if iv and now - iv["ts"] <= IV_STALE else ("rv7d" if rv else None),
+                            "iv_age": now - iv["ts"] if iv else None, "rv": rv.get("v"), "dvol": iv.get("flat")}
+            rows = []
+            for cid, r in self.rows.items():
+                c = self._contract(cid)
+                if not c:
+                    continue
+                pr = dict(r)
+                held = []
+                upnl = 0.0
+                for tok in (c["yes"], c["no"]):
+                    p = pos.get(tok)
+                    if p:
+                        u = p["shares"] * self._mark(c, tok, p) - p["cost"]
+                        upnl += u
+                        held.append({"outcome": p["outcome"], "shares": round(p["shares"], 2), "avg": p["cost"] / p["shares"],
+                                     "origin": p["origin"], "opened": p["opened"], "upnl": u})
+                pr["position"] = held
+                pr["upnl"] = upnl if held else None
+                rows.append(pr)
+            rows.sort(key=lambda r: (-(1 if r["position"] else 0), r["expiry"], r["coin"], r["strike"]))
+            cols = ("ts", "question", "coin", "outcome", "side", "kind", "entry_kind", "price", "shares", "fee", "fv", "entry", "realized")
+            closed = [dict(zip(cols, x)) for x in self._q(
+                f"SELECT {', '.join(cols)} FROM fairbot_trades WHERE mode=? AND side='SELL' ORDER BY id DESC LIMIT 50", (mode,))]
+            fills = [dict(zip(cols, x)) for x in self._q(
+                f"SELECT {', '.join(cols)} FROM fairbot_trades WHERE mode=? ORDER BY id DESC LIMIT 30", (mode,))]
+            wins, n = self._q("SELECT COALESCE(SUM(realized > 0), 0), COUNT(*) FROM fairbot_trades WHERE mode=? AND side='SELL'", (mode,))[0]
+            daily = [dict(zip(("day", "realized", "unrealized_start", "unrealized_end", "net", "trades", "equity"), x)) for x in self._q(
+                "SELECT day, realized, unrealized_start, unrealized_end, net, trades, equity FROM fairbot_daily_pnl WHERE mode=? "
+                "ORDER BY day DESC LIMIT 60", (mode,))]
+            B = cfg["bankroll_usd"]
+            return {"now": now, "config": cfg, "mode": mode, "kill_switch": cfg["kill"], "feeds": feeds,
+                    "feeds_ok": all(f["ok"] for f in feeds.values()),
+                    "active_markets": sum(1 for r in self.rows.values() if r.get("fv") is not None and not r.get("note")),
+                    "tracked_markets": len(self.markets),
+                    "today": {"pnl": d["net"], "pct": d["net"] / B * 100 if B else None, "realized": d["realized"]},
+                    "total_pnl": d["total"], "equity": d["equity"], "win_rate": wins / n if n else None, "closed": n,
+                    "exposure": {c: self.net_exposure(c) for c in COINS},
+                    "resting": sum(1 for k in self.orders if k[0] == mode),
+                    "markets": rows, "trades": closed, "fills": fills, "daily": daily,
+                    "wallet": self._wallet(),
+                    "last_error": self.last_error,
+                    "rules": {"half_spread": HALF_SPREAD, "skew_cents": SKEW_CENTS, "refresh_move": REFRESH_MOVE,
+                              "no_churn": NO_CHURN, "taker_min_edge": TAKER_MIN_EDGE, "exit_pad": EXIT_PAD,
+                              "time_stop_h": TIME_STOP / 3600, "kelly": KELLY, "per_trade": PER_TRADE, "per_market": PER_MARKET,
+                              "net_delta": NET_DELTA, "daily_dd": DAILY_DD, "spot_stale_s": SPOT_STALE, "poll_s": POLL,
+                              "min_days": MIN_DAYS, "max_days": MAX_DAYS, "min_liquidity": MIN_LIQUIDITY, "max_gap": MAX_GAP}}

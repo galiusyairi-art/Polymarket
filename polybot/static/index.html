@@ -823,6 +823,17 @@ ol.steps li:first-child { border-top: 0; }
 #deribit-tab input[type=number] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 #neon-tab > * + * { margin-top: 14px; }
 #neon-tab .card { border-radius: 18px; padding: 18px 20px; }
+#neon-tab .neon-sub { display: flex; gap: 6px; }
+#neon-tab .neon-sub button { flex: 0 0 auto; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+#neon-tab .neon-sub button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#neon-tab .fb-kill { background: var(--bad); color: #fff; border: 0; border-radius: 12px; padding: 12px 18px; font-size: 16px; font-weight: 700; cursor: pointer; }
+#neon-tab .fb-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#neon-tab .fb-badges .chip { font-size: 13px; }
+#neon-tab .fb-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+#neon-tab .fb-seg button { border: 0; padding: 7px 14px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+#neon-tab .fb-seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+#neon-tab .fb-table td, #neon-tab .fb-table th { white-space: nowrap; font-size: 13px; }
+#neon-tab .fb-table td.q { white-space: normal; min-width: 220px; }
 #neon-tab input[type=number] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 /* the research zone (17.11.2026) */
 .rz { border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); }
@@ -2985,6 +2996,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // Tabs (remembered per browser when storage is available).
 const TABS = ["dash", "sim", "live", "maker", "deribit", "neon", "lab", "control", "settings"];
 var NEON = null;  // (1.534: the 💠 Neon tab's data, /api/neon)
+var FAIR = null;  // (1.535: 💠 Neon › strategy 2, FairBot's state, /api/fairbot/state)
+var NEON_SUB = (() => { try { return localStorage.getItem("neon_sub") || "1"; } catch (e) { return "1"; } })();  // (which strategy is shown)
 var DRB = null;  // (1.504: the 🐸 Deribit tab's data, /api/deribit)
 let currentTab = "dash";
 var MK_VIEW = null, MK_KEY = null;  // (the market maker's tab: the trial it shows; filled by makerRender)
@@ -3183,6 +3196,15 @@ function renderStrip(s) {
       St.live ? stripTile("הוראות בכסף אמיתי", `${S.orders || 0}`, `${S.fill_rate == null ? "עוד לא נשלחה אף הוראה" : `${Math.round(S.fill_rate * 100)}% התמלאו (${S.filled})`}${St.first_live ? ` · מאז ${drbDate(St.first_live)}` : ""}`)
         : stripTile("היתרון על הנייר", D && S.mean_cents != null ? `${S.mean_cents > 0 ? "+" : ""}${S.mean_cents.toFixed(1)}¢` : "–",
         D ? `לחוזה, על ${S.signals - S.signals_open} אותות שהוכרעו · ביטחון (t לפי קבוצות) ${S.t_cluster == null ? "–" : S.t_cluster.toFixed(2)}` : "", cls(S.mean_cents)),
+    ];
+  } else if (currentTab === "neon" && NEON_SUB === "2") {
+    // (1.535, 💠 Neon › strategy 2, FairBot: today, in all, the success rate, the markets it trades)
+    const D = FAIR;
+    tiles = [
+      stripTile("FairBot היום", D ? signedUsd(D.today.pnl) : "–", D ? `${D.today.pct == null ? "–" : D.today.pct.toFixed(2) + "%"} מהתיק · ${D.mode === "live" ? "כסף אמיתי" : "נייר"}` : "", D ? cls(D.today.pnl) : ""),
+      stripTile("רווח כולל", D ? signedUsd(D.total_pnl) : "–", D ? `הון ${usd(D.equity)}` : "", D ? cls(D.total_pnl) : ""),
+      stripTile("אחוז הצלחה", D && D.win_rate != null ? Math.round(D.win_rate * 100) + "%" : "–", D ? `${D.closed} טריידים נסגרו` : ""),
+      stripTile("שווקים פעילים", D ? D.active_markets : "–", D ? `${D.resting} ציטוטים פתוחים · ${D.feeds_ok ? "הזנות תקינות" : "הזנה לא תקינה"}` : "", D && !D.feeds_ok ? "neg" : ""),
     ];
   } else if (currentTab === "neon") {
     // (1.534, 💠 Neon: what real money made, the budget it may still use, what is open, and the gate to real money)
@@ -8100,18 +8122,30 @@ document.addEventListener("click", async (e) => {
 //  its progress and whether we make or lose money). The structural arbitrage's (arb.py) real money runs only through here. ----
 async function neonLoad() {
   try {
-    const r = await fetch("/api/neon", { credentials: "same-origin" });
+    const r = await fetch(NEON_SUB === "2" ? "/api/fairbot/state" : "/api/neon", { credentials: "same-origin" });
     if (!r.ok) return;
-    NEON = await r.json();
+    if (NEON_SUB === "2") FAIR = await r.json(); else NEON = await r.json();
   } catch (e) { return; }
   if (currentTab === "neon") { neonRender(); if (state) renderStrip(state); }
 }
-setInterval(() => { if (currentTab === "neon" && !document.hidden) neonLoad(); }, 15000);
+setInterval(() => { if (currentTab === "neon" && !document.hidden && NEON_SUB !== "2") neonLoad(); }, 15000);
+setInterval(() => { if (currentTab === "neon" && !document.hidden && NEON_SUB === "2") neonLoad(); }, 5000);  // (FairBot: its 5 s loop)
+// (1.535; the owner, 10.12.2026: "under Neon two tabs: strategy 1, what we have, and strategy 2")
+const neonSubBar = () => `<div class="neon-sub" role="tablist">${[["1", "אסטרטגיה 1"], ["2", "אסטרטגיה 2"]].map(([k, t]) =>
+  `<button role="tab" aria-selected="${NEON_SUB === k}" class="${NEON_SUB === k ? "on" : ""}" data-neon-sub="${k}">${t}</button>`).join("")}</div>`;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-neon-sub]"); if (!b) return;
+  NEON_SUB = b.dataset.neonSub;
+  try { localStorage.setItem("neon_sub", NEON_SUB); } catch (x) { /* (only a convenience) */ }
+  const el = $("neon-tab"); if (el) el._html = null;
+  neonRender(); if (state) renderStrip(state); neonLoad();
+});
 function neonRender() {
   const el = $("neon-tab"); if (!el) return;
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;  // (never under his fingers)
+  if (NEON_SUB === "2") { fairRender(el); return; }
   const D = NEON;
-  if (!D) { setHtml(el, '<div class="card"><h2>💠 Neon</h2><p class="muted">טוען…</p></div>'); return; }
+  if (!D) { setHtml(el, neonSubBar() + '<div class="card"><h2>💠 Neon</h2><p class="muted">טוען…</p></div>'); return; }
   const S = D.summary, St = D.settings, R = D.readiness, RU = D.rules;
   const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
   const KIND = { no: "כל ה'לא' באירוע", yes: "כל ה'כן' (עם 'אחר')", mono: "זוג מועדים" };
@@ -8152,8 +8186,89 @@ function neonRender() {
       על הנייר, בגודל של כסף אמיתי: <b class="${cls(S.paper)}">${signedUsd(S.paper)}</b> · בכסף אמיתי: <b class="${cls(S.realized)}">${signedUsd(S.realized)}</b>
       (${S.merged} מוזגו, ${S.unwound} בוטלו, ${S.open_n} פתוחים).</p>
     <p class="muted" style="margin:6px 0 0">סריקה אחרונה: ${when(D.scan.polled)} · ${D.scan.watch ?? "–"} סטים במעקב מתוך ${D.scan.universe ?? "–"}${D.scan.error ? ` · <span class="neg">${esc(D.scan.error)}</span>` : ""}</p></div>`;
-  setHtml(el, `${ctl}${chart}${open}${research}${recent}`);
+  setHtml(el, `${neonSubBar()}${ctl}${chart}${open}${research}${recent}`);
 }
+// ---- 💠 Neon › strategy 2: FairBot (שווי הוגן) (1.535; the owner's spec "FairBot", 10.12.2026): BTC / ETH / SOL threshold
+//  markets priced against the spot and Deribit's volatility; a maker around the fair value, a taker on a big mispricing. ----
+function fairRender(el) {
+  const D = FAIR;
+  if (!D) { setHtml(el, neonSubBar() + '<div class="card"><h2>FairBot (שווי הוגן)</h2><p class="muted">טוען…</p></div>'); return; }
+  const C = D.config, live = D.mode === "live";
+  const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+  const c1 = (p) => p == null ? "–" : (p * 100).toFixed(1) + "¢";
+  const KIND = { above: "מעל", below: "מתחת", reach_up: "נוגע ↑", reach_down: "נוגע ↓" };
+  const SRC = { deribit: "Deribit", dvol: "DVOL", rv7d: "תנודתיות 7 ימים", binance: "Binance", coinbase: "Coinbase" };
+  const NOTE = { stale: "ספוט ישן: ציטוטים בוטלו", no_iv: "אין תנודתיות", gap: "רחוק מדי מהמחיר: לא נוגעים", expired: "פג", kill: "עצור" };
+  const feedChips = Object.entries(D.feeds).map(([c, f]) => `<span class="chip ${f.ok ? "good" : "bad"}" title="ספוט ${esc(SRC[f.spot_src] || f.spot_src || "–")}${f.spot_age == null ? "" : `, לפני ${Math.round(f.spot_age)} שנ׳`}">${f.ok ? "🟢" : "🔴"} ${c} ${f.spot == null ? "" : ltr(f.spot.toLocaleString("en-US", { maximumFractionDigits: 2 }))} · IV: ${esc(SRC[f.iv_src] || "–")}</span>`).join("");
+  const kill = C.kill ? `<div class="a-banner" style="margin:10px 0 0">🛑 <b>${esc(C.kill_why || "")}</b> (${when(C.kill_at)}). כל הציטוטים בוטלו ואין כניסות חדשות. <button class="btn small danger" data-fb-reset>אפס את המתג</button></div>` : "";
+  const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+      <h2 style="margin:0;margin-inline-end:auto">FairBot (שווי הוגן)</h2>
+      <div class="fb-seg" role="group" aria-label="מצב"><button class="${live ? "" : "on"}" data-fb-mode="paper">📝 Paper</button><button class="${live ? "on" : ""}" data-fb-mode="live">💵 Live</button></div>
+      <label>גודל תיק ($) <input id="fb-bank" type="number" min="10" step="50" value="${C.bankroll_usd}" style="width:110px"></label>
+      <button class="btn" data-fb-save>💾 שמור</button>
+      <button class="fb-kill" data-fb-kill>🛑 Kill-Switch / עצירת חירום</button></div>${kill}
+    <div class="fb-badges">${feedChips}
+      <span class="chip">שווקים פעילים: <b>${D.active_markets}</b> / ${D.tracked_markets}</span>
+      <span class="chip">היום: <b class="${cls(D.today.pnl)}">${signedUsd(D.today.pnl)}</b> (${D.today.pct == null ? "–" : (D.today.pct >= 0 ? "+" : "") + D.today.pct.toFixed(2) + "%"})</span>
+      <span class="chip">סה״כ: <b class="${cls(D.total_pnl)}">${signedUsd(D.total_pnl)}</b></span>
+      <span class="chip">אחוז הצלחה: <b>${D.win_rate == null ? "–" : Math.round(D.win_rate * 100) + "%"}</b> (${D.closed})</span>
+      <span class="chip">${live ? "🟢 כסף אמיתי" : "📝 נייר: מילוי מדומה מול הספר האמיתי"}</span></div>
+    ${D.last_error ? `<p class="muted" style="margin:8px 0 0"><small>שגיאה אחרונה: ${esc(D.last_error)}</small></p>` : ""}</div>`;
+  const pos = (r) => r.position && r.position.length ? r.position.map((p) => `${p.outcome} ${p.shares} @ ${c1(p.avg)}`).join("<br>") : "–";
+  const rows = D.markets.map((r) => `<tr><td class="q">${esc(r.question)}${r.note ? `<br><small class="muted">${NOTE[r.note] || esc(r.note)}</small>` : ""}</td><td>${r.coin}</td>
+      <td>${KIND[r.kind] || r.kind} ${ltr(Number(r.strike).toLocaleString("en-US"))}<br><small class="muted">${when(r.expiry)}</small></td>
+      <td>${r.spot == null ? "–" : ltr(Number(r.spot).toLocaleString("en-US", { maximumFractionDigits: 2 }))}</td>
+      <td>${r.iv == null ? "–" : (r.iv * 100).toFixed(1) + "%"}</td><td><b>${c1(r.fv)}</b></td><td>${c1(r.mid)}</td>
+      <td class="${cls(r.edge_c)}">${r.edge_c == null ? "–" : (r.edge_c > 0 ? "+" : "") + r.edge_c.toFixed(1)}</td>
+      <td>${c1(r.bid)} / ${c1(r.ask)}</td><td>${pos(r)}</td><td class="${cls(r.upnl)}">${r.upnl == null ? "–" : signedUsd(r.upnl)}</td></tr>`).join("");
+  const table = `<div class="card"><h2 style="margin:0 0 8px">השווקים החיים</h2>${D.markets.length ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
+      <tr><th>שוק</th><th>מטבע</th><th>סטרייק ותפוגה</th><th>ספוט</th><th>IV</th><th>שווי הוגן</th><th>אמצע פולימרקט</th><th>יתרון (¢)</th><th>הציטוטים שלנו (קנייה / מכירה)</th><th>פוזיציה</th><th>רווח לא ממומש</th></tr>${rows}</table></div>`
+      : '<p class="muted" style="margin:0">עוד לא נמצאו שווקים (החיפוש רץ כל 10 דקות).</p>'}
+    <p class="help" style="margin:8px 0 0">שווי הוגן = הסיכוי לפי הספוט והתנודתיות של האופציות. ציטוט: שווי הוגן ∓ ${c1(D.rules.half_spread)}, מוזז לפי המלאי; מתחלף כשהשווי זז ${c1(D.rules.refresh_move)} ומעלה.
+      קנייה מיידית כשהמחיר נמוך מהשווי ב-${c1(D.rules.taker_min_edge)} ועמלה, ואז מכירה במחיר השווי + ${c1(D.rules.exit_pad)}. פוזיציה מעל ${D.rules.time_stop_h} שעות מוצעת ב-min(שווי, המחיר הנמוך במכירה).
+      סיכון: רבע קלי, עד ${D.rules.per_trade * 100}% מהתיק לטרייד, ${D.rules.per_market * 100}% לשוק, חשיפה נטו למטבע עד ${D.rules.net_delta * 100}%; הפסד יומי מעל ${D.rules.daily_dd * 100}% עוצר הכל.</p></div>`;
+  const trades = `<div class="card"><h2 style="margin:0 0 8px">טריידים שנסגרו</h2>${D.trades.length ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
+      <tr><th>מתי</th><th>שוק</th><th>צד</th><th>אופן</th><th>כניסה</th><th>יציאה</th><th>מניות</th><th>רווח</th></tr>
+      ${D.trades.map((t) => `<tr><td>${when(t.ts)}</td><td class="q">${esc(t.question)}</td><td>${t.outcome}</td><td>${t.entry_kind === "Taker" ? "Taker" : "Maker"}${t.kind === "Settle" ? " · הוכרע" : ""}</td>
+        <td>${c1(t.entry)}</td><td>${c1(t.price)}</td><td>${(t.shares || 0).toFixed(2)}</td><td class="${cls(t.realized)}"><b>${signedUsd(t.realized)}</b></td></tr>`).join("")}</table></div>`
+      : '<p class="muted" style="margin:0">עוד אין.</p>'}</div>`;
+  const daily = `<div class="card"><h2 style="margin:0 0 8px">יומן הון יומי</h2>${D.daily.length ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
+      <tr><th>יום</th><th>ממומש</th><th>נטו היום</th><th>טריידים</th><th>הון</th></tr>
+      ${D.daily.map((d) => `<tr><td>${esc(d.day)}</td><td class="${cls(d.realized)}">${signedUsd(d.realized)}</td><td class="${cls(d.net)}"><b>${signedUsd(d.net)}</b></td><td>${d.trades}</td><td>${usd(d.equity)}</td></tr>`).join("")}</table></div>`
+      : '<p class="muted" style="margin:0">עוד אין.</p>'}</div>`;
+  setHtml(el, `${neonSubBar()}${ctl}${table}${trades}${daily}`);
+}
+document.addEventListener("click", async (e) => {
+  const sv = e.target.closest("[data-fb-save]"), md = e.target.closest("[data-fb-mode]"), kl = e.target.closest("[data-fb-kill]"), rs = e.target.closest("[data-fb-reset]");
+  if (!sv && !md && !kl && !rs) return;
+  e.preventDefault();
+  let res = null;
+  if (kl) {
+    res = await post("/api/fairbot/kill", {});
+    if (res) toast("🛑 FairBot נעצר: כל הציטוטים בוטלו");
+  } else if (rs) {
+    if (!(await confirmDialog("לאפס את מתג העצירה של FairBot?", "<p>FairBot יחזור לצטט ולהיכנס לטריידים.</p>", { okText: "כן, לאפס", okClass: "danger" }))) return;
+    res = await post("/api/fairbot/kill", { reset: true, confirm: true });
+    if (res) toast("✓ המתג אופס");
+  } else if (sv) {
+    const b = $("fb-bank");
+    res = await post("/api/fairbot/config", { bankroll_usd: b && b.value !== "" ? Number(b.value) : null });
+    if (res) toast("✓ נשמר");
+  } else {
+    const mode = md.dataset.fbMode;
+    if (FAIR && mode === FAIR.mode) return;
+    const body = { mode };
+    if (mode === "live") {
+      const R = FAIR.rules, B = FAIR.config.bankroll_usd;
+      if (!(await confirmDialog("להעביר את FairBot לכסף אמיתי?", `<p>מעכשיו FairBot שולח הוראות אמיתיות לפולימרקט: ציטוטים (Post-Only) וקניות מיידיות, בתיק של <b>${usd(B)}</b>.</p>
+        <p>עד ${usd(B * R.per_trade)} לטרייד, ${usd(B * R.per_market)} לשוק, חשיפה נטו של ${usd(B * R.net_delta)} למטבע; הפסד של ${usd(B * R.daily_dd)} ביום עוצר הכל ושולח מייל.</p>`, { okText: "כן, לכסף אמיתי", okClass: "danger" }))) return;
+      body.confirm = true;
+    }
+    res = await post("/api/fairbot/config", body);
+    if (res) toast(mode === "live" ? "💵 FairBot בכסף אמיתי" : "📝 FairBot בנייר");
+  }
+  if (res) { const a = document.activeElement; if (a && a.blur) a.blur(); await neonLoad(); }
+});
 document.addEventListener("click", async (e) => {
   const sv = e.target.closest("[data-neon-save]"), md = e.target.closest("[data-neon-mode]"), rs = e.target.closest("[data-neon-reset]");
   if (!sv && !md && !rs) return;

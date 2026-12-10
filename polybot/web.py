@@ -277,6 +277,11 @@ def make_handler(engine, password=None):
                     A = getattr(engine, "aiscan", None)
                     self._send(200, A.view()) if A else self._send(404, {"error": "aiscan not running"})
                     return
+                if view == "fairbot":
+                    # (1.535: 💠 Neon › strategy 2, FairBot, as its tab shows it)
+                    F = getattr(engine, "fairbot", None)
+                    self._send(200, F.state()) if F else self._send(404, {"error": "fairbot not running"})
+                    return
                 if view == "arb":
                     # (1.506: the structural arbitrage shadow, arb.py: opportunities a day, net edge, 1 s / 3 s survival, its card)
                     self._send(200, T.arbx.view())
@@ -589,6 +594,10 @@ def make_handler(engine, password=None):
             elif self.route == "/api/neon":
                 # (1.534: 💠 Neon, the arbitrage's real-money tab)
                 self._send(200, engine.papertests.arbx.view_neon())
+            elif self.route == "/api/fairbot/state":
+                # (1.535: 💠 Neon › strategy 2, FairBot: its feeds, markets, quotes, positions, trades and daily P&L)
+                F = getattr(engine, "fairbot", None)
+                self._send(200, F.state()) if F else self._send(404, {"error": "fairbot not running"})
             elif self.route == "/api/deribit":
                 # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
                 self._send(200, engine.papertests.deribit.view())
@@ -886,6 +895,26 @@ def make_handler(engine, password=None):
                         res = engine.papertests.arbx.neon_set(
                             budget=float(body["budget"]) if body.get("budget") not in (None, "") else None,
                             auto_live=body.get("auto_live"), mode=body.get("mode"), reset=bool(body.get("reset")))
+                    self._send(400 if "error" in res else 200, res)
+                elif self.route in ("/api/fairbot/config", "/api/fairbot/kill"):
+                    # (1.535: FairBot's controls. Real money, or the kill switch's reset: only with his confirmation; the
+                    #  kill switch itself: at once)
+                    F = getattr(engine, "fairbot", None)
+                    if F is None:
+                        res = {"error": "FairBot לא רץ"}
+                    elif self.route == "/api/fairbot/kill":
+                        if body.get("reset") and not body.get("confirm"):
+                            res = {"error": "איפוס המתג: רק באישור"}
+                        else:
+                            res = F.kill(reset=bool(body.get("reset")))
+                    elif body.get("mode") == "live" and not body.get("confirm"):
+                        res = {"error": "כסף אמיתי: רק באישור"}
+                    else:
+                        try:
+                            bank = float(body["bankroll_usd"]) if body.get("bankroll_usd") not in (None, "") else None
+                        except (TypeError, ValueError):
+                            bank = None
+                        res = F.set_config(bankroll_usd=bank, mode=body.get("mode"))
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/set":
                     # (the owner's control bar in the 🐸 tab: on/off, the stake, the budget; real money by his confirmation only)
