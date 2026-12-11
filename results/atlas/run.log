@@ -1,0 +1,62 @@
+[atlas] data (download) -> results/atlas/cache
+  SPY 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  QQQ 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  IWM 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLK 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLF 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLE 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLV 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLI 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  XLY 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  SMH 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  GLD 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  TLT 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  SHY 1d: yahoo 2010-01-04..2026-12-09 (4260 rows)
+  SPY 5m: yahoo 2026-09-17 09:30:00..2026-12-10 15:55:00 (4643 rows)
+  QQQ 5m: yahoo 2026-09-17 09:30:00..2026-12-10 15:55:00 (4645 rows)
+  TQQQ 5m: yahoo 2026-09-17 09:30:00..2026-12-10 15:55:00 (4645 rows)
+  PLTR 5m: yahoo 2026-09-17 09:30:00..2026-12-10 15:55:00 (4645 rows)
+[atlas] daily calendar 2010-01-04..2026-12-09; evaluation from 2012-01-03
+[atlas] engines 1+2: 28 runs in 2.6s
+[atlas] engine 3: 24 runs on 45 sessions 2026-10-07..2026-12-10 (after a 14-session warm-up)
+[atlas] sensitivity: 61 rows in 3.3s
+
+[atlas] BASE configs and benchmarks:
+ engine                                      variant      mode              period  cagr_pct  excess_cagr_pct  sharpe  max_dd_pct  trades_per_year  profit_factor  total_costs_usd
+     E1                       rb=monthly|K=3|w=equal  preclose                full     10.20             8.88    0.70      -21.81            15.97           1.96         17546.32
+     E1                       rb=monthly|K=3|w=equal  preclose in_sample_2012_2020     10.73             9.59    0.82      -13.19            16.35           2.42          7899.50
+     E1                       rb=monthly|K=3|w=equal  preclose        oos_2021_end      9.40             7.79    0.57      -21.81            15.38           1.77          9646.82
+     E1                       rb=monthly|K=3|w=equal  preclose          overlap_e3    -54.27           -58.88   -4.38      -13.57            50.40           0.09           994.47
+     E1                       rb=monthly|K=3|w=equal next_open                full      9.27             7.94    0.64      -23.69            15.97           1.87         16279.85
+     E1                       rb=monthly|K=3|w=equal next_open in_sample_2012_2020      9.60             8.46    0.73      -15.53            16.13           1.96          7456.94
+     E1                       rb=monthly|K=3|w=equal next_open        oos_2021_end      8.77             7.16    0.53      -23.69            15.72           1.83          8822.90
+     E1                       rb=monthly|K=3|w=equal next_open          overlap_e3    -53.02           -57.64   -4.26      -13.52            50.40           0.09           877.96
+     E2                             rsi<10|stop=none  preclose                full      4.69             3.37    0.51      -14.82            54.61           1.63         22067.65
+     E2                             rsi<10|stop=none  preclose in_sample_2012_2020      2.82             1.68    0.28      -14.82            51.29           1.30         11984.12
+     E2                             rsi<10|stop=none  preclose        oos_2021_end      7.60             5.99    0.84       -9.16            59.66           1.98         10083.53
+     E2                             rsi<10|stop=none  preclose          overlap_e3    -20.90           -25.52   -2.22       -5.55            61.60           0.05           392.49
+     E2                             rsi<10|stop=none next_open                full      4.10             2.77    0.43      -14.53            54.61           1.45         22170.17
+     E2                             rsi<10|stop=none next_open in_sample_2012_2020      3.01             1.87    0.31      -14.53            51.29           1.32         12273.12
+     E2                             rsi<10|stop=none next_open        oos_2021_end      5.77             4.16    0.60      -10.51            59.66           1.58          9897.04
+     E2                             rsi<10|stop=none next_open          overlap_e3    -26.10           -30.72   -2.60       -6.50            61.60           0.04           362.68
+  BENCH                                 SPY_buy_hold         -                full     14.43            13.10    0.81      -33.72              NaN            NaN             0.00
+  BENCH                                 SPY_buy_hold         - in_sample_2012_2020     15.18            14.04    0.86      -33.72              NaN            NaN             0.00
+  BENCH                                 SPY_buy_hold         -        oos_2021_end     13.29            11.68    0.73      -24.50              NaN            NaN             0.00
+  BENCH                                 SPY_buy_hold         -          overlap_e3    -33.29           -37.91   -1.79      -11.46              NaN            NaN             0.00
+  BENCH                               SHY_cash_proxy         -                full      1.33            -0.00     NaN       -5.71              NaN            NaN             0.00
+  BENCH                               SHY_cash_proxy         - in_sample_2012_2020      1.14            -0.00     NaN       -1.07              NaN            NaN             0.00
+  BENCH                               SHY_cash_proxy         -        oos_2021_end      1.61            -0.00     NaN       -5.71              NaN            NaN             0.00
+  BENCH                               SHY_cash_proxy         -          overlap_e3      4.62             0.00     NaN       -0.65              NaN            NaN             0.00
+COMBO_A                           50%E1+50%E2 (1.0x)  preclose                full      7.58             6.25    0.72      -14.38              NaN            NaN         19806.99
+COMBO_A                           50%E1+50%E2 (1.0x)  preclose in_sample_2012_2020      6.84             5.70    0.71      -10.91              NaN            NaN          9941.81
+COMBO_A                           50%E1+50%E2 (1.0x)  preclose        oos_2021_end      8.71             7.10    0.74      -14.38              NaN            NaN          9865.18
+COMBO_A                           50%E1+50%E2 (1.0x)  preclose          overlap_e3    -39.71           -44.33   -3.98       -9.46              NaN            NaN           693.48
+COMBO_A                           50%E1+50%E2 (1.0x) next_open                full      6.81             5.49    0.64      -15.46              NaN            NaN         19225.01
+COMBO_A                           50%E1+50%E2 (1.0x) next_open in_sample_2012_2020      6.39             5.25    0.66      -11.36              NaN            NaN          9865.03
+COMBO_A                           50%E1+50%E2 (1.0x) next_open        oos_2021_end      7.47             5.85    0.63      -15.46              NaN            NaN          9359.97
+COMBO_A                           50%E1+50%E2 (1.0x) next_open          overlap_e3    -40.98           -45.60   -4.05       -9.54              NaN            NaN           620.32
+     E3                     SPY|long_short|risk=0.5%  intraday          overlap_e3    -10.65           -15.27   -2.92       -2.22           252.00           0.65          3620.86
+COMBO_B             40%E1+40%E2+20%E3 (overlap only)  preclose          overlap_e3    -34.57           -39.19   -4.45       -7.63              NaN            NaN          1278.96
+COMBO_C ComboA on $80k + E3 overlay $ (overlap only)  preclose          overlap_e3    -48.84           -53.46   -5.70      -11.28              NaN            NaN          4314.34
+COMBO_B             40%E1+40%E2+20%E3 (overlap only) next_open          overlap_e3    -35.70           -40.31   -4.51       -7.85              NaN            NaN          1220.43
+COMBO_C ComboA on $80k + E3 overlay $ (overlap only) next_open          overlap_e3    -49.94           -54.55   -5.72      -11.62              NaN            NaN          4241.18
