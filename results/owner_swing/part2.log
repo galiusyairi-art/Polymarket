@@ -1,0 +1,116 @@
+[part2] etf_control pullback done, 11s
+[part2] etf_control breakout done, 22s
+[part2] tqqq_only pullback done, 31s
+[part2] tqqq_only breakout done, 40s
+[part2] broad pullback done, 49s
+[part2] broad breakout done, 58s
+[part2] broad_stripped pullback done, 67s
+[part2] broad_stripped breakout done, 76s
+[part2] dynamic_stripped pullback done, 84s
+[part2] dynamic_stripped breakout done, 93s
+{
+ "signatures_why": "Part 1 (the owner's 92 price-verified long swings of 2+ days, 2024-2026) found no feature that survives a correction for testing many at once (best Benjamini-Hochberg q = 0.06). The weak hints, used as declared here before Part 2 ran: swings, unlike day trades, were entered in a stacked uptrend (EMA10 > EMA20 > SMA50 at t-1: median 1 vs 0, p = 0.004) after a small pullback (3-day return -1.3% median) and without a gap up; winners, unlike losers, came on higher relative volume (1.05 vs 0.91, p = 0.02), nearer their 20-day high (-11% vs -21%) and in lower-volatility names (ATR 6.9% vs 10.0%, p = 0.02); entries were almost all with QQQ above its 50-day average. Two signatures, three or four thresholds each: PULLBACK (stacked trend, above SMA200, 3-day return <= -1%, QQQ > SMA50) and BREAKOUT (stacked trend, relative volume >= 1.2, close within 3% of the 20-day high, QQQ > SMA50). The thresholds are round numbers near the journal's medians, not optimised.",
+ "selected_on_IS": {
+  "etf_control": "etf_control|pullback|atr2.0|tp10|5",
+  "tqqq_only": "tqqq_only|pullback|atr2.0|tp15|8",
+  "broad": "broad|pullback|atr1.5|scale8|8",
+  "broad_stripped": "broad_stripped|pullback|atr1.5|tp10|5",
+  "dynamic_stripped": "dynamic_stripped|pullback|pct0.08|scale8|8"
+ },
+ "gate": {
+  "etf_control": {
+   "key": "etf_control|pullback|atr2.0|tp10|5",
+   "excess_cagr_ge_1pct": false,
+   "sharpe_ge_bench": false,
+   "oos1_positive": true,
+   "oos2_positive": true,
+   "alpha_t_ge_1_5": false,
+   "oos": {
+    "cagr": 0.04174181585894199,
+    "sharpe": 0.2826824287056073,
+    "max_dd": -0.19649334690149334,
+    "bench_cagr": 0.10468701673502046,
+    "bench_sharpe": 0.7188830150024833,
+    "excess_cagr": -0.06294520087607847,
+    "alpha_t": -0.1926743110964643,
+    "trades": "246"
+   }
+  },
+  "tqqq_only": {
+   "key": "tqqq_only|pullback|atr2.0|tp15|8",
+   "excess_cagr_ge_1pct": false,
+   "sharpe_ge_bench": false,
+   "oos1_positive": false,
+   "oos2_positive": true,
+   "alpha_t_ge_1_5": false,
+   "oos": {
+    "cagr": 0.028650882178031578,
+    "sharpe": 0.32291257804356543,
+    "max_dd": -0.1281612726443555,
+    "bench_cagr": 0.06556126542066898,
+    "bench_sharpe": 0.7188830150024925,
+    "excess_cagr": -0.0369103832426374,
+    "alpha_t": 0.13426642303225458,
+    "trades": "54"
+   }
+  },
+  "broad": {
+   "key": "broad|pullback|atr1.5|scale8|8",
+   "excess_cagr_ge_1pct": false,
+   "sharpe_ge_bench": false,
+   "oos1_positive": false,
+   "oos2_positive": true,
+   "alpha_t_ge_1_5": false,
+   "oos": {
+    "cagr": 0.02552376770309306,
+    "sharpe": 0.1396431159473814,
+    "max_dd": -0.3842774119331728,
+    "bench_cagr": 0.13121973817303823,
+    "bench_sharpe": 0.7188830150024896,
+    "excess_cagr": -0.10569597046994517,
+    "alpha_t": -0.4516519185321313,
+    "trades": "1129"
+   }
+  },
+  "broad_stripped": {
+   "key": "broad_stripped|pullback|atr1.5|tp10|5",
+   "excess_cagr_ge_1pct": false,
+   "sharpe_ge_bench": false,
+   "oos1_positive": false,
+   "oos2_positive": false,
+   "alpha_t_ge_1_5": false,
+   "oos": {
+    "cagr": -0.05737720958526682,
+    "sharpe": -0.2853338347032613,
+    "max_dd": -0.4435949112333776,
+    "bench_cagr": 0.13121973817303823,
+    "bench_sharpe": 0.7188830150024896,
+    "excess_cagr": -0.18859694775830504,
+    "alpha_t": -1.5264061057535772,
+    "trades": "580"
+   }
+  },
+  "dynamic_stripped": {
+   "key": "dynamic_stripped|pullback|pct0.08|scale8|8",
+   "excess_cagr_ge_1pct": false,
+   "sharpe_ge_bench": false,
+   "oos1_positive": false,
+   "oos2_positive": true,
+   "alpha_t_ge_1_5": false,
+   "oos": {
+    "cagr": -0.03198455203826356,
+    "sharpe": -0.1691666028659173,
+    "max_dd": -0.463562876427003,
+    "bench_cagr": 0.13121973817303823,
+    "bench_sharpe": 0.7188830150024896,
+    "excess_cagr": -0.16320429021130178,
+    "alpha_t": -1.3656138767693673,
+    "trades": "902"
+   }
+  }
+ },
+ "binding_universe": "broad_stripped",
+ "no_cliff": true,
+ "PASS": false,
+ "configs": 500
+}
