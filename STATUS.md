@@ -1,8 +1,22 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.558. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.559. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.559 (11.12.2026): the DNA scalp research's verdict: FAIL (no card)
+- The owner's 1m/5m floor/ceiling scalps (tweezer A, sweep B, ladder L0-L4, ATR exits), on PLTR, TQQQ, SNDK and INTC
+  plus 4 benchmarks, 12.2024-12.2026, Alpaca data on GitHub Actions (branch claude/atlas-research, nothing live touched).
+- The pre-committed gate failed on everything but drawdown.
+  - BASE OOS: 4,771 trades, gross +0.02R ±0.02, -0.04R even with no slippage.
+  - The IS roster (TQQQ, COIN): -0.53R on OOS, losing even before costs.
+  - MFE/MAE matches a random walk.
+- The team (quant and chaos) agreed: the verdict stands, with no bug found against the result. Their corrections are in
+  the ZIP's README (the placebo's unequal entry costs, the $25k cap leaving about $53 of risk instead of $400,
+  commissions on split-adjusted prices).
+- The ZIP `atlas-dna-scalp-20261211.zip` was sent to the owner.
+- The only open lead, if the owner wants it: a shadow card logging the owner's own discretionary calls in real time,
+  with its rules set beforehand. It waits on the owner's choice.
 
 ## 1.558 (11.12.2026): a "close now" button by each open real Deribit position (the owner's request, 11.12)
 - The owner asked: "a button by each row that closes the trade and locks the profit". Each open row of the pilot's
