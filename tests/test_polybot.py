@@ -24902,16 +24902,13 @@ class RadarTest(unittest.TestCase):
 
     class _Atlas:
         def __init__(self, gw=None):
-            self.kv, self.gw = {}, gw
+            self.kv, self.ibkr = {}, gw
 
         def _get(self, k):
             return self.kv.get(k)
 
         def _set(self, k, v):
             self.kv[k] = v
-
-        def _data_gateway(self, now):
-            return self.gw
 
     class _Gw:
         def __init__(self, live, hist):
@@ -24992,6 +24989,34 @@ class RadarTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rd.set(symbols=bad)
         self.assertTrue(rd.set(ext=True)["ext"])
+
+    def test_the_radar_reads_on_a_connection_of_its_own_never_the_orders(self):
+        from polybot import ibkr, radar as R
+        made = []
+
+        class G(ibkr.IbGateway):
+            def __init__(self, host=None, port=None, client_id=ibkr.CLIENT_ID):
+                self.host, self.port, self.client_id, self._up = host, port, client_id, False
+                made.append(self)
+
+            def connected(self):
+                return self._up
+
+            def connect(self):
+                self._up = True
+                return ["U1"]
+
+        orders = G("gw", 4006)
+        orders._up = True
+        a = self._Atlas(orders)
+        rd = R.Radar(a, yahoo=lambda *x, **k: [], make_gw=G)
+        g = rd._gw(1000.0)
+        self.assertIsNot(g, orders)
+        self.assertEqual((g.host, g.port, g.client_id), ("gw", 4006, ibkr.CLIENT_ID + 2))
+        self.assertNotIn(g.client_id, (ibkr.CLIENT_ID, ibkr.CLIENT_ID + 1))  # (the orders' and the live lab's)
+        self.assertIs(rd._gw(1001.0), g)
+        a.ibkr = None  # (the owner's IBKR off: nothing)
+        self.assertIsNone(rd._gw(1002.0))
 
     def test_the_radar_sends_no_order_and_neon_is_untouched(self):
         import hashlib

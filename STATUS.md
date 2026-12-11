@@ -1,8 +1,15 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.567. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.568. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.568 (11.12.2026): the radar reads IBKR on a connection of its own, never the orders'
+- After 1.567 went up (13:51 New York), the radar's reads went through the same IBKR connection that reads and moves
+  Atlas's real orders. IBKR's real-time minutes did arrive (262 bars a symbol, the session to 13:51), but its next reads
+  timed out behind the orders' calls in the same queue. This is the live lab's lesson of 30.10, repeated.
+- Now the radar opens its own connection (client id CLIENT_ID + 2, its own thread), so its reads can never stand in front of
+  an order. A test checks this.
 
 ## 1.567 (11.12.2026): the Big 4 tab becomes the live Floor & Ceiling radar (the owner & advisor's letter, 11.12)
 - Decision support only: no order, ever. The radar's code (radar.py, floor_ceiling_detector.py, IBKR's radar_* reads) has no

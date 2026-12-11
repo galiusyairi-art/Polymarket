@@ -145,8 +145,8 @@ def keep_sessions(bars, n):
 class Radar:
     """The four charts' minutes, their marks and the feed's health. Settings under the Atlas key "radar"."""
 
-    def __init__(self, atlas, yahoo=fetch_yahoo, clock=time.time):
-        self.atlas, self.yahoo, self.clock = atlas, yahoo, clock
+    def __init__(self, atlas, yahoo=fetch_yahoo, clock=time.time, make_gw=None):
+        self.atlas, self.yahoo, self.clock, self.make_gw = atlas, yahoo, clock, make_gw
         self.lock = threading.RLock()
         self._hist = {}  # (sym, tf, source) -> (read at, bars)
         self._hist_fail = {}  # (sym, tf) -> when IBKR last gave nothing (not asked again for HISTORY_RETRY seconds)
@@ -156,6 +156,8 @@ class Radar:
         self._stream = {}  # symbol -> radar_bars()'s row, last read
         self._stream_at = 0.0
         self.error = None
+        self._own = None  # the radar's own IbGateway (its own thread and client id)
+        self._connect_tried = 0.0
 
     # ---------- settings ----------
     def settings(self):
@@ -183,10 +185,37 @@ class Radar:
         return self.settings()
 
     # ---------- the feed ----------
+    CONNECT_RETRY = 60  # seconds between two tries to open the radar's own connection
+
     def _gw(self, now):
+        """The radar's own connection to IB Gateway (client id CLIENT_ID + 2): never the orders' one, so its reads never
+        stand in front of reading or moving a real order (the live lab's lesson, 30.10.2026; the first deploy of this tab
+        used the orders' connection and its reads timed out behind them, 1.568). None while the owner's IBKR connection
+        is off, or this one can't be opened (tried again every CONNECT_RETRY seconds). A stand-in given from outside (a
+        test's) serves as it is."""
+        from . import ibkr
+        main = getattr(self.atlas, "ibkr", None)
+        if main is None:
+            return None
+        if not isinstance(main, ibkr.IbGateway):
+            return main
+        g = self._own
+        if g is None or (g.host, g.port) != (main.host, main.port):
+            if g is not None:
+                threading.Thread(target=g.close, daemon=True, name="ibkr-radar-close").start()
+            g = self._own = (self.make_gw or ibkr.IbGateway)(main.host, main.port, client_id=ibkr.CLIENT_ID + 2)
+            self._followed = None
+        if g.connected():
+            return g
+        if now - self._connect_tried < self.CONNECT_RETRY:
+            return None
+        self._connect_tried = now
         try:
-            return self.atlas._data_gateway(now)
-        except Exception:
+            g.connect()
+            self._followed = None  # (a new connection streams nothing that was asked of the old one)
+            return g
+        except Exception as e:
+            self.error = f"IBKR (radar): {type(e).__name__}: {e}"[:200]
             return None
 
     def follow(self, now=None):
