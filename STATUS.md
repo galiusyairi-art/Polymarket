@@ -1,8 +1,27 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.565. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.566. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.566 (11.12.2026): the owner swing research (Atlas, Phase 2): FAIL; the owner's edge is in the exits
+- The owner & advisor's Phase 2 letter (11.12): learn from the owner's 2024-26 journal, then test a rules-based swing bot.
+  Read-only study on `claude/atlas-research` (script `scripts/research_owner_swing.py`, Actions run 48840022303, results
+  commit d1ef4b4). The repository is public, so the journal and its enriched rows never left this session: Part 1 ran
+  locally and its outputs are only in the ZIP sent to the owner (`atlas-owner-swing-20261211.zip`).
+- Part 1: no directional entry edge. From the owner's own fill the long swings do +0.3% / -1.65% / -3.8% at 5 / 10 / 20
+  days (vs QQQ +0.3 / -1.5 / -3.7%); no entry feature survives Benjamini-Hochberg. The edge is in the discretionary exits:
+  realised +5.4% a swing vs +0.7% for a shuffled-hold placebo (p < 0.0005); names trail QQQ 3.1% in the 5 days after his
+  exit; no mechanical exit rule tried comes close. Much of the profit came from holding through deep drawdowns in the
+  2025-26 rally.
+- Part 2: two signatures declared from Part 1, 500 configurations, IS 2016-20 / OOS 2021-26, vs a risk-matched SPY/SHY mix.
+  FAIL in every universe; binding (S&P100 u NDX100 minus NVDA/AMD/PLTR) 0 of 100 pass even picked on OOS (selected: OOS
+  CAGR -5.7% vs 13.1%, alpha t -1.53). Reviewed by a quant and a chaos researcher: both verdicts stand; two small bugs
+  (costs on split-adjusted shares, no dividends) both bias down by less than 1%/yr and do not change the verdict.
+- No bot, no card started. Proposed, waiting on the owner: a shadow card "owner exit skill, forward" (paper log of each new
+  owner long; verdict at 60 closed longs or 6 months: confirmed if realised minus a shuffled-hold placebo >= +1.5% a trade,
+  p < 0.05, and post-exit drift vs QQQ <= -1%, t <= -2; refuted if <= +0.5% or p > 0.2). Open question to the owner: were
+  positions still open when the journal ends?
 
 ## 1.565 (11.12.2026): the Deribit result of exactly nothing shows $0.00, never -$0.00
 
