@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from .marketdays import close_hm, in_session, is_trading_day, next_trading_day, prev_trading_day
-from . import backfill, big4, deepreview, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
+from . import backfill, big4, deepreview, radar, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
 
 log = logging.getLogger("polybot")
 NY = ZoneInfo("America/New_York")
@@ -166,6 +166,8 @@ class Atlas:
         self._lab_run_lock = threading.Lock()
         # (the four: TQQQ, BITX, SNDK, PLTR on one-minute bars, its own book and tab; the owner, 23.11.2026: big4.py)
         self.big4 = big4.Big4(self, os.path.join(os.path.dirname(os.path.abspath(self.store.path)), "atlas_big4"))
+        # (the floor & ceiling radar of the Big 4 tab: four live charts, decision support only, no orders; 11.12.2026)
+        self.radar = radar.Radar(self)
         self.backfill = backfill.Backfill(self)  # (years of IBKR's minute bars, at night: the owner, 09.11.2026)
         self._lab_busy = False
         self._streaks_busy = False
@@ -3845,6 +3847,7 @@ class Atlas:
         threading.Thread(target=self.learn_loop, args=(stop,), daemon=True, name="atlas-brain").start()
         threading.Thread(target=self.big4.loop, args=(stop,), daemon=True, name="atlas-big4").start()
         threading.Thread(target=self.big4.brain_loop, args=(stop,), daemon=True, name="atlas-big4-brain").start()
+        threading.Thread(target=self.radar.loop, args=(stop,), daemon=True, name="atlas-radar").start()
 
     # ---------- the strategies' lanes: lab -> simulation -> real money (the owner, 29.10.2026) ----------
     @staticmethod

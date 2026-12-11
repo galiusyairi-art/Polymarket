@@ -1,8 +1,34 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.566. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.567. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.567 (11.12.2026): the Big 4 tab becomes the live Floor & Ceiling radar (the owner & advisor's letter, 11.12)
+- Decision support only: no order, ever. The radar's code (radar.py, floor_ceiling_detector.py, IBKR's radar_* reads) has no
+  order call; a test checks it. The owner enters and exits by hand.
+- The tab: a 2x2 grid of live candlestick charts, PLTR, TQQQ, SNDK, INTC by default. Each symbol can be changed by clicking
+  it (kept in Atlas's settings, "radar"). Each chart has a ⤢ button to view it alone. 1m (5 sessions), 5m (20), 1d (6 months),
+  for all at once or each chart its own. Pan by dragging, zoom with the wheel or a pinch, double-click to return to now.
+- The marks, in one colour: a solid ▲ under the low of the confirming bar (floor), and a ▼ half filled (left solid, right
+  outlined) over its high (ceiling), drawn as paths. While the bar is still forming, the mark shows at 35% with a dashed
+  outline; it locks at the bar's close. Hovering shows the level, the time, Tweezer or Spring, Δ and the volume against its
+  average. Presets: Sensitive, Balanced (default), Strict, plus a Spring toggle. The strip below lists the latest locked
+  marks; clicking one jumps to it. A sound on each new mark is optional.
+- Detection (floor_ceiling_detector.py): the letter's rules. One function serves both the history and the live scan.
+  ATR(14) and the 20-bar average volume are taken over the bars before t; the session's VWAP (Strict only) runs through t.
+  On intraday charts the two candles must be in one session. On 1d, Strict has no session VWAP, so that one condition does
+  not apply there (stated on the button). Marks are kept as found at each bar's close (a lock book), so a bar revised
+  later cannot move one. Tests: bar-by-bar non-repainting on every preset, mirror symmetry (negated prices turn every
+  floor into a ceiling at the same bar), 1m to 5m and daily on the 9:30 boundaries without duplicates, and fairbot.py's
+  hash unchanged.
+- The feed: IBKR's real-time 1-minute bars (keepUpToDate, lines of their own), over IBKR's past bars. The header says LIVE ·
+  Xs ago (IBKR), or DELAYED · Yahoo (with the reason) when IBKR is down, refuses a symbol, or is silent for 30 seconds in
+  the session. It says STALE when the server has not answered in 20 seconds, and MARKET CLOSED. Pre and post market is a
+  toggle. Research route: ?view=radar shows what feeds it.
+- The old noise-band Big 4 (simulation only; its mode was "sim") still runs unchanged behind a closed fold at the bottom
+  of the tab, and the page asks for nothing from it while the fold stays closed.
+- Neon / FairBot: untouched (fairbot.py byte for byte, frozen at 1.554 until 18.12).
 
 ## 1.566 (11.12.2026): the owner swing research (Atlas, Phase 2): FAIL; the owner's edge is in the exits
 - The owner & advisor's Phase 2 letter (11.12): learn from the owner's 2024-26 journal, then test a rules-based swing bot.

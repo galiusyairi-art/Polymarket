@@ -283,6 +283,7 @@ class IbGateway:
                 self._pnl_single.clear()
                 self._live = {}  # (the prices and the minutes streamed to the old connection: asked again when wanted)
                 self._follow = {}
+                self._radar = {}
             return list(ib.managedAccounts())
         return self.call(go)
 
@@ -681,6 +682,86 @@ class IbGateway:
             return {sym: [(b.date.timestamp(), float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume or 0))
                           for b in bars if hasattr(b.date, "timestamp")] for sym, bars in getattr(self, "_follow", {}).items()}
         return self.call(go, timeout=20)
+
+    # ---------- the radar's minutes (radar.py: the Big 4 tab's floors and ceilings; read only, nothing is sent) ----------
+    def radar_follow(self, symbols, rth=True):
+        """Today's 1-minute bars of these symbols kept up to date by IBKR as they trade, on lines of their own (not the
+        live lab's follow()); the others are let go. rth False: the pre-market and after-hours too. When each one's bars
+        last moved is kept (radar_bars), and IBKR's own words when it refuses one (a missing market-data permission)."""
+        def go(ib):
+            from ib_async import Stock
+            import time as _t
+            R = self._radar = getattr(self, "_radar", {})
+            if not getattr(self, "_radar_hooked", False):
+                def said(reqId, code, msg, *a):
+                    for k, x in list(getattr(self, "_radar", {}).items()):
+                        if getattr(x["bars"], "reqId", None) == reqId and code not in (2104, 2106, 2158, 2107, 2108):
+                            x["error"] = f"{code}: {msg}"[:200]
+                ib.errorEvent += said
+                self._radar_hooked = True
+            for key in [k for k in R if k[0] not in symbols or k[1] != rth]:
+                try:
+                    ib.cancelHistoricalData(R.pop(key)["bars"])
+                except Exception:
+                    pass
+            for sym in symbols:
+                if (sym, rth) in R:
+                    continue
+                try:
+                    c = Stock(ib_sym(sym), "SMART", "USD")
+                    ib.qualifyContracts(c)
+                    bars = ib.reqHistoricalData(c, "", "1 D", "1 min", "TRADES", rth, 2, keepUpToDate=True, timeout=30)
+                    x = R[(sym, rth)] = {"bars": bars, "at": _t.time(), "error": None, "since": _t.time()}
+                    bars.updateEvent += (lambda *a, x=x: x.update(at=_t.time()))
+                except Exception as e:
+                    log.warning("IBKR radar %s: %s", sym, e)
+            return sorted(k[0] for k in R)
+        return self.call(go, timeout=180)
+
+    def radar_bars(self):
+        """{symbol: {"bars": [(ts, o, h, l, c, v)] (the last one still forming), "at": when they last moved, "since",
+        "error"}}."""
+        def go(ib):
+            return {k[0]: {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
+                                     float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
+                           "at": x["at"], "since": x["since"], "error": x["error"]}
+                    for k, x in getattr(self, "_radar", {}).items()}
+        return self.call(go, timeout=20)
+
+    def radar_history(self, symbols, duration, size, limit=4):
+        """Past bars of these symbols, the regular session's: {symbol: [(ts, o, h, l, c, v)]}; a daily bar's ts is 9:30
+        New York of its day. A symbol IBKR has nothing for is left out."""
+        def go(ib):
+            from ib_async import Stock
+            import datetime as _dt
+            from zoneinfo import ZoneInfo
+            ny = ZoneInfo("America/New_York")
+
+            def ts_of(d):
+                if hasattr(d, "timestamp"):
+                    return int(d.timestamp())
+                return int(_dt.datetime(d.year, d.month, d.day, 9, 30, tzinfo=ny).timestamp())
+
+            async def all_():
+                gate = asyncio.Semaphore(limit)
+                out = {}
+
+                async def one(sym):
+                    async with gate:
+                        try:
+                            c = Stock(ib_sym(sym), "SMART", "USD")
+                            await ib.qualifyContractsAsync(c)
+                            bars = await ib.reqHistoricalDataAsync(c, "", duration, size, "TRADES", True, 2, timeout=60)
+                            got = [(ts_of(b.date), float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume or 0))
+                                   for b in bars or []]
+                            if got:
+                                out[sym] = got
+                        except Exception as e:
+                            log.warning("IBKR radar history %s: %s", sym, e)
+                await asyncio.gather(*(one(s) for s in symbols))
+                return out
+            return ib.run(all_())
+        return self.call(go, timeout=150)
 
     def _drop(self, ib, symbol):
         s = self._live.pop(symbol, None)

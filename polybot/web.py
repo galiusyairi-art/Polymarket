@@ -368,6 +368,11 @@ def make_handler(engine, password=None):
                     A = getattr(engine, "aiscan", None)
                     self._send(200, A.view()) if A else self._send(404, {"error": "aiscan not running"})
                     return
+                if view == "radar":
+                    # (the floor & ceiling radar's feed: IBKR or Yahoo, how fresh, the marks kept; read only)
+                    A = getattr(engine, "atlas", None)
+                    self._send(200, A.radar.health()) if A else self._send(404, {"error": "atlas not running"})
+                    return
                 if view == "perf":
                     # (1.544: every request's time and the CPU by thread: why a tab is slow)
                     self._send(200, perf_view())
@@ -689,6 +694,20 @@ def make_handler(engine, password=None):
                 self._send(200, engine.align_view(days))
             elif self.route == "/api/atlas/big4":
                 self._send(200, engine.atlas.big4.view())
+            elif self.route == "/api/atlas/radar":
+                # (the floor & ceiling radar: ?tfs=1m,1m,5m,1d (one a chart) &preset=balanced &spring=1 &since=PLTR:1m:<ts>,...)
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "")
+                tfs = [t for t in ((q.get("tfs") or ["1m"])[0]).split(",") if t] or ["1m"]
+                since = {}
+                for part in ((q.get("since") or [""])[0]).split(","):
+                    bits = part.rsplit(":", 1)
+                    if len(bits) == 2 and bits[1].isdigit():
+                        since[bits[0]] = int(bits[1])
+                try:
+                    self._send(200, engine.atlas.radar.view(tfs, (q.get("preset") or ["balanced"])[0],
+                                                            (q.get("spring") or ["1"])[0] != "0", since))
+                except ValueError as e:
+                    self._send(400, {"error": str(e)})
             elif self.route == "/api/atlas/big4/day":  # (a day of the four as candles: ?day=2026-11-24, or the session now)
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "")
                 self._send(200, engine.atlas.big4.day_view((q.get("day") or [None])[0]))
@@ -1181,6 +1200,9 @@ def make_handler(engine, password=None):
                     return
                 elif self.route == "/api/atlas/big4/brain":
                     self._send(200, {"started": engine.atlas.big4.brain_now()})
+                    return
+                elif self.route == "/api/atlas/radar/set":
+                    self._send(200, engine.atlas.radar.set(symbols=body.get("symbols"), ext=body.get("ext")))
                     return
                 elif self.route == "/api/atlas/big4/set":
                     self._send(200, engine.atlas.big4.set(mode=body.get("mode"), size=body.get("size"), confirm=bool(body.get("confirm"))))

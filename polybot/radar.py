@@ -1,0 +1,430 @@
+"""The floor & ceiling radar (the owner & advisor, 11.12.2026): the Big 4 tab's four charts, live, with the floors and
+ceilings floor_ceiling_detector.py finds, minute by minute. Decision support only: nothing here sends an order. The owner
+enters and exits by hand.
+
+The minutes: IBKR's, in real time (ibkr.radar_follow: today's 1-minute bars kept up to date as they trade), over its past
+bars (radar_history). Without IBKR (the gateway down, no permission for a symbol, nothing moving for STALE_AFTER seconds
+in the session) the charts come from Yahoo, and the page says DELAYED: it never passes Yahoo off as live.
+
+Bars: 1m the last 5 sessions, 5m the last 20 (today's 5-minute bars made from today's live minutes, on the session's
+9:30, 9:35, ... boundaries), 1d the last 6 months (today's bar made from today's minutes).
+
+What is drawn for a closed bar never changes: each chart's marks are kept (a lock book) as they are found at each bar's
+close, so data that IBKR revises afterwards cannot move or remove a mark already shown. A restart finds them again from
+the bars.
+"""
+import datetime as dt
+import json
+import logging
+import re
+import threading
+import time
+import urllib.request
+
+from . import floor_ceiling_detector as fcd
+from .marketdays import is_trading_day
+
+log = logging.getLogger("polybot")
+
+try:
+    from zoneinfo import ZoneInfo
+    NY = ZoneInfo("America/New_York")
+except Exception:  # pragma: no cover
+    NY = None
+
+SYMBOLS = ("PLTR", "TQQQ", "SNDK", "INTC")
+TFS = {"1m": 60, "5m": 300, "1d": 86400}
+KEEP = {"1m": 5, "5m": 20}  # sessions shown
+KEEP_1D_DAYS = 183  # the 1d chart's six months
+IB_HISTORY = {"1m": ("5 D", "1 min"), "5m": ("20 D", "5 mins"), "1d": ("6 M", "1 day")}
+YAHOO = {"1m": ("5d", "1m"), "5m": ("1mo", "5m"), "1d": ("6mo", "1d")}
+HISTORY_TTL = {"1m": 900, "5m": 1800, "1d": 3600}  # seconds a past-bars read is kept (today's bars come from the stream)
+YAHOO_LIVE_TTL = 15
+HISTORY_RETRY = 300
+STALE_AFTER = 30  # seconds without a move from IBKR, in the session: STALE
+OPEN_M, CLOSE_M = 570, 960  # 9:30 and 16:00 New York
+PRE_M, POST_M = 240, 1200  # 4:00 and 20:00
+SYM_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+
+
+def ny(ts):
+    return dt.datetime.fromtimestamp(ts, NY)
+
+
+def minute_of(ts):
+    d = ny(ts)
+    return d.hour * 60 + d.minute
+
+
+def rth(bars):
+    """Only the regular session's bars (9:30 to 15:59 New York)."""
+    return [b for b in bars if OPEN_M <= minute_of(b[0]) < CLOSE_M]
+
+
+def clean(bars):
+    """Bars by their time, each time once (the later read wins: a cache read twice never doubles a bar)."""
+    by = {}
+    for b in bars:
+        by[int(b[0])] = tuple(b)
+    return [by[t] for t in sorted(by)]
+
+
+def aggregate(bars, k):
+    """1-minute bars into k-minute bars on the clock's k-minute boundaries (9:30, 9:35, ... for k=5; 9:30 is a multiple
+    of 5 and 15 minutes from midnight), within one day: [(start ts, o, h, l, c, v)]. Duplicates are taken once."""
+    out = []
+    cur = None
+    for b in clean(bars):
+        d = ny(b[0])
+        m = d.hour * 60 + d.minute
+        start = int(b[0]) - (m % k) * 60 - d.second
+        if cur and cur[0] == start:
+            cur = [start, cur[1], max(cur[2], b[2]), min(cur[3], b[3]), b[4], cur[5] + (b[5] or 0)]
+        else:
+            if cur:
+                out.append(tuple(cur))
+            cur = [start, b[1], b[2], b[3], b[4], b[5] or 0]
+    if cur:
+        out.append(tuple(cur))
+    return out
+
+
+def daily(bars):
+    """A day's regular-session 1-minute bars as one daily bar, at 9:30 New York of that day (None without bars)."""
+    b = rth(clean(bars))
+    if not b:
+        return None
+    d = ny(b[0][0])
+    start = int(dt.datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY).timestamp())
+    return (start, b[0][1], max(x[2] for x in b), min(x[3] for x in b), b[-1][4], sum(x[5] or 0 for x in b))
+
+
+def session_state(now, ext=False):
+    """"open" (9:30-16:00 on a trading day), "ext" (4:00-9:30 or 16:00-20:00, when the owner shows them), or "closed"."""
+    d = ny(now)
+    if d.weekday() >= 5 or not is_trading_day(d.date()):
+        return "closed"
+    m = d.hour * 60 + d.minute
+    if OPEN_M <= m < CLOSE_M:
+        return "open"
+    if ext and (PRE_M <= m < OPEN_M or CLOSE_M <= m < POST_M):
+        return "ext"
+    return "closed"
+
+
+def fetch_yahoo(symbol, rng, interval, ext=False, opener=None):
+    """Yahoo's chart bars: [(ts, o, h, l, c, v)] (a daily bar at 9:30 New York of its day)."""
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range={rng}&interval={interval}"
+           f"&includePrePost={'true' if ext and interval != '1d' else 'false'}")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (polybot radar)"})
+    with (opener or urllib.request.urlopen)(req, timeout=15) as r:
+        data = json.loads(r.read())
+    res = data["chart"]["result"][0]
+    q = res["indicators"]["quote"][0]
+    out = []
+    for i, ts in enumerate(res.get("timestamp") or []):
+        o, h, lo, c, v = q["open"][i], q["high"][i], q["low"][i], q["close"][i], q["volume"][i]
+        if None in (o, h, lo, c):
+            continue
+        if interval == "1d":
+            d = ny(ts)
+            ts = dt.datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY).timestamp()
+        out.append((int(ts), float(o), float(h), float(lo), float(c), float(v or 0)))
+    return out
+
+
+def keep_sessions(bars, n):
+    """The bars of the last n sessions (New York dates)."""
+    days = sorted({ny(b[0]).date() for b in bars})[-n:]
+    if not days:
+        return []
+    first = days[0]
+    return [b for b in bars if ny(b[0]).date() >= first]
+
+
+class Radar:
+    """The four charts' minutes, their marks and the feed's health. Settings under the Atlas key "radar"."""
+
+    def __init__(self, atlas, yahoo=fetch_yahoo, clock=time.time):
+        self.atlas, self.yahoo, self.clock = atlas, yahoo, clock
+        self.lock = threading.RLock()
+        self._hist = {}  # (sym, tf, source) -> (read at, bars)
+        self._hist_fail = {}  # (sym, tf) -> when IBKR last gave nothing (not asked again for HISTORY_RETRY seconds)
+        self._ylive = {}  # (sym, ext) -> (read at, bars): Yahoo's today, when IBKR is not there
+        self._locked = {}  # (sym, tf, preset, spring, ext) -> {"upto": ts, "sigs": {(ts, side): sig}}
+        self._followed = None  # (symbols, rth) asked of IBKR last
+        self._stream = {}  # symbol -> radar_bars()'s row, last read
+        self._stream_at = 0.0
+        self.error = None
+
+    # ---------- settings ----------
+    def settings(self):
+        S = dict(self.atlas._get("radar") or {})
+        syms = [s for s in (S.get("symbols") or []) if isinstance(s, str) and SYM_RE.match(s)]
+        S["symbols"] = (syms + [s for s in SYMBOLS if s not in syms])[:4] if len(syms) < 4 else syms[:4]
+        S["ext"] = bool(S.get("ext"))
+        return S
+
+    def set(self, symbols=None, ext=None):
+        S = self.settings()
+        if symbols is not None:
+            if not isinstance(symbols, list) or len(symbols) != 4:
+                raise ValueError("צריך בדיוק 4 סימולים")
+            syms = [str(s).strip().upper() for s in symbols]
+            bad = [s for s in syms if not SYM_RE.match(s)]
+            if bad:
+                raise ValueError(f"סימול לא תקין: {bad[0]}")
+            if len(set(syms)) != 4:
+                raise ValueError("אותו סימול פעמיים")
+            S["symbols"] = syms
+        if ext is not None:
+            S["ext"] = bool(ext)
+        self.atlas._set("radar", {"symbols": S["symbols"], "ext": S["ext"]})
+        return self.settings()
+
+    # ---------- the feed ----------
+    def _gw(self, now):
+        try:
+            return self.atlas._data_gateway(now)
+        except Exception:
+            return None
+
+    def follow(self, now=None):
+        """Keeps IBKR's live minutes of the four subscribed while the market is open (or its extended hours, when shown),
+        and lets them go after."""
+        now = now or self.clock()
+        S = self.settings()
+        state = session_state(now, S["ext"])
+        want = (tuple(S["symbols"]), not S["ext"]) if state != "closed" else ((), True)
+        gw = self._gw(now)
+        if gw is None:
+            self._stream, self._followed = {}, None
+            return
+        try:
+            if want != self._followed:
+                gw.radar_follow(list(want[0]), rth=want[1])
+                self._followed = want
+            self._stream = gw.radar_bars() if want[0] else {}
+            self._stream_at = now
+            self.error = None
+        except Exception as e:
+            self.error = f"IBKR: {type(e).__name__}: {e}"[:200]
+            self._followed = None
+
+    def _live_ok(self, sym, now, state):
+        """IBKR's today for this symbol, when it is live: (bars, row) or (None, why)."""
+        x = self._stream.get(sym)
+        if not x:
+            return None, self.error or "אין חיבור ל-IBKR"
+        if x.get("error") and not x.get("bars"):
+            return None, f"IBKR: {x['error']}"
+        if state != "closed" and now - (x.get("at") or 0) > STALE_AFTER:
+            return None, f"IBKR לא זז {int(now - (x.get('at') or 0))} שניות"
+        return x.get("bars") or [], x
+
+    def _history(self, sym, tf, now, gw_ok):
+        """Past bars of a symbol on a timeframe, from IBKR when it is there, else Yahoo: (bars, source)."""
+        if gw_ok:
+            key = (sym, tf, "ibkr")
+            got = self._hist.get(key)
+            if (not got or now - got[0] > HISTORY_TTL[tf]) and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
+                gw = self._gw(now)
+                bars = None
+                if gw is not None:
+                    try:
+                        dur, size = IB_HISTORY[tf]
+                        bars = gw.radar_history([sym], dur, size).get(sym)
+                    except Exception as e:
+                        log.warning("Radar: IBKR history %s %s: %s", sym, tf, e)
+                if bars:
+                    got = self._hist[key] = (now, clean(bars))
+                else:
+                    self._hist_fail[(sym, tf)] = now
+            if got:
+                return got[1], "ibkr"
+        key = (sym, tf, "yahoo")
+        got = self._hist.get(key)
+        if not got or now - got[0] > HISTORY_TTL[tf]:
+            rng, interval = YAHOO[tf]
+            try:
+                got = self._hist[key] = (now, clean(self.yahoo(sym, rng, interval)))
+            except Exception as e:
+                log.warning("Radar: Yahoo history %s %s: %s", sym, tf, e)
+                if not got:
+                    return [], "none"
+        return got[1], "yahoo"
+
+    def _prefetch(self, pairs, now):
+        """The past bars the charts need and lack, read from IBKR in one call a timeframe (the four at once, not one by
+        one: the first look at a timeframe within seconds)."""
+        need = {}
+        for sym, tf in pairs:
+            got = self._hist.get((sym, tf, "ibkr"))
+            if tf in TFS and (not got or now - got[0] > HISTORY_TTL[tf]) and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
+                need.setdefault(tf, []).append(sym)
+        if not need:
+            return
+        gw = self._gw(now)
+        if gw is None:
+            return
+        for tf, syms in need.items():
+            try:
+                dur, size = IB_HISTORY[tf]
+                got = gw.radar_history(syms, dur, size) or {}
+                for sym in syms:
+                    if got.get(sym):
+                        self._hist[(sym, tf, "ibkr")] = (now, clean(got[sym]))
+                    else:
+                        self._hist_fail[(sym, tf)] = now
+            except Exception as e:
+                log.warning("Radar: IBKR history %s: %s", tf, e)
+
+    def _yahoo_today(self, sym, now, ext):
+        key = (sym, ext)
+        got = self._ylive.get(key)
+        if not got or now - got[0] > YAHOO_LIVE_TTL:
+            try:
+                bars = self.yahoo(sym, "1d", "1m", ext=ext)
+                got = self._ylive[key] = (now, clean(bars))
+            except Exception as e:
+                log.warning("Radar: Yahoo today %s: %s", sym, e)
+                if not got:
+                    return []
+        return got[1]
+
+    # ---------- one chart ----------
+    def chart(self, sym, tf, preset="balanced", spring=True, since=0, now=None):
+        """One chart: its closed bars (from since), the bar forming, the marks locked and the one forming, and the feed."""
+        now = now or self.clock()
+        if tf not in TFS:
+            raise ValueError("טווח זמן לא מוכר")
+        if preset not in fcd.PRESETS:
+            raise ValueError("רגישות לא מוכרת")
+        S = self.settings()
+        ext = S["ext"]
+        state = session_state(now, ext)
+        today = ny(now).date()
+        live, why = self._live_ok(sym, now, state)
+        gw_ok = live is not None or self._gw(now) is not None
+        hist, hsrc = self._history(sym, tf, now, gw_ok)
+        if live is not None:
+            source = "ibkr"
+            today_1m = [b for b in clean(live) if ny(b[0]).date() == today]
+            feed_at = why.get("at")
+        elif state == "closed" and hsrc == "ibkr":
+            # (the market closed: IBKR's past bars hold today's session too; nothing is forming)
+            source, today_1m, feed_at = "ibkr", None, None
+        else:
+            source = "yahoo"
+            today_1m = [b for b in self._yahoo_today(sym, now, ext) if ny(b[0]).date() == today]
+            feed_at = (today_1m[-1][0] + 60) if today_1m else None
+        if today_1m is None:
+            past = hist
+            today_1m = []
+        else:
+            past = [b for b in hist if ny(b[0]).date() < today]
+        if not ext:
+            today_1m = rth(today_1m)
+        if tf == "1m":
+            if not ext:
+                past = rth(past)
+            bars = keep_sessions(clean(past + today_1m), KEEP["1m"])
+        elif tf == "5m":
+            if not ext:
+                past = rth(past)
+            bars = keep_sessions(clean(past + aggregate(today_1m, 5)), KEEP["5m"])
+        else:
+            d = daily(today_1m)
+            first = (today - dt.timedelta(days=KEEP_1D_DAYS))
+            bars = clean([b for b in past if ny(b[0]).date() >= first] + ([d] if d else []))
+            if not d and state != "closed":
+                bars = [b for b in bars if ny(b[0]).date() < today]  # (a daily bar of today with no minutes under it)
+        # (the bar still forming: the last one, while its time has not run out)
+        period = TFS[tf]
+        forming = None
+        if bars and state != "closed":
+            last = bars[-1]
+            ends = (last[0] + period) if tf != "1d" else (last[0] + (CLOSE_M - OPEN_M) * 60)
+            if now < ends:
+                forming, bars = last, bars[:-1]
+        intraday = tf != "1d"
+        sigs = self._lock(sym, tf, preset, spring, ext, bars, intraday)
+        pre = fcd.preview(bars, forming, preset, spring, intraday) if forming else []
+        first_ts = bars[0][0] if bars else 0
+        full = not since or since < first_ts or not any(b[0] == since for b in bars[-3000:])
+        send = bars if full else [b for b in bars if b[0] > since]
+        age = (now - feed_at) if feed_at else None
+        if state == "closed":
+            badge = "closed"
+        elif source == "ibkr":
+            badge = "live"
+        else:
+            badge = "delayed"
+        return {"sym": sym, "tf": tf, "full": full, "bars": [list(b) for b in send], "forming": list(forming) if forming else None,
+                "signals": [s for s in sigs if s["ts"] >= first_ts], "preview": pre, "last": bars[-1][0] if bars else None,
+                "feed": {"badge": badge, "source": source, "history": hsrc, "age": None if age is None else round(age, 1),
+                         "why": None if source == "ibkr" else (why if isinstance(why, str) else None), "session": state}}
+
+    def _lock(self, sym, tf, preset, spring, ext, bars, intraday):
+        """The marks of these closed bars, as first found at each bar's close: a mark once shown stays (IBKR revising a
+        bar later cannot move or remove it), and no mark appears afterwards on a bar already judged."""
+        key = (sym, tf, preset, bool(spring), ext)
+        book = self._locked.get(key)
+        if not bars:
+            return []
+        if book is None:
+            book = self._locked[key] = {"upto": 0, "sigs": {}}
+        if bars[-1][0] > book["upto"]:
+            for s in fcd.detect(bars, preset, spring, intraday):
+                if s["ts"] > book["upto"]:
+                    book["sigs"][(s["ts"], s["side"])] = s
+            book["upto"] = bars[-1][0]
+        first = bars[0][0]
+        for k in [k for k in book["sigs"] if k[0] < first]:
+            del book["sigs"][k]
+        idx = {b[0]: i for i, b in enumerate(bars)}
+        out = []
+        for (ts, side), s in sorted(book["sigs"].items()):
+            if ts in idx:
+                out.append(dict(s, i=idx[ts]))
+        return out
+
+    def view(self, tfs, preset="balanced", spring=True, since=None, now=None):
+        """The four charts (tfs: one timeframe each) and the settings."""
+        now = now or self.clock()
+        S = self.settings()
+        since = since or {}
+        with self.lock:
+            if not self._followed or now - self._stream_at > 2:
+                self.follow(now)
+            self._prefetch([(sym, tfs[i] if i < len(tfs) else tfs[-1]) for i, sym in enumerate(S["symbols"])], now)
+            charts = []
+            for i, sym in enumerate(S["symbols"]):
+                tf = tfs[i] if i < len(tfs) else tfs[-1]
+                try:
+                    charts.append(self.chart(sym, tf, preset, spring, since.get(f"{sym}:{tf}", 0), now))
+                except Exception as e:
+                    log.warning("Radar: chart %s %s: %s", sym, tf, e)
+                    charts.append({"sym": sym, "tf": tf, "error": f"{type(e).__name__}: {e}"[:200]})
+        return {"now": now, "settings": S, "presets": fcd.PRESETS, "session": session_state(now, S["ext"]), "charts": charts}
+
+    def health(self, now=None):
+        """What feeds the charts now (the research route's view=radar: read only)."""
+        now = now or self.clock()
+        S = self.settings()
+        return {"now": now, "symbols": S["symbols"], "ext": S["ext"], "session": session_state(now, S["ext"]),
+                "followed": list(self._followed[0]) if self._followed else [], "error": self.error,
+                "stream": {k: {"bars": len(x.get("bars") or []), "age": round(now - (x.get("at") or 0), 1),
+                               "last": (x.get("bars") or [[None]])[-1][0], "error": x.get("error")} for k, x in self._stream.items()},
+                "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in self._hist.items()},
+                "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()}}
+
+    def loop(self, stop):
+        """Every two seconds: IBKR's live minutes kept subscribed while the market is open, let go after."""
+        while not stop.is_set():
+            try:
+                with self.lock:
+                    self.follow()
+            except Exception as e:
+                log.warning("Radar: %s", e)
+            stop.wait(2)

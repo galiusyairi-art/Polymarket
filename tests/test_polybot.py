@@ -24806,3 +24806,219 @@ class FairBotTest(unittest.TestCase):
             calls.clear()
             B.feed_spot(self.NOW + 5)  # (the host that failed rests a minute)
             self.assertNotIn("https://data-api.binance.vision", calls)
+
+
+class RadarTest(unittest.TestCase):
+    """(1.566; the owner & advisor, 11.12.2026) The Big 4 tab's floor & ceiling radar: decision support only."""
+
+    NY = None
+
+    @staticmethod
+    def bars(days=3, seed=1, start=dt.date(2026, 12, 7)):
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        r, out, p = random.Random(seed), [], 100.0
+        for k in range(days):
+            day = start + dt.timedelta(days=k)
+            t0 = dt.datetime(day.year, day.month, day.day, 9, 30, tzinfo=ny).timestamp()
+            for m in range(390):
+                o = p
+                c = o * (1 + r.gauss(0, 0.0015))
+                h = max(o, c) * (1 + abs(r.gauss(0, 0.0008)))
+                l = min(o, c) * (1 - abs(r.gauss(0, 0.0008)))
+                o, h, l, c = (round(x, 2) for x in (o, h, l, c))  # (cents: tweezers happen)
+                out.append((int(t0 + 60 * m), o, h, l, c, float(r.randint(500, 3000))))
+                p = c
+        return out
+
+    def test_a_mark_never_repaints_bar_by_bar(self):
+        from polybot import floor_ceiling_detector as F
+        bars = self.bars(days=2, seed=3)[300:720]  # (a session's end and the next one's start: the night between)
+        for preset in F.PRESETS:
+            for spring in (True, False):
+                full = F.detect(bars, preset, spring)
+                self.assertTrue(full, preset)
+                for k in range(1, len(bars) + 1):
+                    self.assertEqual(F.detect(bars[:k], preset, spring), [s for s in full if s["i"] < k], (preset, spring, k))
+
+    def test_a_floor_turned_upside_down_is_a_ceiling_at_the_same_bar(self):
+        from polybot import floor_ceiling_detector as F
+        bars = self.bars(days=3, seed=5)
+        neg = [(t, -o, -l, -h, -c, v) for t, o, h, l, c, v in bars]
+        for preset in F.PRESETS:
+            a, b = F.detect(bars, preset), F.detect(neg, preset)
+            self.assertTrue(any(s["side"] == "floor" for s in a) and any(s["side"] == "ceiling" for s in a), preset)
+            flip = {"floor": "ceiling", "ceiling": "floor"}
+            mirrored = sorted(((s["i"], flip[s["side"]], s["kind"], round(-s["level"], 4), s["delta"], s["vol_ratio"]) for s in b))
+            self.assertEqual(sorted((s["i"], s["side"], s["kind"], s["level"], s["delta"], s["vol_ratio"]) for s in a), mirrored)
+
+    def test_the_rules_of_a_floor(self):
+        from polybot import floor_ceiling_detector as F
+        P = dict(F.PRESETS["sensitive"])
+        base = [(i * 60, 110 - i, 110.5 - i, 109 - i, 109.2 - i, 1000.0) for i in range(30)]  # (down, a bar a dollar)
+        low = base[-1][3] - 1  # 79: under the move's last low
+        tw = base + [(1800, 80.5, 81.0, low + 0.03, 80.2, 1000.0), (1860, 80.2, 81.5, low + 0.01, 81.3, 1000.0)]
+        s = [x for x in F.detect(tw, P, intraday=False) if x["i"] >= 30]
+        self.assertEqual([(x["i"], x["side"], x["kind"]) for x in s], [(31, "floor", "tweezer")])
+        self.assertEqual(s[0]["level"], round(low + 0.01, 4))
+        # (closing in the lower half of its range: a falling knife, no mark)
+        knife = tw[:-1] + [(1860, 80.2, 81.5, low + 0.01, 80.0, 1000.0)]
+        self.assertFalse([x for x in F.detect(knife, P, intraday=False) if x["i"] == 31])
+        # (a spring: under the last low by a little, closing back above it; off, no mark)
+        a = F._atr_before(*zip(*[(b[1], b[2], b[3], b[4]) for b in tw]))[31]
+        tol = max(F.MIN_TOL, P["tol_mult"] * a)
+        spr = tw[:-1] + [(1860, 80.2, 81.5, low + 0.03 - 1.2 * tol, 81.3, 1000.0)]
+        self.assertEqual([x["kind"] for x in F.detect(spr, P, intraday=False) if x["i"] == 31], ["spring"])
+        self.assertFalse([x for x in F.detect(spr, P, spring=False, intraday=False) if x["i"] == 31])
+        # (Balanced wants the volume: 1.1 times the average of the 20 bars before)
+        B = dict(F.PRESETS["balanced"])
+        self.assertFalse([x for x in F.detect(tw, B, intraday=False) if x["i"] == 31])
+        loud = tw[:-1] + [(1860, 80.2, 81.5, low + 0.01, 81.3, 1200.0)]
+        self.assertEqual([x["vol_ratio"] for x in F.detect(loud, B, intraday=False) if x["i"] == 31], [1.2])
+        # (the pair across the night is not a level, on an intraday chart)
+        night = [(b[0] + (86400 if i == 31 else 0),) + b[1:] for i, b in enumerate(tw)]
+        self.assertFalse([x for x in F.detect(night, P, intraday=True, session=[0] * 31 + [1]) if x["i"] == 31])
+        # (the forming bar's mark: what it would be if it closed now)
+        self.assertEqual([x["side"] for x in F.preview(tw[:-1], tw[-1], P, intraday=False)], ["floor"])
+
+    def test_minutes_become_5_minute_and_daily_bars_on_the_sessions_boundaries(self):
+        from zoneinfo import ZoneInfo
+        from polybot import radar as R
+        ny = ZoneInfo("America/New_York")
+        t0 = int(dt.datetime(2026, 12, 9, 9, 30, tzinfo=ny).timestamp())
+        pre = [(t0 - 60 * k, 10, 10, 10, 10, 1.0) for k in range(1, 4)]  # (9:27-9:29: not the session's)
+        day = [(t0 + 60 * m, 100 + m, 101 + m, 99 + m, 100.5 + m, 10.0) for m in range(390)]
+        post = [(t0 + 60 * 390, 1, 1, 1, 1, 1.0)]  # (16:00)
+        dup = day[:7]  # (a cache read twice)
+        got = R.aggregate(R.rth(pre + day + dup + post), 5)
+        self.assertEqual(len(got), 78)
+        self.assertEqual([R.minute_of(b[0]) for b in got[:3]], [570, 575, 580])
+        self.assertEqual(R.minute_of(got[-1][0]), 955)  # (15:55, the last)
+        self.assertEqual(got[0], (t0, 100, 105, 99, 104.5, 50.0))
+        self.assertEqual(len({b[0] for b in got}), 78)
+        self.assertEqual(R.daily(pre + day + dup + post), (t0, 100, 490, 99, 489.5, 3900.0))
+        late = R.aggregate([(t0 + 60 * 7, 1, 2, 0.5, 1.5, 3.0), (t0 + 60 * 5, 1, 1, 1, 1, 1.0)], 5)  # (out of order)
+        self.assertEqual(late, [(t0 + 300, 1, 2, 0.5, 1.5, 4.0)])
+
+    class _Atlas:
+        def __init__(self, gw=None):
+            self.kv, self.gw = {}, gw
+
+        def _get(self, k):
+            return self.kv.get(k)
+
+        def _set(self, k, v):
+            self.kv[k] = v
+
+        def _data_gateway(self, now):
+            return self.gw
+
+    class _Gw:
+        def __init__(self, live, hist):
+            self.live, self.hist, self.followed = live, hist, []
+
+        def radar_follow(self, symbols, rth=True):
+            self.followed.append((tuple(symbols), rth))
+            return list(symbols)
+
+        def radar_bars(self):
+            return self.live
+
+        def radar_history(self, symbols, duration, size):
+            from polybot import radar as R
+            if size == "1 day":
+                days = {}
+                for b in self.hist:
+                    days.setdefault(R.ny(b[0]).date(), []).append(b)
+                return {s: [R.daily(days[d]) for d in sorted(days)] for s in symbols}
+            if size == "5 mins":
+                days = {}
+                for b in self.hist:
+                    days.setdefault(R.ny(b[0]).date(), []).append(b)
+                return {s: [x for d in sorted(days) for x in R.aggregate(days[d], 5)] for s in symbols}
+            return {s: self.hist for s in symbols}
+
+    def test_the_feed_says_live_delayed_or_closed_and_a_shown_mark_stays(self):
+        from zoneinfo import ZoneInfo
+        from polybot import radar as R
+        ny = ZoneInfo("America/New_York")
+        bars = self.bars(days=3, seed=7, start=dt.date(2026, 12, 7))
+        now = dt.datetime(2026, 12, 9, 12, 0, 30, tzinfo=ny).timestamp()  # (Wednesday, noon: the minute of 12:00 forming)
+        today = [b for b in bars if b[0] < now]
+        past = [b for b in bars if dt.datetime.fromtimestamp(b[0], ny).date() < dt.date(2026, 12, 9)]
+        yahoo = lambda sym, rng, interval, ext=False: today if rng == "1d" else past
+        # (no IBKR: Yahoo, said DELAYED)
+        rd = R.Radar(self._Atlas(), yahoo=yahoo, clock=lambda: now)
+        v = rd.view(["1m"])
+        self.assertEqual([c["sym"] for c in v["charts"]], ["PLTR", "TQQQ", "SNDK", "INTC"])
+        c = v["charts"][0]
+        self.assertEqual((c["feed"]["badge"], c["feed"]["source"]), ("delayed", "yahoo"))
+        self.assertEqual(c["forming"][0], int(dt.datetime(2026, 12, 9, 12, 0, tzinfo=ny).timestamp()))
+        self.assertEqual(c["last"], c["forming"][0] - 60)
+        self.assertTrue(c["full"] and c["signals"])
+        # (IBKR moving: LIVE; its minutes over its past bars)
+        gw = self._Gw({s: {"bars": today, "at": now - 3, "since": now - 600, "error": None} for s in R.SYMBOLS}, past)
+        rd = R.Radar(self._Atlas(gw), yahoo=yahoo, clock=lambda: now)
+        c = rd.view(["1m", "5m", "1d", "1m"])["charts"]
+        self.assertEqual([(x["tf"], x["feed"]["badge"], x["feed"]["source"]) for x in c],
+                         [("1m", "live", "ibkr"), ("5m", "live", "ibkr"), ("1d", "live", "ibkr"), ("1m", "live", "ibkr")])
+        self.assertEqual(gw.followed, [(("PLTR", "TQQQ", "SNDK", "INTC"), True)])
+        self.assertEqual(c[1]["forming"][0], int(dt.datetime(2026, 12, 9, 12, 0, tzinfo=ny).timestamp()))
+        self.assertEqual(len(c[2]["bars"]), 2)  # (two closed days; today's forming)
+        # (only what is new since the last bar the page has)
+        again = rd.chart("PLTR", "1m", since=c[0]["last"] - 120, now=now)
+        self.assertEqual((again["full"], len(again["bars"])), (False, 2))
+        # (IBKR silent past STALE_AFTER: not passed off as live)
+        gw.live["PLTR"]["at"] = now - 45
+        self.assertEqual(rd.chart("PLTR", "1m", now=now)["feed"]["badge"], "delayed")
+        gw.live["PLTR"]["at"] = now - 3
+        # (a mark shown stays even if the bar is revised after it closed)
+        first = rd.chart("TQQQ", "1m", now=now)["signals"]
+        self.assertTrue(first)
+        s = first[-1]
+        gw.live["TQQQ"]["bars"] = [b if b[0] != s["ts"] else (b[0], b[1], b[2] + 5, b[3] - 5, b[4], b[5]) for b in today]
+        self.assertIn((s["ts"], s["side"]), {(x["ts"], x["side"]) for x in rd.chart("TQQQ", "1m", now=now)["signals"]})
+        # (Saturday: MARKET CLOSED, nothing forming)
+        sat = dt.datetime(2026, 12, 12, 12, tzinfo=ny).timestamp()
+        c = rd.chart("PLTR", "1m", now=sat)
+        self.assertEqual((c["feed"]["badge"], c["forming"]), ("closed", None))
+
+    def test_the_four_symbols_are_the_owners_to_change(self):
+        from polybot import radar as R
+        rd = R.Radar(self._Atlas(), yahoo=lambda *a, **k: [])
+        self.assertEqual(rd.settings()["symbols"], ["PLTR", "TQQQ", "SNDK", "INTC"])
+        self.assertEqual(rd.set(symbols=["nvda", "TSLA", "BITX", "INTC"])["symbols"], ["NVDA", "TSLA", "BITX", "INTC"])
+        for bad in (["NVDA"], ["NVDA", "NVDA", "A", "B"], ["NV DA", "A", "B", "C"]):
+            with self.assertRaises(ValueError):
+                rd.set(symbols=bad)
+        self.assertTrue(rd.set(ext=True)["ext"])
+
+    def test_the_radar_sends_no_order_and_neon_is_untouched(self):
+        import hashlib
+        import inspect
+        from polybot import floor_ceiling_detector, ibkr, radar
+        for mod in (radar, floor_ceiling_detector):
+            src = inspect.getsource(mod)
+            for word in ("placeOrder", "place_bracket", "send_live", "_live_in", "cancelOrder", "modify("):
+                self.assertNotIn(word, src)
+        for fn in (ibkr.IbGateway.radar_follow, ibkr.IbGateway.radar_bars, ibkr.IbGateway.radar_history):
+            self.assertNotIn("placeOrder", inspect.getsource(fn))
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "polybot", "fairbot.py"), "rb") as f:  # (FairBot / Neon frozen at 1.554 until 18.12)
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
+
+    def test_the_tab_is_the_radar_and_the_old_four_are_folded_away(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "polybot", "static", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        sec = html[html.index('<section id="a-big4"'):html.index('<section id="a-dash"')]
+        self.assertLess(sec.index('id="rd-grid"'), sec.index('<details class="rd-legacy" id="b4-legacy">'))
+        self.assertLess(sec.index('<details class="rd-legacy" id="b4-legacy">'), sec.index('id="b4-cards"'))
+        for piece in ('data-rd-tf="1m"', 'data-rd-tf="5m"', 'data-rd-tf="1d"', 'data-rd-preset="balanced"', 'id="rd-spring"',
+                      'id="rd-ext"', 'id="rd-sound"', 'id="rd-badge"', 'id="rd-feed"'):
+            self.assertIn(piece, sec)
+        self.assertIn('!($("b4-legacy") || {}).open) return;', html)  # (the old one asks nothing while folded)
+        for piece in ("function rdTriangle(", '"MARKET CLOSED"', '"DELAYED · Yahoo"', "s ago (IBKR)", "STALE", "ctx.setLineDash([3, 2])",
+                      "/api/atlas/radar?tfs=", '"/api/atlas/radar/set"', "rdPing(", "data-rd-focus", "data-rd-edit"):
+            self.assertIn(piece, html)
+        self.assertNotIn("/api/atlas/radar/order", html)

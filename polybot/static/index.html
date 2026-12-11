@@ -1745,6 +1745,42 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .b4-trades { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; } .b4-trades th { text-align: start; color: var(--muted); font-weight: 600; font-size: 12.5px; padding: 4px 6px; }
 .b4-trades td { padding: 7px 6px; border-top: 1px solid var(--line); white-space: nowrap; } .b4-trades td.money { font-size: 17px; font-weight: 800; text-align: end; }
 .b4-dir { display: inline-block; padding: 2px 8px; border-radius: 8px; font-weight: 800; font-size: 12.5px; } .b4-dir.l { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); } .b4-dir.s { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+
+/* The floor & ceiling radar (1.566; the owner & advisor, 11.12.2026): four live charts, monochrome triangles, no orders */
+.rd-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; } .rd-head h2 { margin: 0; }
+.rd-badge { direction: ltr; font: 800 13px/1 system-ui, sans-serif; letter-spacing: .03em; padding: 7px 11px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--bg); white-space: nowrap; }
+.rd-badge.live { border-color: var(--good); color: var(--good); } .rd-badge.live::before { content: "● "; }
+.rd-badge.delayed, .rd-badge.stale { border-color: var(--warn); color: var(--warn); } .rd-badge.closed { color: var(--muted); }
+.rd-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
+.rd-seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; direction: ltr; }
+.rd-seg button { font: inherit; font-weight: 700; padding: 6px 12px; border: 0; background: var(--bg); color: var(--muted); cursor: pointer; }
+.rd-seg button.on { background: var(--text); color: var(--bg); }
+.rd-bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.rd-leg { display: inline-flex; gap: 12px; align-items: center; color: var(--muted); font-size: 12.5px; } .rd-leg svg { vertical-align: -2px; margin-inline-end: 4px; }
+.rd-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+.rd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .rd-grid { grid-template-columns: 1fr; } }
+.rd-grid.focus { grid-template-columns: 1fr; } .rd-grid.focus .rd-card:not(.on) { display: none; }
+.rd-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 8px 10px 10px; min-width: 0; }
+.rd-card.flash { box-shadow: 0 0 0 2px var(--text); }
+.rd-ch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; direction: ltr; margin-bottom: 6px; }
+.rd-sym { font-size: 18px; font-weight: 800; cursor: pointer; border-bottom: 1px dashed var(--muted); }
+.rd-sym input { width: 90px; font: inherit; font-size: 16px; font-weight: 800; text-transform: uppercase; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.rd-px { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; } .rd-chg { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rd-ch .sp { flex: 1; }
+.rd-tfs { display: inline-flex; gap: 2px; } .rd-tfs button { font: inherit; font-size: 12px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; }
+.rd-tfs button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.rd-mini { font: 700 11px/1 system-ui, sans-serif; color: var(--muted); } .rd-mini.delayed { color: var(--warn); }
+.rd-x { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; width: 30px; height: 28px; cursor: pointer; font-size: 15px; }
+.rd-cv { position: relative; direction: ltr; } .rd-cv canvas { display: block; width: 100%; height: 330px; touch-action: none; cursor: crosshair; border-radius: 10px; background: var(--bg); }
+.rd-grid.focus .rd-cv canvas { height: min(68vh, 640px); }
+.rd-tip { position: absolute; pointer-events: none; z-index: 3; background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 8px; padding: 6px 9px; font: 12.5px/1.45 system-ui, sans-serif; white-space: nowrap; direction: ltr; }
+.rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
+.rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rd-row { display: grid; grid-template-columns: 96px 58px 1fr 30px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
+.rd-row:hover { background: var(--chip); } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
+@keyframes rdnew { from { background: color-mix(in srgb, var(--text) 22%, transparent); } to { background: transparent; } }
+.rd-legacy { margin-top: 18px; } .rd-legacy > summary { cursor: pointer; font-weight: 700; color: var(--muted); padding: 8px 0; }
 .qa h2 { margin: 0 0 4px; }
 .qa-sec { font-weight: 800; font-size: 14px; margin: 16px 0 8px; color: var(--muted); }
 .qa-box { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--panel); }
@@ -2000,6 +2036,25 @@ html.atlas-on .tk-fab { display: block; }
     </nav>
 
     <section id="a-big4" class="apage hidden">
+      <div class="card section rd-top">
+        <div class="rd-head"><h2>🎯 4 הגדולות · רדאר רצפות ותקרות</h2><span class="rd-badge" id="rd-badge" title="">…</span></div>
+        <p class="muted a-sub">כלי עזר להחלטה בלבד: המערכת מסמנת רצפות ותקרות בזמן אמת, דקה אחרי דקה, ולא שולחת שום פקודה. הכניסות והיציאות שלך, בידיים. סימון ננעל כשהנר נסגר ולא זז אחר כך; בזמן שהנר עוד נבנה הוא מופיע חיוור עם קו מקווקו.</p>
+        <div class="rd-bar">
+          <div class="rd-seg" id="rd-tf"><button data-rd-tf="1m">1m</button><button data-rd-tf="5m">5m</button><button data-rd-tf="1d">1d</button></div>
+          <label title="כבוי: לכל גרף טווח משלו"><input type="checkbox" id="rd-sync"> אותו טווח לכולם</label>
+          <div class="rd-seg" id="rd-preset"><button data-rd-preset="sensitive" title="M=3, L=6, tol 0.25 ATR, בלי סינון נפח">רגיש</button><button data-rd-preset="balanced" title="M=4, L=10, tol 0.18 ATR, נפח ≥ 1.1 מהממוצע">מאוזן</button><button data-rd-preset="strict" title="M=5, L=15, tol 0.12 ATR, נפח ≥ 1.4 מהממוצע, ורחוק לפחות ATR אחד מה-VWAP של היום (בגרף יומי אין VWAP של יום: התנאי הזה לא חל שם)">קפדני</button></div>
+          <label title="גם נר שנוגע קצת מתחת לשפל הקודם וסוגר מעליו"><input type="checkbox" id="rd-spring"> Spring</label>
+          <label><input type="checkbox" id="rd-ext"> טרום/אחרי מסחר</label>
+          <label><input type="checkbox" id="rd-sound"> 🔔 צליל בסימון חדש</label>
+          <span class="rd-leg"><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M7 1 L13 11 L1 11 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>רצפה</span><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1 L7 1 L7 11 Z" fill="currentColor"/><path d="M1 1 L13 1 L7 11 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>תקרה</span></span>
+        </div>
+      </div>
+      <div class="rd-wrap">
+        <div class="rd-grid" id="rd-grid"></div>
+        <div class="card section rd-feed"><h3>סימונים אחרונים</h3><div class="rd-rows" id="rd-feed"><p class="muted">טוען…</p></div></div>
+      </div>
+      <details class="rd-legacy" id="b4-legacy">
+        <summary>המערכת הקודמת: סימולציית רצועת הרעש (מוסתרת, בסימולציה בלבד)</summary>
       <div class="card section b4-top">
         <div class="b4-head"><h2>🎯 4 הגדולות</h2><small class="muted" id="b4-when"></small></div>
         <p class="muted a-sub">המערכת סוחרת רק בארבע המניות האלה, על נרות של דקה, לונג או שורט. כניסה רק כשהמחיר יוצא מ"רצועת הרעש" של היום, החלטות בכל חצי שעה, סטופ נגרר, סטופ חירום 2.5%, והכול נסגר לפני הסגירה.</p>
@@ -2013,6 +2068,7 @@ html.atlas-on .tk-fab { display: block; }
         <div class="b4-brain" id="b4-brain"></div>
       </div>
       <div class="b4-grid" id="b4-cards"><p class="muted">טוען…</p></div>
+      </details>
     </section>
     <section id="a-dash" class="apage">
       <div class="a-book-tabs" id="a-book-tabs" role="tablist" aria-label="איזה תיק">
@@ -5273,7 +5329,7 @@ function renderBig4() {
 }
 async function loadBig4() {
   clearTimeout(b4Timer);
-  if (atlasTab !== "big4" || document.hidden) return;
+  if (atlasTab !== "big4" || document.hidden || !($("b4-legacy") || {}).open) return;
   try {
     const r = await fetch("/api/atlas/big4", { cache: "no-store", signal: AbortSignal.timeout(20000) });
     if (r.ok) { B4 = await r.json(); renderBig4(); }
@@ -5282,6 +5338,359 @@ async function loadBig4() {
   b4Timer = setTimeout(loadBig4, B4 && B4.session ? 4000 : 15000);  // (a new minute on the page within seconds while the market is open)
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && atlasTab === "big4") loadBig4(); });
+// ---------- The floor & ceiling radar (radar.py, floor_ceiling_detector.py; 1.566, the owner & advisor, 11.12.2026) ----------
+// Four live candlestick charts, the floors (a solid ▲ under the low of the bar that confirms it) and the ceilings (a half-
+// filled ▼ over its high) in one colour, the page's text colour. Decision support only: nothing here sends an order.
+const RD_TF_SEC = { "1m": 60, "5m": 300, "1d": 86400 };
+const RD_PRESET_HE = { sensitive: "רגיש", balanced: "מאוזן", strict: "קפדני" };
+const RD = { charts: [0, 1, 2, 3].map(() => ({ sym: null, tf: "1m", bars: [], forming: null, signals: [], preview: [], last: 0, right: 0, n: 0, seen: null, feed: null })),
+  settings: null, session: null, okAt: 0, timer: null, focus: null, built: false, hl: null, busy: false };
+const rdPref = (() => { let p = {}; try { p = JSON.parse(localStorage.getItem("rd-pref") || "{}"); } catch (e) {}
+  return Object.assign({ tf: "1m", tfs: ["1m", "1m", "1m", "1m"], sync: true, preset: "balanced", spring: true, sound: false }, p); })();
+const rdSave = () => { try { localStorage.setItem("rd-pref", JSON.stringify(rdPref)); } catch (e) {} };
+const rdTfOf = (i) => rdPref.sync ? rdPref.tf : (rdPref.tfs[i] || "1m");
+const rdNy = (ts, withDate) => new Date(ts * 1000).toLocaleString("en-GB", Object.assign({ timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false },
+  withDate ? { day: "2-digit", month: "2-digit" } : {}));
+const rdDay = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { timeZone: "America/New_York", day: "2-digit", month: "2-digit", year: "2-digit" });
+const rdPx = (x) => x == null ? "–" : (Math.abs(x) >= 1000 ? x.toFixed(1) : x.toFixed(2));
+// The two marks, one path each: the floor a solid triangle pointing up, the ceiling a triangle pointing down, its left
+// half filled and its right half only outlined (drawn, never a font's glyph).
+const RD_SVG = {
+  floor: '<svg width="14" height="12" viewBox="0 0 14 12"><path d="M7 1 L13 11 L1 11 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+  ceiling: '<svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1 L7 1 L7 11 Z" fill="currentColor"/><path d="M1 1 L13 1 L7 11 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+};
+function rdTriangle(ctx, side, x, y, s, faint) {
+  // (x: the bar's centre; y: the low under it (floor) or the high over it (ceiling); s: the triangle's side)
+  const h = s * 0.866, gap = 4;
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineWidth = 1.3;
+  if (faint) { ctx.globalAlpha = 0.35; ctx.setLineDash([3, 2]); }
+  if (side === "floor") {
+    const top = y + gap;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + s / 2, top + h); ctx.lineTo(x - s / 2, top + h); ctx.closePath();
+    if (!faint) ctx.fill();
+    ctx.stroke();
+  } else {
+    const base = y - gap - h;
+    ctx.beginPath(); ctx.moveTo(x - s / 2, base); ctx.lineTo(x, base); ctx.lineTo(x, base + h); ctx.closePath();
+    if (!faint) ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - s / 2, base); ctx.lineTo(x + s / 2, base); ctx.lineTo(x, base + h); ctx.closePath(); ctx.stroke();
+  }
+  ctx.restore();
+}
+function rdBuild() {
+  if (RD.built) return;
+  RD.built = true;
+  setHtml($("rd-grid"), [0, 1, 2, 3].map((i) => `<div class="rd-card" id="rd-card-${i}">
+    <div class="rd-ch"><span class="rd-sym" data-rd-edit="${i}" title="לחיצה: להחליף סימול">–</span><span class="rd-px" id="rd-px-${i}"></span><span class="rd-chg" id="rd-chg-${i}"></span>
+      <span class="rd-tfs" id="rd-tfs-${i}">${["1m", "5m", "1d"].map((t) => `<button data-rd-ctf="${i}:${t}">${t}</button>`).join("")}</span>
+      <span class="sp"></span><span class="rd-mini" id="rd-mini-${i}"></span><button class="rd-x" data-rd-focus="${i}" title="הגדלה / חזרה ל-4">⤢</button></div>
+    <div class="rd-cv"><canvas id="rd-cv-${i}"></canvas><div class="rd-tip hidden" id="rd-tip-${i}"></div></div></div>`).join(""));
+  [0, 1, 2, 3].forEach(rdBind);
+}
+function rdControls() {
+  document.querySelectorAll("[data-rd-tf]").forEach((b) => b.classList.toggle("on", rdPref.sync && b.dataset.rdTf === rdPref.tf));
+  document.querySelectorAll("[data-rd-preset]").forEach((b) => b.classList.toggle("on", b.dataset.rdPreset === rdPref.preset));
+  $("rd-sync").checked = rdPref.sync; $("rd-spring").checked = rdPref.spring; $("rd-sound").checked = rdPref.sound;
+  if (RD.settings) $("rd-ext").checked = !!RD.settings.ext;
+  [0, 1, 2, 3].forEach((i) => {
+    const el = $("rd-tfs-" + i); if (el) el.style.display = rdPref.sync ? "none" : "";
+    document.querySelectorAll(`[data-rd-ctf^="${i}:"]`).forEach((b) => b.classList.toggle("on", b.dataset.rdCtf === `${i}:${rdTfOf(i)}`));
+  });
+}
+async function radarLoad() {
+  clearTimeout(RD.timer);
+  if (atlasTab !== "big4" || document.hidden) return;
+  rdBuild(); rdControls();
+  if (!RD.busy) {
+    RD.busy = true;
+    const tfs = [0, 1, 2, 3].map(rdTfOf);
+    const since = RD.charts.map((c, i) => c.sym && c.tf === tfs[i] && c.last ? `${c.sym}:${c.tf}:${c.last}` : "").filter(Boolean).join(",");
+    try {
+      const r = await fetch(`/api/atlas/radar?tfs=${tfs.join(",")}&preset=${rdPref.preset}&spring=${rdPref.spring ? 1 : 0}&since=${encodeURIComponent(since)}`,
+        { cache: "no-store", signal: AbortSignal.timeout(25000) });
+      if (r.ok) { rdTake(await r.json()); RD.okAt = Date.now(); }
+    } catch (e) { /* the next look */ }
+    RD.busy = false;
+    rdBadge();
+  }
+  RD.timer = setTimeout(radarLoad, RD.session && RD.session !== "closed" ? 3000 : 30000);
+}
+function rdTake(D) {
+  RD.settings = D.settings; RD.session = D.session;
+  const fresh = [];
+  D.charts.forEach((x, i) => {
+    const c = RD.charts[i];
+    if (x.error) { c.error = x.error; return; }
+    c.error = null;
+    if (x.full || c.sym !== x.sym || c.tf !== x.tf) {
+      if (c.sym !== x.sym || c.tf !== x.tf) { c.right = 0; c.n = 0; c.seen = null; }
+      c.bars = x.bars;
+    } else if (x.bars.length) {
+      const from = x.bars[0][0];
+      c.bars = c.bars.filter((b) => b[0] < from).concat(x.bars);
+    }
+    c.sym = x.sym; c.tf = x.tf; c.forming = x.forming; c.preview = x.preview || []; c.feed = x.feed; c.last = x.last || 0;
+    c.signals = x.signals || [];
+    // (the marks new since the last look: the strip shows them first, and the ping, when it is on; the first look at a chart
+    //  only learns what is there)
+    const keys = new Set(c.signals.map((s) => `${s.ts}:${s.side}`));
+    if (c.seen) c.signals.forEach((s) => { if (!c.seen.has(`${s.ts}:${s.side}`)) fresh.push({ s, i }); });
+    c.seen = keys;
+    const sym = $(`rd-card-${i}`).querySelector(".rd-sym");
+    if (sym && !sym.querySelector("input")) sym.textContent = x.sym;
+    const all = c.forming ? c.bars.concat([c.forming]) : c.bars, lastB = all[all.length - 1];
+    setHtml($("rd-px-" + i), lastB ? rdPx(lastB[4]) : "–");
+    const prevDay = all.length && c.tf !== "1d" ? all.filter((b) => rdDay(b[0]) !== rdDay(lastB[0])).pop() : all[all.length - 2];
+    const chg = lastB && prevDay ? lastB[4] / prevDay[4] - 1 : null;
+    setHtml($("rd-chg-" + i), chg == null ? "" : `<span class="${chg >= 0 ? "pos" : "neg"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span>`);
+    const f = x.feed || {};
+    const mini = $("rd-mini-" + i);
+    mini.className = "rd-mini " + (f.badge || "");
+    mini.textContent = f.badge === "live" ? `IBKR · ${f.age != null ? Math.round(f.age) + "s" : ""}` : f.badge === "delayed" ? "DELAYED · Yahoo" : "CLOSED";
+    mini.title = f.why || "";
+    rdDraw(i);
+  });
+  rdFeed(fresh);
+  if (fresh.length && rdPref.sound) rdPing(fresh[0].s.side);
+}
+function rdBadge() {
+  const el = $("rd-badge"); if (!el) return;
+  const F = RD.charts.map((c) => c.feed).filter(Boolean);
+  let cls, text, tip = "";
+  if (!F.length) { cls = "stale"; text = "STALE · אין נתונים"; }
+  else if (Date.now() - RD.okAt > 20000 && RD.session !== "closed") { cls = "stale"; text = `STALE · ${Math.round((Date.now() - RD.okAt) / 1000)}s`; tip = "השרת לא ענה"; }
+  else if (RD.session === "closed") { cls = "closed"; text = "MARKET CLOSED"; }
+  else if (F.every((f) => f.badge === "live")) { cls = "live"; text = `LIVE · ${Math.round(Math.max(...F.map((f) => f.age || 0)))}s ago (IBKR)`; }
+  else { cls = "delayed"; text = "DELAYED · Yahoo"; tip = F.map((f, i) => f.why ? `${RD.charts[i].sym}: ${f.why}` : "").filter(Boolean).join(" · "); }
+  el.className = "rd-badge " + cls; el.textContent = text + (RD.session === "ext" ? " · EXT" : ""); el.title = tip;
+}
+function rdPing(side) {
+  try {
+    const A = rdPing.ctx = rdPing.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = A.createOscillator(), g = A.createGain();
+    o.frequency.value = side === "floor" ? 880 : 620; g.gain.setValueAtTime(0.0001, A.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, A.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, A.currentTime + 0.35);
+    o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime + 0.4);
+  } catch (e) {}
+}
+function rdFeed(fresh) {
+  const rows = [];
+  RD.charts.forEach((c, i) => c.signals.forEach((s) => rows.push({ s, i, sym: c.sym, tf: c.tf })));
+  rows.sort((a, b) => b.s.ts - a.s.ts);
+  const isNew = new Set(fresh.map((f) => `${f.i}:${f.s.ts}:${f.s.side}`));
+  setHtml($("rd-feed"), rows.length ? rows.slice(0, 40).map((r) => `<div class="rd-row${isNew.has(`${r.i}:${r.s.ts}:${r.s.side}`) ? " new" : ""}" data-rd-go="${r.i}:${r.s.ts}:${r.s.side}">
+      <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : rdDay(r.s.ts) !== rdDay(Date.now() / 1000) ? rdNy(r.s.ts, true) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
+      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted">${r.tf}</span></div>`).join("")
+    : '<p class="muted">אין עדיין סימונים בטווח שעל המסך.</p>');
+}
+// ---- one chart on a canvas: the candles, the volume, the marks, a crosshair; drag to pan, the wheel or a pinch to zoom ----
+function rdAll(c) { return c.forming ? c.bars.concat([c.forming]) : c.bars; }
+function rdWin(c, W) {
+  const all = rdAll(c), N = all.length;
+  const def = Math.min(N, Math.max(30, Math.round(W / (c.tf === "1d" ? 7 : 5))));
+  const n = Math.max(15, Math.min(N || 15, c.n || def));
+  const right = Math.max(0, Math.min(c.right || 0, Math.max(0, N - n)));
+  return { all, N, n, a: Math.max(0, N - right - n), b: N - right };
+}
+function rdDraw(i) {
+  const c = RD.charts[i], cv = $("rd-cv-" + i); if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const st = getComputedStyle(document.documentElement), col = (k) => st.getPropertyValue(k).trim();
+  const TEXT = col("--text"), MUTED = col("--muted"), LINE = col("--line"), UP = col("--good"), DOWN = col("--bad");
+  const { all, n, a, b } = rdWin(c, W);
+  const R = 58, B = 20, T = 8, PW = W - R, PH = H - B - T, VH = PH * 0.16;
+  ctx.font = "11px system-ui, sans-serif";
+  if (!all.length) { ctx.fillStyle = MUTED; ctx.fillText(c.error ? c.error : "טוען…", 12, 24); c._geo = null; return; }
+  const vis = all.slice(a, b);
+  let lo = Math.min(...vis.map((x) => x[3])), hi = Math.max(...vis.map((x) => x[2]));
+  const pad = (hi - lo || hi * 0.01) * 0.1; lo -= pad; hi += pad;
+  const bw = PW / n, X = (k) => (k - a + 0.5) * bw, Y = (p) => T + (hi - p) / (hi - lo) * (PH - VH);
+  const vmax = Math.max(...vis.map((x) => x[5] || 0)) || 1;
+  c._geo = { a, b, bw, X, Y, lo, hi, PW, PH, T, all };
+  // (the grid: a few prices on the right, the days' borders and some times below)
+  ctx.strokeStyle = LINE; ctx.fillStyle = MUTED; ctx.lineWidth = 1;
+  const step = (() => { const raw = (hi - lo) / 5, m = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 2.5, 5, 10].map((k) => k * m).find((k) => k >= raw) || raw; })();
+  const yLast = b === all.length ? Y(all[all.length - 1][4]) : -1e9;
+  for (let p = Math.ceil(lo / step) * step; p <= hi; p += step) {
+    const y = Math.round(Y(p)) + 0.5; if (y > T + PH - VH) continue;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(PW, y); ctx.stroke();
+    if (Math.abs(y - yLast) > 14) ctx.fillText(rdPx(p), PW + 6, y + 4);  // (not under the last price's label)
+  }
+  let lastLbl = -1e9;
+  for (let k = a; k < b; k++) {
+    const x = X(k), d = rdDay(all[k][0]), newDay = k > 0 && d !== rdDay(all[k - 1][0]);
+    if (c.tf !== "1d" && newDay) { ctx.save(); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(Math.round(x - bw / 2) + 0.5, T); ctx.lineTo(Math.round(x - bw / 2) + 0.5, T + PH); ctx.stroke(); ctx.restore(); }
+    if (x - lastLbl > 70 && (newDay || k === a || (c.tf === "1d" ? true : (rdNy(all[k][0]).endsWith(":00") || rdNy(all[k][0]).endsWith(":30"))))) {
+      ctx.fillText(c.tf === "1d" || newDay ? d.slice(0, 5) : rdNy(all[k][0]), Math.max(0, x - 14), H - 5); lastLbl = x;
+    }
+  }
+  // (volume at the foot, faint)
+  ctx.globalAlpha = 0.28; ctx.fillStyle = MUTED;
+  for (let k = a; k < b; k++) { const v = all[k][5] || 0, h = v / vmax * VH; ctx.fillRect(X(k) - Math.max(1, bw * 0.35), T + PH - h, Math.max(1, bw * 0.7), h); }
+  ctx.globalAlpha = 1;
+  // (the candles: the forming one paler)
+  const cw = Math.max(1, Math.min(14, bw * 0.68));
+  for (let k = a; k < b; k++) {
+    const [ts, o, h, l, cl] = all[k], up = cl >= o, x = X(k);
+    ctx.globalAlpha = c.forming && k === all.length - 1 ? 0.55 : 1;
+    ctx.strokeStyle = ctx.fillStyle = up ? UP : DOWN;
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, Y(h)); ctx.lineTo(Math.round(x) + 0.5, Y(l)); ctx.stroke();
+    const y1 = Y(Math.max(o, cl)), y2 = Y(Math.min(o, cl));
+    ctx.fillRect(x - cw / 2, y1, cw, Math.max(1, y2 - y1));
+  }
+  ctx.globalAlpha = 1;
+  // (the last price: a dashed line and its label)
+  const lp = all[all.length - 1][4];
+  if (b === all.length) {
+    const y = Math.round(Y(lp)) + 0.5;
+    ctx.save(); ctx.strokeStyle = TEXT; ctx.globalAlpha = 0.5; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(PW, y); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = TEXT; ctx.fillRect(PW + 1, y - 8, R - 2, 16); ctx.fillStyle = col("--bg"); ctx.font = "bold 11px system-ui, sans-serif"; ctx.fillText(rdPx(lp), PW + 5, y + 4);
+    ctx.font = "11px system-ui, sans-serif";
+  }
+  // (the marks: in the text's colour only; the side of the triangle a little more than half a candle)
+  const size = Math.max(8, Math.min(14, bw * 0.9 + 4));
+  ctx.strokeStyle = ctx.fillStyle = TEXT;
+  const idx = new Map(all.map((x, k) => [x[0], k]));
+  c._marks = [];
+  const mark = (s, faint) => {
+    const k = idx.get(s.ts); if (k == null || k < a || k >= b) return;
+    const x = X(k), y = s.side === "floor" ? Y(all[k][3]) : Y(all[k][2]);
+    rdTriangle(ctx, s.side, x, y, size, faint);
+    c._marks.push({ s, x, y: s.side === "floor" ? y + 4 + size * 0.43 : y - 4 - size * 0.43, faint, k });
+    if (RD.hl && RD.hl.i === i && RD.hl.ts === s.ts && RD.hl.side === s.side && Date.now() - RD.hl.at < 4000) {
+      ctx.save(); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, c._marks[c._marks.length - 1].y, size, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+  };
+  c.signals.forEach((s) => mark(s, false));
+  c.preview.forEach((s) => mark(s, true));
+  // (the crosshair and the bar under it)
+  if (c._hover && c._hover.x < PW) {
+    const k = Math.max(a, Math.min(b - 1, a + Math.floor(c._hover.x / bw))), x = X(k), bar = all[k];
+    ctx.save(); ctx.strokeStyle = MUTED; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, T); ctx.lineTo(Math.round(x) + 0.5, T + PH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, Math.round(c._hover.y) + 0.5); ctx.lineTo(PW, Math.round(c._hover.y) + 0.5); ctx.stroke(); ctx.restore();
+    const p = hi - (c._hover.y - T) / (PH - VH) * (hi - lo);
+    if (c._hover.y < T + PH - VH) { ctx.fillStyle = MUTED; ctx.fillRect(PW + 1, c._hover.y - 8, R - 2, 16); ctx.fillStyle = col("--bg"); ctx.fillText(rdPx(p), PW + 5, c._hover.y + 4); }
+    ctx.fillStyle = TEXT;
+    ctx.fillText(`${c.tf === "1d" ? rdDay(bar[0]) : rdNy(bar[0], true)}  O ${rdPx(bar[1])}  H ${rdPx(bar[2])}  L ${rdPx(bar[3])}  C ${rdPx(bar[4])}  V ${Math.round(bar[5] || 0).toLocaleString("en-US")}`, 8, T + 12);
+  }
+}
+function rdTip(i) {
+  const c = RD.charts[i], tip = $("rd-tip-" + i); if (!tip) return;
+  const h = c._hover, m = h && (c._marks || []).find((m) => Math.abs(m.x - h.x) < 10 && Math.abs(m.y - h.y) < 12);
+  if (!m) { tip.classList.add("hidden"); return; }
+  const s = m.s;
+  tip.innerHTML = `${RD_SVG[s.side]} <b>${s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(s.level)}</b> (${s.side === "floor" ? "רצפה" : "תקרה"})${m.faint ? " · <i>forming</i>" : ""}<br>
+    ${c.tf === "1d" ? rdDay(s.ts) : rdNy(s.ts, true)} NY · ${s.kind === "spring" ? "Spring" : "Tweezer"} · Δ ${s.delta.toFixed(2)}${s.vol_ratio != null ? ` · ${s.vol_ratio.toFixed(1)}× avg vol` : ""}<br>
+    <span style="opacity:.7">tol ${s.tol.toFixed(2)} · ${{ sensitive: "Sensitive", balanced: "Balanced", strict: "Strict" }[rdPref.preset]} · ${c.tf}</span>`;
+  tip.classList.remove("hidden");
+  const cv = $("rd-cv-" + i), left = Math.min(m.x + 12, cv.clientWidth - tip.offsetWidth - 4);
+  tip.style.left = Math.max(4, left) + "px"; tip.style.top = Math.max(4, m.y - tip.offsetHeight - 10) + "px";
+}
+function rdBind(i) {
+  const cv = $("rd-cv-" + i), c = RD.charts[i], pts = new Map();
+  let drag = null, pinch = null;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  cv.addEventListener("pointerdown", (e) => {
+    cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e));
+    const w = rdWin(c, cv.clientWidth);
+    if (pts.size === 1) drag = { x: pos(e).x, right: w.N - w.b, bw: (cv.clientWidth - 58) / w.n };
+    else if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = { d: Math.abs(p.x - q.x) || 1, n: w.n }; drag = null; }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const p = pos(e);
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
+    if (pinch && pts.size === 2) { const [u, v] = [...pts.values()]; c.n = Math.round(pinch.n * pinch.d / (Math.abs(u.x - v.x) || 1)); }
+    else if (drag) { c.right = Math.max(0, Math.round(drag.right + (p.x - drag.x) / drag.bw)); }
+    c._hover = e.pointerType === "mouse" || !drag ? p : null;
+    rdDraw(i); rdTip(i);
+  });
+  const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("pointerleave", () => { c._hover = null; rdDraw(i); rdTip(i); });
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const w = rdWin(c, cv.clientWidth), p = pos(e), k = Math.min(1, Math.max(0, p.x / (cv.clientWidth - 58)));
+    const n2 = Math.max(15, Math.min(w.N, Math.round(w.n * (e.deltaY > 0 ? 1.15 : 1 / 1.15))));
+    // (zoomed around the cursor: the bar under it stays under it)
+    const atBar = w.a + k * w.n, a2 = atBar - k * n2;
+    c.n = n2; c.right = Math.max(0, Math.round(w.N - (a2 + n2)));
+    rdDraw(i); rdTip(i);
+  }, { passive: false });
+  cv.addEventListener("dblclick", () => { c.right = 0; c.n = 0; rdDraw(i); });
+}
+function rdGo(i, ts, side) {
+  const c = RD.charts[i], all = rdAll(c), k = all.findIndex((b) => b[0] === ts);
+  if (k < 0) return;
+  const w = rdWin(c, ($("rd-cv-" + i) || {}).clientWidth || 600);
+  c.right = Math.max(0, Math.min(all.length - w.n, all.length - k - Math.round(w.n / 2)));
+  RD.hl = { i, ts, side, at: Date.now() };
+  const card = $("rd-card-" + i); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
+  card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  rdDraw(i); setTimeout(() => rdDraw(i), 4100);
+}
+function rdFocus(i) {
+  RD.focus = RD.focus === i ? null : i;
+  $("rd-grid").classList.toggle("focus", RD.focus != null);
+  [0, 1, 2, 3].forEach((k) => $("rd-card-" + k).classList.toggle("on", k === RD.focus));
+  requestAnimationFrame(() => [0, 1, 2, 3].forEach(rdDraw));
+}
+async function rdEdit(i) {
+  const el = $(`rd-card-${i}`).querySelector(".rd-sym"); if (!el || el.querySelector("input") || !RD.settings) return;
+  const old = RD.settings.symbols[i];
+  el.innerHTML = `<input value="${esc(old)}" maxlength="10" aria-label="סימול">`;
+  const inp = el.querySelector("input"); inp.focus(); inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim().toUpperCase();
+    el.textContent = old;
+    if (!save || !v || v === old) return;
+    const syms = RD.settings.symbols.slice(); syms[i] = v;
+    const r = await post("/api/atlas/radar/set", { symbols: syms });
+    if (r) { RD.settings = r; el.textContent = v; toast(`✓ ${old} ← ${v}`); RD.charts[i].sym = null; radarLoad(); }
+  };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+  inp.addEventListener("blur", () => finish(true));
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest && e.target.closest("[data-rd-tf],[data-rd-preset],[data-rd-ctf],[data-rd-focus],[data-rd-go],[data-rd-edit]");
+  if (!t) return;
+  if (t.dataset.rdTf) { rdPref.tf = t.dataset.rdTf; rdPref.sync = true; rdPref.tfs = [0, 1, 2, 3].map(() => rdPref.tf); }
+  else if (t.dataset.rdPreset) rdPref.preset = t.dataset.rdPreset;
+  else if (t.dataset.rdCtf) { const [i, tf] = t.dataset.rdCtf.split(":"); rdPref.tfs[+i] = tf; }
+  else if (t.dataset.rdFocus) { rdFocus(+t.dataset.rdFocus); return; }
+  else if (t.dataset.rdEdit) { rdEdit(+t.dataset.rdEdit); return; }
+  else if (t.dataset.rdGo) {
+    const [i, ts, side] = t.dataset.rdGo.split(":");
+    if (RD.focus != null && RD.focus !== +i) rdFocus(+i);
+    rdGo(+i, +ts, side); return;
+  }
+  rdSave(); rdControls();
+  RD.charts.forEach((c) => { c.seen = null; });  // (another timeframe or sensitivity: what it shows is learnt again, no ping)
+  radarLoad();
+});
+["rd-sync", "rd-spring", "rd-sound"].forEach((id) => document.addEventListener("change", (e) => {
+  if (e.target.id !== id) return;
+  if (id === "rd-sync") { rdPref.sync = e.target.checked; if (!rdPref.sync) rdPref.tfs = [0, 1, 2, 3].map(() => rdPref.tf); }
+  if (id === "rd-spring") { rdPref.spring = e.target.checked; RD.charts.forEach((c) => { c.seen = null; }); }
+  if (id === "rd-sound") { rdPref.sound = e.target.checked; if (rdPref.sound) rdPing("floor"); }
+  rdSave(); rdControls(); radarLoad();
+}));
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "rd-ext") return;
+  const r = await post("/api/atlas/radar/set", { ext: e.target.checked });
+  if (r) { RD.settings = r; RD.charts.forEach((c) => { c.sym = null; c.seen = null; }); radarLoad(); }
+});
+window.addEventListener("resize", () => { if (atlasTab === "big4") [0, 1, 2, 3].forEach(rdDraw); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && atlasTab === "big4") radarLoad(); });
+setInterval(() => { if (atlasTab === "big4" && !document.hidden) rdBadge(); }, 1000);
+// (the old Big 4, behind its fold: asked for only while it is opened)
+document.addEventListener("toggle", (e) => { if (e.target.id === "b4-legacy" && e.target.open) loadBig4(); }, true);
 let b4Drag = null;
 document.addEventListener("pointerdown", (e) => {
   const svg = e.target.closest && e.target.closest("[data-b4-drag]"); if (!svg) return;
@@ -5482,7 +5891,7 @@ function showATab(t) {
   A_TABS.forEach((x) => $("a-" + x).classList.toggle("hidden", x !== t));
   try { localStorage.setItem("atab", t); } catch (e) {}
   if (t === "bt" && atlas && !abResult) abRun();
-  if (t === "big4") loadBig4();
+  if (t === "big4") { radarLoad(); loadBig4(); }
 }
 document.querySelectorAll(".atab").forEach((b) => b.addEventListener("click", () => showATab(b.dataset.atab)));
 // Every second while IBKR answers (its prices stream: every table and card moves with them), every 15
