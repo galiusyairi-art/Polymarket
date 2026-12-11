@@ -1,0 +1,1461 @@
+{
+ "settings": {
+  "window": [
+   "2024-12-11",
+   "2026-12-10"
+  ],
+  "symbols_traded": [
+   "PLTR",
+   "TQQQ",
+   "SNDK",
+   "INTC",
+   "NVDA",
+   "TSLA",
+   "AMD",
+   "COIN"
+  ],
+  "owner4": [
+   "PLTR",
+   "TQQQ",
+   "SNDK",
+   "INTC"
+  ],
+  "bench4": [
+   "NVDA",
+   "TSLA",
+   "AMD",
+   "COIN"
+  ],
+  "tape": "QQQ",
+  "is_frac": 0.6,
+  "max_hold_bars": 15,
+  "risk_usd": 400.0,
+  "notional_cap": 25000.0,
+  "max_concurrent": 4,
+  "daily_stop": -1200.0,
+  "stop_distance_bounds": [
+   0.0012,
+   0.008
+  ],
+  "costs": {
+   "per_share": 0.005,
+   "min_order": 1.0,
+   "max_pct": 0.01,
+   "sec_per_million": 27.8,
+   "taf_per_share": 0.000166,
+   "taf_max": 8.3
+  },
+  "gate": {
+   "min_trades": 250,
+   "min_exp_R": 0.08,
+   "min_pf": 1.2,
+   "max_dd_usd": -8000.0
+  },
+  "min_is_trades": 60,
+  "roster_max": 4,
+  "synthetic": false,
+  "small_grid": false,
+  "generated_utc": "2026-12-11T16:11:13+00:00",
+  "pandas": "3.1.2",
+  "numpy": "2.5.5"
+ },
+ "base": {
+  "M": 4,
+  "L": 10,
+  "vm": 1.5,
+  "sm": 1.5,
+  "frac": 0.35,
+  "pad": 0.15,
+  "wins": null,
+  "tf": "1m",
+  "pattern": "A",
+  "tol": [
+   "atr",
+   0.15
+  ],
+  "ladder": "L2",
+  "entry": "mkt",
+  "exit": "R1.5",
+  "slip": 5,
+  "label": "1m|A@0.15ATR|L2|mkt|R1.5|5bp"
+ },
+ "definitions": [
+  "Bars: Alpaca v2 1Min bars, adjustment=split, feed=sip (iex if sip is refused with 403; see data_manifest.csv), regular hours only (bar starts 09:30-15:59 ET). Sessions with fewer than 380 one-minute bars are dropped (half days); missing minutes in kept sessions become flat bars at the previous close with zero volume, flagged, and never used as signal bars or limit fills. 5m bars are aggregated from the 1m grid, aligned to 09:30.",
+  "Split per symbol: in-sample = first 60% of that symbol's sessions; locked OOS = last 40%, halves OOS1/OOS2 by session count. A portfolio evaluated 'on OOS' uses each symbol's own OOS sessions only.",
+  "Indicators are causal and within the session: ATR(14) = simple mean of true range over the last min(14, t+1) bars (needs >= 5 bars); VWAP from 09:30 with the typical price through bar t; volume baseline = mean volume of bars t-21..t-2 that exist in the session (needs >= 5), so the two signal bars are never in their own baseline.",
+  "Pattern A (long): Close[t-1] < Open[t-M]; min(Low[t-1],Low[t]) is the lowest low of bars t-L+1..t; |Low[t]-Low[t-1]| <= tol (0.15*ATR or 0.08% of Close[t]). Pattern B: Low[t-1]-Low[t] in [0.05%,0.20%] of Low[t-1], Close[t] > Low[t-1] and Close[t-1] < Open[t-M]; 'Braw' = B without the prior-move condition. AB = A or B. Shorts are the exact mirror (computed on negated prices).",
+  "Ladder: L0 pattern; L1 + Close>Open and close in the upper half of bar t; L2 + max(Vol[t-1],Vol[t]) >= 1.5*baseline; L3 + Low[t] <= VWAP_t - 1.5*ATR; L4 = L3 within the stock's IS-profitable windows (OD 09:35-10:30, MD 10:30-14:00, PH 14:00-15:45 by signal-bar start; positive IS expectancy of L3/market/+1.5R/5bps for that stock, timeframe, pattern and side) plus the QQQ tape filter (longs only if QQQ's 15-minute return > -0.30%, shorts only if < +0.30%); L4nt = L4 without the tape filter. Windows are frozen from IS.",
+  "Entries: market_next_open = Open[t+1] with 2 or 5 bps adverse slippage. limit_retest = Low[t] + 0.35*(Close[t]-Low[t]) (short mirror), live in bars t+1 and t+2, fills only if a bar's low is strictly below the limit, at the limit or at the open when the bar opened below it; 0 bps on the entry, exits pay the regime's slippage. When the limit fills intrabar, a target is not credited in the fill bar (the stop is).",
+  "Stop = min(Low[t-1],Low[t]) - 0.15*ATR_t (mirror for shorts). Rejected if its distance from the entry (the limit price for limit orders) is < 0.12% or > 0.80% of price. Entry already beyond the stop -> skipped_gap.",
+  "Exits: +0.5%, +1.0%, +1.5R, +2.0R, VWAP touch (VWAP as of the previous bar's close, counted only while above the entry for longs), SCALED (50% at +0.5%; the rest's stop moves to entry+0.05% from the next bar; the runner exits at VWAP touch or +1.2%, whichever first, checked from the next bar). All: max hold = open of bar entry+15 (15 minutes on 1m, 75 minutes on 5m), flat at the open of the 15:55 bar. Same bar touching stop and target -> stop; stops fill at the stop or the open if gapped through; targets at the level or the open if gapped beyond.",
+  "Sizing: shares = floor($400 / stop distance), capped at $25,000 notional. Portfolio: one position or live order per symbol, at most 4 concurrent positions across symbols (4 x $25k <= the margin account's intraday buying power), daily stop -$1,200 on realized + open P&L marked at bar closes (exit costs excluded from marks): when hit, no new entries that day; open trades keep their rules. Single-stock grid rows apply the same rules to that stock alone.",
+  "Costs: IBKR fixed $0.005/share, $1 minimum, 1% of value cap, on every order (a scaled exit is two orders); SEC $27.80 per $1M of sale proceeds and FINRA TAF $0.000166/share (max $8.30) on every sale, short entries included. Slippage applies to every market-type fill and to target fills (conservative).",
+  "R = net P&L / (shares * |entry fill price before slippage - stop|). exp_R_gross is the same without any costs."
+ ],
+ "notes": [],
+ "errors": [],
+ "counts": {
+  "grid_configs_stage1": 1440,
+  "distinct_config_labels": 4020,
+  "stocks": 8,
+  "stock_config_evaluations": 31040,
+  "stage2_atr_exit_evaluations": 19520,
+  "selection_eligible_evaluations": 24960,
+  "sensitivity_runs": 24,
+  "grid_dims": {
+   "tf": [
+    "1m",
+    "5m"
+   ],
+   "patterns": [
+    "A@0.15ATR",
+    "A@0.08%",
+    "B",
+    "Braw",
+    "AB@0.15ATR"
+   ],
+   "ladder": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L4nt"
+   ],
+   "entries": [
+    "mkt",
+    "lim"
+   ],
+   "exits": [
+    "p0.5",
+    "p1.0",
+    "R1.5",
+    "R2.0",
+    "vwap",
+    "scaled"
+   ],
+   "slip_bps": [
+    2,
+    5
+   ],
+   "stage2_atr_exits": [
+    "atr1x1.5",
+    "atr1x2",
+    "atr1x3",
+    "atr1x4",
+    "atr1.5x1.5",
+    "atr1.5x2",
+    "atr1.5x3",
+    "atr1.5x4",
+    "atr2x1.5",
+    "atr2x2",
+    "atr2x3",
+    "atr2x4",
+    "trail:s:1:15",
+    "trail:s:1:30",
+    "trail:s:1.5:15",
+    "trail:s:1.5:30",
+    "trail:a1.5:1:15",
+    "trail:a1.5:1:30",
+    "trail:a1.5:1.5:15",
+    "trail:a1.5:1.5:30"
+   ]
+  }
+ },
+ "l4_windows_from_IS": {
+  "PLTR|1m|A@0.15ATR": "long:-;short:-",
+  "TQQQ|1m|A@0.15ATR": "long:-;short:-",
+  "SNDK|1m|A@0.15ATR": "long:-;short:-",
+  "INTC|1m|A@0.15ATR": "long:-;short:-",
+  "NVDA|1m|A@0.15ATR": "long:-;short:-",
+  "TSLA|1m|A@0.15ATR": "long:-;short:-",
+  "AMD|1m|A@0.15ATR": "long:-;short:-",
+  "COIN|1m|A@0.15ATR": "long:-;short:-",
+  "PLTR|1m|A@0.08%": "long:-;short:-",
+  "TQQQ|1m|A@0.08%": "long:-;short:-",
+  "SNDK|1m|A@0.08%": "long:-;short:-",
+  "INTC|1m|A@0.08%": "long:-;short:-",
+  "NVDA|1m|A@0.08%": "long:-;short:-",
+  "TSLA|1m|A@0.08%": "long:-;short:-",
+  "AMD|1m|A@0.08%": "long:-;short:-",
+  "COIN|1m|A@0.08%": "long:-;short:-",
+  "PLTR|1m|B": "long:-;short:-",
+  "TQQQ|1m|B": "long:-;short:-",
+  "SNDK|1m|B": "long:-;short:-",
+  "INTC|1m|B": "long:-;short:-",
+  "NVDA|1m|B": "long:-;short:OD",
+  "TSLA|1m|B": "long:-;short:-",
+  "AMD|1m|B": "long:-;short:-",
+  "COIN|1m|B": "long:-;short:-",
+  "PLTR|1m|Braw": "long:-;short:-",
+  "TQQQ|1m|Braw": "long:-;short:-",
+  "SNDK|1m|Braw": "long:-;short:-",
+  "INTC|1m|Braw": "long:-;short:-",
+  "NVDA|1m|Braw": "long:-;short:-",
+  "TSLA|1m|Braw": "long:-;short:-",
+  "AMD|1m|Braw": "long:-;short:-",
+  "COIN|1m|Braw": "long:-;short:-",
+  "PLTR|1m|AB@0.15ATR": "long:-;short:-",
+  "TQQQ|1m|AB@0.15ATR": "long:-;short:-",
+  "SNDK|1m|AB@0.15ATR": "long:-;short:-",
+  "INTC|1m|AB@0.15ATR": "long:-;short:-",
+  "NVDA|1m|AB@0.15ATR": "long:-;short:-",
+  "TSLA|1m|AB@0.15ATR": "long:-;short:-",
+  "AMD|1m|AB@0.15ATR": "long:-;short:-",
+  "COIN|1m|AB@0.15ATR": "long:-;short:-",
+  "PLTR|5m|A@0.15ATR": "long:-;short:-",
+  "TQQQ|5m|A@0.15ATR": "long:-;short:MD",
+  "SNDK|5m|A@0.15ATR": "long:-;short:-",
+  "INTC|5m|A@0.15ATR": "long:OD+MD;short:-",
+  "NVDA|5m|A@0.15ATR": "long:PH;short:OD",
+  "TSLA|5m|A@0.15ATR": "long:PH;short:-",
+  "AMD|5m|A@0.15ATR": "long:-;short:-",
+  "COIN|5m|A@0.15ATR": "long:-;short:-",
+  "PLTR|5m|A@0.08%": "long:-;short:-",
+  "TQQQ|5m|A@0.08%": "long:-;short:-",
+  "SNDK|5m|A@0.08%": "long:-;short:-",
+  "INTC|5m|A@0.08%": "long:OD;short:-",
+  "NVDA|5m|A@0.08%": "long:-;short:OD",
+  "TSLA|5m|A@0.08%": "long:-;short:-",
+  "AMD|5m|A@0.08%": "long:-;short:MD",
+  "COIN|5m|A@0.08%": "long:-;short:-",
+  "PLTR|5m|B": "long:MD;short:-",
+  "TQQQ|5m|B": "long:-;short:-",
+  "SNDK|5m|B": "long:-;short:-",
+  "INTC|5m|B": "long:-;short:-",
+  "NVDA|5m|B": "long:-;short:-",
+  "TSLA|5m|B": "long:-;short:MD",
+  "AMD|5m|B": "long:-;short:OD+MD",
+  "COIN|5m|B": "long:-;short:MD",
+  "PLTR|5m|Braw": "long:-;short:-",
+  "TQQQ|5m|Braw": "long:-;short:-",
+  "SNDK|5m|Braw": "long:-;short:-",
+  "INTC|5m|Braw": "long:-;short:-",
+  "NVDA|5m|Braw": "long:-;short:-",
+  "TSLA|5m|Braw": "long:-;short:MD",
+  "AMD|5m|Braw": "long:-;short:OD+MD",
+  "COIN|5m|Braw": "long:-;short:MD",
+  "PLTR|5m|AB@0.15ATR": "long:-;short:-",
+  "TQQQ|5m|AB@0.15ATR": "long:-;short:-",
+  "SNDK|5m|AB@0.15ATR": "long:-;short:-",
+  "INTC|5m|AB@0.15ATR": "long:OD;short:-",
+  "NVDA|5m|AB@0.15ATR": "long:-;short:OD",
+  "TSLA|5m|AB@0.15ATR": "long:-;short:-",
+  "AMD|5m|AB@0.15ATR": "long:-;short:OD",
+  "COIN|5m|AB@0.15ATR": "long:-;short:-"
+ },
+ "mfe_mae_is_check": {
+  "PLTR": {
+   "max_signal_date": "2026-02-24",
+   "first_oos_session": "2026-02-25",
+   "ok": true
+  },
+  "TQQQ": {
+   "max_signal_date": "2026-02-25",
+   "first_oos_session": "2026-02-26",
+   "ok": true
+  },
+  "SNDK": {
+   "max_signal_date": "2026-04-30",
+   "first_oos_session": "2026-05-01",
+   "ok": true
+  },
+  "INTC": {
+   "max_signal_date": "2026-02-25",
+   "first_oos_session": "2026-02-26",
+   "ok": true
+  },
+  "NVDA": {
+   "max_signal_date": "2026-02-25",
+   "first_oos_session": "2026-02-26",
+   "ok": true
+  },
+  "TSLA": {
+   "max_signal_date": "2026-02-24",
+   "first_oos_session": "2026-02-25",
+   "ok": true
+  },
+  "AMD": {
+   "max_signal_date": "2026-02-26",
+   "first_oos_session": "2026-02-27",
+   "ok": true
+  },
+  "COIN": {
+   "max_signal_date": "2026-02-25",
+   "first_oos_session": "2026-02-26",
+   "ok": true
+  }
+ },
+ "atr_exit_mode": "full_cross_5bps",
+ "atr_exit_staged_combos": {
+  "PLTR": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|Braw|L1|lim|*|5bp"
+  ],
+  "TQQQ": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|AB@0.15ATR|L3|lim|*|5bp"
+  ],
+  "SNDK": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|Braw|L3|mkt|*|5bp"
+  ],
+  "INTC": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "1m|A@0.15ATR|L3|lim|*|5bp"
+  ],
+  "NVDA": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|Braw|L2|lim|*|5bp"
+  ],
+  "TSLA": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|A@0.15ATR|L2|lim|*|5bp"
+  ],
+  "AMD": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|A@0.08%|L3|lim|*|5bp"
+  ],
+  "COIN": [
+   "1m|A@0.15ATR|L2|mkt|*|5bp",
+   "5m|A@0.08%|L2|lim|*|5bp"
+  ]
+ },
+ "is_selection": {
+  "per_stock_best": [
+   {
+    "stock": "TQQQ",
+    "config": "5m|AB@0.15ATR|L3|lim|vwap|5bp",
+    "exit": "vwap",
+    "exit_family": "vwap",
+    "trades": 63,
+    "exp_R": 0.22968387570696647,
+    "pf": 1.251463063969464,
+    "net_usd": 809.7833513768668
+   },
+   {
+    "stock": "COIN",
+    "config": "5m|A@0.08%|L2|lim|atr2x2|5bp",
+    "exit": "atr2x2",
+    "exit_family": "atr_sl_tp",
+    "trades": 73,
+    "exp_R": 0.10635539396941998,
+    "pf": 1.293693224932925,
+    "net_usd": 1167.470804461517
+   },
+   {
+    "stock": "NVDA",
+    "config": "5m|Braw|L2|lim|atr1x4|5bp",
+    "exit": "atr1x4",
+    "exit_family": "atr_sl_tp",
+    "trades": 70,
+    "exp_R": 0.06313931108067955,
+    "pf": 1.1195261247822208,
+    "net_usd": 454.2575399084149
+   },
+   {
+    "stock": "TSLA",
+    "config": "5m|A@0.15ATR|L2|lim|atr1x2|5bp",
+    "exit": "atr1x2",
+    "exit_family": "atr_sl_tp",
+    "trades": 69,
+    "exp_R": 0.06240526627438273,
+    "pf": 1.265489461630795,
+    "net_usd": 966.1256128865151
+   },
+   {
+    "stock": "AMD",
+    "config": "5m|A@0.08%|L3|lim|atr2x4|5bp",
+    "exit": "atr2x4",
+    "exit_family": "atr_sl_tp",
+    "trades": 86,
+    "exp_R": 0.04314432190163034,
+    "pf": 1.1078548751157908,
+    "net_usd": 462.2805836670293
+   },
+   {
+    "stock": "INTC",
+    "config": "1m|A@0.15ATR|L3|lim|vwap|5bp",
+    "exit": "vwap",
+    "exit_family": "vwap",
+    "trades": 82,
+    "exp_R": -0.003354092893047518,
+    "pf": 0.9337787559033299,
+    "net_usd": -259.83561360818436
+   },
+   {
+    "stock": "PLTR",
+    "config": "5m|Braw|L1|lim|trail:a1.5:1.5:15|5bp",
+    "exit": "trail:a1.5:1.5:15",
+    "exit_family": "atr_trail",
+    "trades": 532,
+    "exp_R": -0.05371318706909421,
+    "pf": 0.9430195582029983,
+    "net_usd": -2031.9032764778622
+   },
+   {
+    "stock": "SNDK",
+    "config": "5m|Braw|L3|mkt|trail:a1.5:1:15|5bp",
+    "exit": "trail:a1.5:1:15",
+    "exit_family": "atr_trail",
+    "trades": 65,
+    "exp_R": -0.06545034999005311,
+    "pf": 0.9391942397938486,
+    "net_usd": -318.1058205953655
+   }
+  ],
+  "roster": [
+   {
+    "stock": "TQQQ",
+    "config": "5m|AB@0.15ATR|L3|lim|vwap|5bp",
+    "trades": 63,
+    "exp_R": 0.22968387570696647,
+    "pf": 1.251463063969464
+   },
+   {
+    "stock": "COIN",
+    "config": "5m|A@0.08%|L2|lim|atr2x2|5bp",
+    "trades": 73,
+    "exp_R": 0.10635539396941998,
+    "pf": 1.293693224932925
+   }
+  ]
+ },
+ "gate": {
+  "passed": false,
+  "roster": [
+   "TQQQ",
+   "COIN"
+  ],
+  "reason": "failed: trades >= 250, expectancy >= +0.08R, profit factor >= 1.2, net > 0 in OOS first half, net > 0 in OOS second half",
+  "rules": {
+   "trades >= 250": {
+    "value": 90,
+    "passed": false
+   },
+   "expectancy >= +0.08R": {
+    "value": -0.5297978202492643,
+    "passed": false
+   },
+   "profit factor >= 1.2": {
+    "value": 0.49566084905718044,
+    "passed": false
+   },
+   "net > 0 in OOS first half": {
+    "value": -2632.493574488015,
+    "passed": false
+   },
+   "net > 0 in OOS second half": {
+    "value": -403.03358847548,
+    "passed": false
+   },
+   "max drawdown >= -8000 USD": {
+    "value": -3167.422095707037,
+    "passed": true
+   },
+   "no cliff under +-20% perturbations": {
+    "value": 0,
+    "passed": true
+   }
+  },
+  "oos": {
+   "OOS": {
+    "trades": 90,
+    "win_rate": 0.3111111111111111,
+    "exp_R": -0.5297978202492643,
+    "exp_R_gross": -0.30211995796856306,
+    "avg_win_R": 0.9085511638195581,
+    "avg_loss_R": -1.179374780796474,
+    "pf": 0.49566084905718044,
+    "net_usd": -3035.5271629634954,
+    "max_dd_usd": -3167.422095707037,
+    "trades_per_day": 0.45,
+    "skipped_gap": 0,
+    "rejected_dist": 124,
+    "blocked_daystop": 0,
+    "blocked_concurrency": 0,
+    "limit_fill_rate": 0.47619047619047616,
+    "unfilled_n": 99,
+    "unfilled_mkt_exp_R": 0.42223191052812165,
+    "unfilled_mkt_net_usd": 4449.551577027399
+   },
+   "OOS1": {
+    "trades": 51,
+    "win_rate": 0.21568627450980393,
+    "exp_R": -0.7706244121208247,
+    "exp_R_gross": -0.517626785344173,
+    "avg_win_R": 0.7844107761266961,
+    "avg_loss_R": -1.1982590888888927,
+    "pf": 0.27837164610177906,
+    "net_usd": -2632.493574488015,
+    "max_dd_usd": -2632.493574488014,
+    "trades_per_day": 0.51,
+    "skipped_gap": 0,
+    "rejected_dist": 63,
+    "blocked_daystop": 0,
+    "blocked_concurrency": 0,
+    "limit_fill_rate": 0.504950495049505,
+    "unfilled_n": 50,
+    "unfilled_mkt_exp_R": 0.7314243994061085,
+    "unfilled_mkt_net_usd": 3590.2616726532965
+   },
+   "OOS2": {
+    "trades": 39,
+    "win_rate": 0.4358974358974359,
+    "exp_R": -0.21487073857106984,
+    "exp_R_gross": -0.02030333755430391,
+    "avg_win_R": 0.9888772970325864,
+    "avg_loss_R": -1.145039675173895,
+    "pf": 0.8300031976086568,
+    "net_usd": -403.03358847548,
+    "max_dd_usd": -534.9285212190232,
+    "trades_per_day": 0.38613861386138615,
+    "skipped_gap": 0,
+    "rejected_dist": 61,
+    "blocked_daystop": 0,
+    "blocked_concurrency": 0,
+    "limit_fill_rate": 0.4431818181818182,
+    "unfilled_n": 49,
+    "unfilled_mkt_exp_R": 0.15908936680217545,
+    "unfilled_mkt_net_usd": 859.2899043741027
+   }
+  },
+  "is_portfolio": {
+   "trades": 136,
+   "win_rate": 0.47058823529411764,
+   "exp_R": 0.1634854994801952,
+   "exp_R_gross": 0.40780187742207025,
+   "avg_win_R": 1.6698875038747354,
+   "avg_loss_R": -1.1755385044260624,
+   "pf": 1.2747932616904796,
+   "net_usd": 1977.2541558383837,
+   "max_dd_usd": -993.3039952782622,
+   "trades_per_day": 0.45484949832775917,
+   "skipped_gap": 0,
+   "rejected_dist": 193,
+   "blocked_daystop": 0,
+   "blocked_concurrency": 0,
+   "limit_fill_rate": 0.5074626865671642,
+   "unfilled_n": 132,
+   "unfilled_mkt_exp_R": null,
+   "unfilled_mkt_net_usd": null
+  },
+  "configs": {
+   "TQQQ": "5m|AB@0.15ATR|L3|lim|vwap|5bp",
+   "COIN": "5m|A@0.08%|L2|lim|atr2x2|5bp"
+  },
+  "l4_windows": {}
+ },
+ "base_oos": {
+  "portfolio": {
+   "OOS": {
+    "trades": 4771,
+    "win_rate": 0.3976105638230979,
+    "exp_R": -0.5162247952606829,
+    "exp_R_gross": 0.021551095963705184,
+    "avg_win_R": 0.881981321558584,
+    "avg_loss_R": -1.4391186726462601,
+    "pf": 0.4747418158720437,
+    "net_usd": -126140.39264735383,
+    "max_dd_usd": -126625.448449498,
+    "trades_per_day": 23.736318407960198,
+    "skipped_gap": 2,
+    "rejected_dist": 2309,
+    "blocked_daystop": 483,
+    "blocked_concurrency": 21,
+    "limit_fill_rate": null,
+    "unfilled_n": 0,
+    "unfilled_mkt_exp_R": null,
+    "unfilled_mkt_net_usd": null
+   },
+   "OOS1": {
+    "trades": 2549,
+    "win_rate": 0.41114162416633976,
+    "exp_R": -0.4771043344702127,
+    "exp_R_gross": 0.049542889950564606,
+    "avg_win_R": 0.8976263841366097,
+    "avg_loss_R": -1.4369429707793067,
+    "pf": 0.5212192689714029,
+    "net_usd": -60846.51247799215,
+    "max_dd_usd": -61578.82469615257,
+    "trades_per_day": 20.723577235772357,
+    "skipped_gap": 0,
+    "rejected_dist": 945,
+    "blocked_daystop": 212,
+    "blocked_concurrency": 14,
+    "limit_fill_rate": null,
+    "unfilled_n": 0,
+    "unfilled_mkt_exp_R": null,
+    "unfilled_mkt_net_usd": null
+   },
+   "OOS2": {
+    "trades": 2222,
+    "win_rate": 0.38208820882088207,
+    "exp_R": -0.5611024075716227,
+    "exp_R_gross": -0.010560102448763172,
+    "avg_win_R": 0.8626691595070283,
+    "avg_loss_R": -1.4414972076078751,
+    "pf": 0.42249965675888645,
+    "net_usd": -65293.880169361684,
+    "max_dd_usd": -65331.03776464894,
+    "trades_per_day": 22.0,
+    "skipped_gap": 2,
+    "rejected_dist": 1364,
+    "blocked_daystop": 271,
+    "blocked_concurrency": 7,
+    "limit_fill_rate": null,
+    "unfilled_n": 0,
+    "unfilled_mkt_exp_R": null,
+    "unfilled_mkt_net_usd": null
+   }
+  },
+  "gate_rules_info_only": {
+   "trades >= 250": {
+    "value": 4771,
+    "passed": true
+   },
+   "expectancy >= +0.08R": {
+    "value": -0.5162247952606829,
+    "passed": false
+   },
+   "profit factor >= 1.2": {
+    "value": 0.4747418158720437,
+    "passed": false
+   },
+   "net > 0 in OOS first half": {
+    "value": -60846.51247799215,
+    "passed": false
+   },
+   "net > 0 in OOS second half": {
+    "value": -65293.880169361684,
+    "passed": false
+   },
+   "max drawdown >= -8000 USD": {
+    "value": -126625.448449498,
+    "passed": false
+   },
+   "no cliff under +-20% perturbations": {
+    "value": 0,
+    "passed": true
+   }
+  },
+  "passes_info_only": false,
+  "per_stock": [
+   {
+    "stock": "PLTR",
+    "trades": 573,
+    "exp_R": -0.6395307653986423,
+    "pf": 0.35494489179721994,
+    "net_usd": -17613.642691520072,
+    "max_dd_usd": -17793.175776345728
+   },
+   {
+    "stock": "TQQQ",
+    "trades": 678,
+    "exp_R": -0.5709756611436032,
+    "pf": 0.4708970119399979,
+    "net_usd": -18412.133681309395,
+    "max_dd_usd": -18795.024721227644
+   },
+   {
+    "stock": "SNDK",
+    "trades": 734,
+    "exp_R": -0.35994206327564304,
+    "pf": 0.6236245634521319,
+    "net_usd": -15607.34631727389,
+    "max_dd_usd": -16058.841732697627
+   },
+   {
+    "stock": "INTC",
+    "trades": 680,
+    "exp_R": -0.49942159032710015,
+    "pf": 0.5133529408114752,
+    "net_usd": -16888.04844834901,
+    "max_dd_usd": -17193.089077082815
+   },
+   {
+    "stock": "NVDA",
+    "trades": 333,
+    "exp_R": -0.47018840928008854,
+    "pf": 0.4809253713520047,
+    "net_usd": -6459.310149890943,
+    "max_dd_usd": -6459.310149890943
+   },
+   {
+    "stock": "TSLA",
+    "trades": 514,
+    "exp_R": -0.5370774871343872,
+    "pf": 0.38564120141184344,
+    "net_usd": -14022.701099950704,
+    "max_dd_usd": -14105.111703915829
+   },
+   {
+    "stock": "AMD",
+    "trades": 714,
+    "exp_R": -0.5537206774691077,
+    "pf": 0.44706889623395585,
+    "net_usd": -19763.64401061368,
+    "max_dd_usd": -20072.37101392796
+   },
+   {
+    "stock": "COIN",
+    "trades": 906,
+    "exp_R": -0.4538209553557164,
+    "pf": 0.5220037301028818,
+    "net_usd": -22390.669436856206,
+    "max_dd_usd": -23065.932502596865
+   }
+  ]
+ },
+ "placebo": {
+  "target": "roster",
+  "reps": 20,
+  "OOS": {
+   "signal_trades": 90,
+   "signal_exp_R": -0.5297978202492643,
+   "placebo_mean_exp_R": -0.7839686036514264,
+   "placebo_p05": -0.9295238002261227,
+   "placebo_p95": -0.560993325648573,
+   "share_of_placebos_at_or_above_signal": 0.0
+  },
+  "IS": {
+   "signal_trades": 136,
+   "signal_exp_R": 0.1634854994801952,
+   "placebo_mean_exp_R": -0.7132923575449863,
+   "placebo_p05": -0.85610533417876,
+   "placebo_p95": -0.5667903056058025,
+   "share_of_placebos_at_or_above_signal": 0.0
+  }
+ },
+ "best_oos_info_only": {
+  "overall": {
+   "flag": "selected on OOS - not a valid pass",
+   "stock": "SNDK",
+   "config": "5m|Braw|L3|mkt|atr1x3|5bp",
+   "trades": 63,
+   "exp_R": 0.3722831807866809,
+   "pf": 1.5784222989226318,
+   "net_usd": 2485.424425839111
+  },
+  "per_stock": [
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "SNDK",
+    "config": "5m|Braw|L3|mkt|atr1x3|5bp",
+    "trades": 63,
+    "exp_R": 0.3722831807866809,
+    "pf": 1.5784222989226318
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "AMD",
+    "config": "5m|AB@0.15ATR|L3|lim|vwap|5bp",
+    "trades": 63,
+    "exp_R": 0.31890851915762697,
+    "pf": 1.3776672221499497
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "TQQQ",
+    "config": "1m|A@0.15ATR|L2|lim|p1.0|5bp",
+    "trades": 84,
+    "exp_R": 0.23402484044362187,
+    "pf": 1.28865494878024
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "INTC",
+    "config": "5m|Braw|L3|mkt|vwap|5bp",
+    "trades": 66,
+    "exp_R": 0.19569298393706533,
+    "pf": 1.3216192998522924
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "TSLA",
+    "config": "5m|A@0.08%|L2|lim|atr2x3|5bp",
+    "trades": 77,
+    "exp_R": 0.129611080977641,
+    "pf": 1.4577627122034247
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "COIN",
+    "config": "5m|AB@0.15ATR|L3|lim|trail:s:1.5:15|5bp",
+    "trades": 81,
+    "exp_R": 0.03521942361230376,
+    "pf": 1.0904315665367519
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "NVDA",
+    "config": "1m|Braw|L3|lim|atr1x4|5bp",
+    "trades": 84,
+    "exp_R": -0.0014077110785048078,
+    "pf": 1.1825905447614438
+   },
+   {
+    "flag": "selected on OOS - not a valid pass",
+    "stock": "PLTR",
+    "config": "5m|B|L1|lim|atr2x1.5|5bp",
+    "trades": 251,
+    "exp_R": -0.048355294397511225,
+    "pf": 0.8920737927257156
+   }
+  ]
+ },
+ "sensitivity": [
+  {
+   "center": "roster",
+   "param": "M",
+   "value": 3,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 90,
+   "exp_R": -0.5297978202492643,
+   "pf": 0.49566084905718044,
+   "net_usd": -3035.5271629634954,
+   "max_dd_usd": -3167.422095707037,
+   "net_oos1": -2632.493574488015,
+   "net_oos2": -403.03358847548,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "M",
+   "value": 5,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 88,
+   "exp_R": -0.5135476552931515,
+   "pf": 0.5106912869706512,
+   "net_usd": -2858.383905681789,
+   "max_dd_usd": -2990.278838425332,
+   "net_oos1": -2565.1300898498603,
+   "net_oos2": -293.2538158319293,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "tol",
+   "value": 0.8,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 85,
+   "exp_R": -0.5665754695256585,
+   "pf": 0.473575946179073,
+   "net_usd": -3119.8881872425113,
+   "max_dd_usd": -3251.7831199860534,
+   "net_oos1": -2574.1348916470706,
+   "net_oos2": -545.75329559544,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "tol",
+   "value": 1.2,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 96,
+   "exp_R": -0.5786195736667112,
+   "pf": 0.4480474159195912,
+   "net_usd": -3675.1396896264723,
+   "max_dd_usd": -3705.433019989871,
+   "net_oos1": -2956.8493775846196,
+   "net_oos2": -718.2903120418525,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "L",
+   "value": 8,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 95,
+   "exp_R": -0.504590960990506,
+   "pf": 0.5116006463861537,
+   "net_usd": -3059.8381443080775,
+   "max_dd_usd": -3226.5582620638806,
+   "net_oos1": -2740.6865084413917,
+   "net_oos2": -319.15163586668564,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "L",
+   "value": 12,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 86,
+   "exp_R": -0.5349451185464325,
+   "pf": 0.4942440350189327,
+   "net_usd": -2913.705348068437,
+   "max_dd_usd": -3045.600280811979,
+   "net_oos1": -2611.5002364833754,
+   "net_oos2": -302.20511158506133,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "vm",
+   "value": 1.2,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 168,
+   "exp_R": -0.3394252952546202,
+   "pf": 0.6831154761634605,
+   "net_usd": -3333.1223288679857,
+   "max_dd_usd": -3976.6112012608205,
+   "net_oos1": -3256.088531890117,
+   "net_oos2": -77.03379697786843,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "vm",
+   "value": 1.8,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 47,
+   "exp_R": -0.6382786548074704,
+   "pf": 0.4165541765933312,
+   "net_usd": -2000.7676275679435,
+   "max_dd_usd": -2000.7676275679435,
+   "net_oos1": -1116.8392291989812,
+   "net_oos2": -883.9283983689625,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "sm",
+   "value": 1.2,
+   "applied_to": "TQQQ",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 96,
+   "exp_R": -0.5272790362025676,
+   "pf": 0.4937601001048635,
+   "net_usd": -3258.7932697509723,
+   "max_dd_usd": -3538.8767672615795,
+   "net_oos1": -2769.268841820623,
+   "net_oos2": -489.5244279303489,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "sm",
+   "value": 1.8,
+   "applied_to": "TQQQ",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 88,
+   "exp_R": -0.5107880850567761,
+   "pf": 0.5085058539343604,
+   "net_usd": -2883.4899999738286,
+   "max_dd_usd": -3015.3849327173707,
+   "net_oos1": -2632.493574488015,
+   "net_oos2": -250.99642548581377,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "frac",
+   "value": 0.28,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 77,
+   "exp_R": -0.4892555286911114,
+   "pf": 0.4934243705974687,
+   "net_usd": -2578.5525883537002,
+   "max_dd_usd": -2778.881355541778,
+   "net_oos1": -2078.395688566826,
+   "net_oos2": -500.1568997868745,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "frac",
+   "value": 0.42,
+   "applied_to": "TQQQ+COIN",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 103,
+   "exp_R": -0.40946150036385215,
+   "pf": 0.5809231046120004,
+   "net_usd": -2759.0581401856252,
+   "max_dd_usd": -2952.6982356128397,
+   "net_oos1": -2483.63323208707,
+   "net_oos2": -275.4249080985548,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "pad",
+   "value": 0.12,
+   "applied_to": "TQQQ",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 84,
+   "exp_R": -0.46481606872480913,
+   "pf": 0.5301304300149297,
+   "net_usd": -2644.1777286647966,
+   "max_dd_usd": -2776.07266140834,
+   "net_oos1": -2414.0242166205967,
+   "net_oos2": -230.1535120441997,
+   "cliff": false
+  },
+  {
+   "center": "roster",
+   "param": "pad",
+   "value": 0.18,
+   "applied_to": "TQQQ",
+   "center_trades": 90,
+   "center_exp_R": -0.5297978202492643,
+   "center_pf": 0.49566084905718044,
+   "trades": 92,
+   "exp_R": -0.4520237904331477,
+   "pf": 0.5275202425643026,
+   "net_usd": -2854.5824922684587,
+   "max_dd_usd": -3059.352309880125,
+   "net_oos1": -2519.694918287223,
+   "net_oos2": -334.88757398123585,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "M",
+   "value": 3,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4743,
+   "exp_R": -0.5170401057094858,
+   "pf": 0.47410781559154147,
+   "net_usd": -125635.88815262163,
+   "max_dd_usd": -126083.78635947866,
+   "net_oos1": -60539.528924878214,
+   "net_oos2": -65096.35922774342,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "M",
+   "value": 5,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4765,
+   "exp_R": -0.5151208427391852,
+   "pf": 0.47454331470777456,
+   "net_usd": -125934.87267449555,
+   "max_dd_usd": -126382.77088135261,
+   "net_oos1": -60660.015843867935,
+   "net_oos2": -65274.856830627614,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "tol",
+   "value": 0.8,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4064,
+   "exp_R": -0.5002109651242688,
+   "pf": 0.4877478699770071,
+   "net_usd": -104138.21803787758,
+   "max_dd_usd": -104664.4135813454,
+   "net_oos1": -50830.63237836459,
+   "net_oos2": -53307.58565951297,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "tol",
+   "value": 1.2,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 5467,
+   "exp_R": -0.5142813082409937,
+   "pf": 0.47506349992128083,
+   "net_usd": -144704.64949914734,
+   "max_dd_usd": -145178.68610355866,
+   "net_oos1": -69365.71514003542,
+   "net_oos2": -75338.93435911194,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "L",
+   "value": 8,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4968,
+   "exp_R": -0.5230718019809165,
+   "pf": 0.47083114200036996,
+   "net_usd": -132876.1134475233,
+   "max_dd_usd": -133324.0116543805,
+   "net_oos1": -64542.61353738248,
+   "net_oos2": -68333.49991014082,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "L",
+   "value": 12,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4603,
+   "exp_R": -0.5205966095266167,
+   "pf": 0.47291039687593767,
+   "net_usd": -122282.47156052607,
+   "max_dd_usd": -122767.52736267034,
+   "net_oos1": -59455.55114296892,
+   "net_oos2": -62826.92041755714,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "vm",
+   "value": 1.2,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 7246,
+   "exp_R": -0.5119637503991707,
+   "pf": 0.4761928428701822,
+   "net_usd": -193087.06478623688,
+   "max_dd_usd": -193139.31201858216,
+   "net_oos1": -98726.69915064992,
+   "net_oos2": -94360.36563558698,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "vm",
+   "value": 1.8,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 2906,
+   "exp_R": -0.5092408099753963,
+   "pf": 0.48162679796504415,
+   "net_usd": -75179.1863627996,
+   "max_dd_usd": -75346.09311555282,
+   "net_oos1": -34725.18652437876,
+   "net_oos2": -40453.999838420845,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "sm",
+   "value": 1.2,
+   "applied_to": "",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "note": "not applicable to any roster config",
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "sm",
+   "value": 1.8,
+   "applied_to": "",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "note": "not applicable to any roster config",
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "frac",
+   "value": 0.28,
+   "applied_to": "",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "note": "not applicable to any roster config",
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "frac",
+   "value": 0.42,
+   "applied_to": "",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "note": "not applicable to any roster config",
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "pad",
+   "value": 0.12,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4660,
+   "exp_R": -0.5193057046807268,
+   "pf": 0.47727375801619837,
+   "net_usd": -121577.57009780646,
+   "max_dd_usd": -122004.94799882632,
+   "net_oos1": -58590.39071817713,
+   "net_oos2": -62987.179379629335,
+   "cliff": false
+  },
+  {
+   "center": "BASE_all_stocks",
+   "param": "pad",
+   "value": 0.18,
+   "applied_to": "PLTR+TQQQ+SNDK+INTC+NVDA+TSLA+AMD+COIN",
+   "center_trades": 4771,
+   "center_exp_R": -0.5162247952606829,
+   "center_pf": 0.4747418158720437,
+   "trades": 4874,
+   "exp_R": -0.5125447147364772,
+   "pf": 0.47723024907055606,
+   "net_usd": -128683.24346186614,
+   "max_dd_usd": -129151.66197456048,
+   "net_oos1": -61374.72911467374,
+   "net_oos2": -67308.51434719241,
+   "cliff": false
+  }
+ ],
+ "data_manifest": [
+  {
+   "symbol": "PLTR",
+   "role": "owner",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 498,
+   "bars": 194198,
+   "filled_minutes": 22,
+   "dropped_short_sessions": 3,
+   "dropped_dates": "2025-11-28;2025-12-24;2026-11-27",
+   "is_sessions": 298,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-24",
+   "oos_sessions": 200,
+   "oos_first": "2026-02-25",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-20",
+   "note": ""
+  },
+  {
+   "symbol": "TQQQ",
+   "role": "owner",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 499,
+   "bars": 194599,
+   "filled_minutes": 11,
+   "dropped_short_sessions": 2,
+   "dropped_dates": "2024-12-24;2025-12-24",
+   "is_sessions": 299,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-25",
+   "oos_sessions": 200,
+   "oos_first": "2026-02-26",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-21",
+   "note": ""
+  },
+  {
+   "symbol": "SNDK",
+   "role": "owner",
+   "feed": "sip",
+   "first": "2025-02-24",
+   "last": "2026-12-10",
+   "sessions": 386,
+   "bars": 150238,
+   "filled_minutes": 302,
+   "dropped_short_sessions": 73,
+   "dropped_dates": "2025-02-13;2025-02-14;2025-02-18;2025-02-19;2025-02-20;2025-02-21;2025-03-17;2025-03-19;2025-03-20;2025-03-24;2025-03-25;2025-03-26;2025-03-27;2025-03-31;2025-04-15 ...",
+   "is_sessions": 231,
+   "is_first": "2025-02-24",
+   "is_last": "2026-04-30",
+   "oos_sessions": 155,
+   "oos_first": "2026-05-01",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-08-20",
+   "note": "history starts 2025-02-24, after the window start 2024-12-11 (new listing/ticker)"
+  },
+  {
+   "symbol": "INTC",
+   "role": "owner",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 498,
+   "bars": 194213,
+   "filled_minutes": 7,
+   "dropped_short_sessions": 3,
+   "dropped_dates": "2024-12-24;2025-07-03;2025-12-24",
+   "is_sessions": 298,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-25",
+   "oos_sessions": 200,
+   "oos_first": "2026-02-26",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-21",
+   "note": ""
+  },
+  {
+   "symbol": "NVDA",
+   "role": "benchmark",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 500,
+   "bars": 195000,
+   "filled_minutes": 0,
+   "dropped_short_sessions": 1,
+   "dropped_dates": "2025-12-24",
+   "is_sessions": 300,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-25",
+   "oos_sessions": 200,
+   "oos_first": "2026-02-26",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-21",
+   "note": ""
+  },
+  {
+   "symbol": "TSLA",
+   "role": "benchmark",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 501,
+   "bars": 195379,
+   "filled_minutes": 11,
+   "dropped_short_sessions": 0,
+   "dropped_dates": "",
+   "is_sessions": 300,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-24",
+   "oos_sessions": 201,
+   "oos_first": "2026-02-25",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-20",
+   "note": ""
+  },
+  {
+   "symbol": "AMD",
+   "role": "benchmark",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 497,
+   "bars": 193821,
+   "filled_minutes": 9,
+   "dropped_short_sessions": 4,
+   "dropped_dates": "2024-12-24;2025-07-03;2025-11-28;2025-12-24",
+   "is_sessions": 298,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-26",
+   "oos_sessions": 199,
+   "oos_first": "2026-02-27",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-21",
+   "note": ""
+  },
+  {
+   "symbol": "COIN",
+   "role": "benchmark",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 496,
+   "bars": 193431,
+   "filled_minutes": 9,
+   "dropped_short_sessions": 5,
+   "dropped_dates": "2024-12-24;2025-07-03;2025-11-28;2025-12-24;2026-11-27",
+   "is_sessions": 297,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-25",
+   "oos_sessions": 199,
+   "oos_first": "2026-02-26",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-20",
+   "note": ""
+  },
+  {
+   "symbol": "QQQ",
+   "role": "tape",
+   "feed": "sip",
+   "first": "2024-12-11",
+   "last": "2026-12-10",
+   "sessions": 498,
+   "bars": 194208,
+   "filled_minutes": 12,
+   "dropped_short_sessions": 3,
+   "dropped_dates": "2024-12-24;2025-07-03;2025-12-24",
+   "is_sessions": 298,
+   "is_first": "2024-12-11",
+   "is_last": "2026-02-25",
+   "oos_sessions": 200,
+   "oos_first": "2026-02-26",
+   "oos_last": "2026-12-10",
+   "oos1_last": "2026-07-21",
+   "note": ""
+  }
+ ],
+ "runtime_s": {
+  "data": 431.3,
+  "total": 1097.7
+ },
+ "files": [
+  "stock_dna.csv",
+  "strategy_is_results.csv",
+  "strategy_oos_results.csv",
+  "by_stock_oos.csv",
+  "by_hour_oos.csv",
+  "sensitivity_oos.csv",
+  "trades_oos_sample.csv",
+  "data_manifest.csv",
+  "summary.json",
+  "README_draft.md",
+  "run.log",
+  "mfe_mae_is.csv"
+ ]
+}
