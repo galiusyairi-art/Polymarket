@@ -18037,6 +18037,56 @@ class PaperTestsTest(unittest.TestCase):
             self.assertTrue(T.deribit.exit_push(None)["ok"])
             self.assertIsNone(T.deribit.exit_state().get("live_rule"))
 
+    def test_the_owners_close_now_button_sells_one_real_position_once(self):
+        # (1.558, the owner, 11.12.2026: "a button by each row that closes the trade and locks the profit")
+        bid = {"p": 0.62}
+
+        def get(url, body=None, **k):
+            if url.endswith("/books"):
+                return [{"asset_id": x["token_id"], "bids": [{"price": str(bid["p"]), "size": "50"}], "asks": []} for x in body]
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            now = 1796600000.0
+            sells = []
+
+            class Trader:
+                _balance = 12.0
+
+                def configured(self):
+                    return True
+
+                def token_balance(self, token):
+                    return 9.996
+
+                def sell(self, token, shares, min_price):
+                    sells.append((token, shares, min_price))
+                    return "filled", round(shares * min_price, 2), shares, None
+            self.assertIn("error", T.deribit.sell_now(1, now))  # (no wallet: nothing)
+            T.trader = Trader()
+            T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (now, "ETH", "e1", now + 86400, 3000.0, "yes", 0.5, 100.0, 0.6, 0.1, 24, 0.0, "te1"))
+            sid = T.db.execute("SELECT id FROM ld_signals WHERE cid='e1'").fetchone()[0]
+            T.db.execute("INSERT INTO drb_live (ts, sig_id, cid, cur, strike, expiry, side, price, fee, shares, paid, status) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,'filled')", (now, sid, "e1", "ETH", 3000.0, now + 86400, "yes", 0.5, 0.0, 10.0, 5.0))
+            T.db.commit()
+            pid = T.db.execute("SELECT id FROM drb_live WHERE cid='e1'").fetchone()[0]
+            T.trader.token_balance = lambda token: None
+            self.assertIn("error", T.deribit.sell_now(pid, now + 10))  # (what is held not known: no order)
+            self.assertEqual(sells, [])
+            T.trader.token_balance = lambda token: 9.996
+            res = T.deribit.sell_now(pid, now + 20)
+            self.assertEqual(sells, [("te1", 9.99, 0.62)])  # (what is held, rounded down; never under the bid read)
+            self.assertEqual((res["ok"], res["shares"], res["got"], res["pnl"]), (True, 9.99, round(9.99 * 0.62, 2), round(round(9.99 * 0.62, 2) - 5.0, 2)))
+            r = T.db.execute("SELECT sold, sold_rule, pnl, settled FROM drb_live WHERE id=?", (pid,)).fetchone()
+            self.assertEqual((r[0], r[1], r[3]), (now + 20, "hand", now + 20))
+            self.assertAlmostEqual(r[2], round(9.99 * 0.62, 2) - 5.0)
+            self.assertIsNone(T.trader._balance)  # (the wallet read again)
+            self.assertIn("error", T.deribit.sell_now(pid, now + 60))  # (already sold: never twice)
+            self.assertEqual(len(sells), 1)
+            T.deribit.tick(now + 2 * 86400)  # (settling does not undo the sale)
+            self.assertAlmostEqual(T.db.execute("SELECT pnl FROM drb_live WHERE id=?", (pid,)).fetchone()[0], round(9.99 * 0.62, 2) - 5.0)
+
     def test_a_real_sale_never_rounds_the_shares_up(self):
         from polybot.live import LiveTrader
         L = LiveTrader.__new__(LiveTrader)

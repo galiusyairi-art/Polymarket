@@ -1068,6 +1068,13 @@ def make_handler(engine, password=None):
                         res = engine.papertests.deribit.set(live=body.get("live"), stake=num("stake"), budget=num("budget"),
                                                             per_expiry=num("per_expiry"))
                     self._send(400 if "error" in res else 200, res)
+                elif self.route == "/api/deribit/sell":
+                    # (1.558: one open real position sold now, by the owner's click in its row; the click is the confirmation)
+                    if not body.get("confirm"):
+                        res = {"error": "כסף אמיתי רק באישור"}
+                    else:
+                        res = engine.papertests.deribit.sell_now(int(body["id"]))
+                    self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/exit":
                     # (1.548: the early sale's push, after its shadow card's verdict; the owner's click is the confirmation)
                     rule = body.get("rule") or None

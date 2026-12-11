@@ -694,6 +694,49 @@ class Deribit:
             if getattr(t, "_balance", None):
                 t._balance = None
 
+    def sell_now(self, pid, now=None):
+        """(1.558, the owner, 11.12.2026: a button by each open trade, "close it and lock the profit") one real position
+        sold now, by the owner's click: all its shares held (rounded down) into the bids there are, fill-or-kill at the
+        lowest bid that walk reaches, never below; the book read just before. A loss is sold too: what the click says."""
+        now = now or time.time()
+        t = self.T.trader
+        if not (t and t.configured()):
+            return {"error": "הארנק לא מחובר"}
+        with self.lock:
+            r = self.db.execute("SELECT d.id, s.token, d.shares, d.paid, d.price, d.fee FROM drb_live d JOIN ld_signals s ON s.id = d.sig_id "
+                                "WHERE d.id=? AND d.status='filled' AND d.pnl IS NULL AND d.sold IS NULL AND d.expiry > ?",
+                                (pid, now)).fetchone()
+        if not r:
+            return {"error": "הטרייד כבר לא פתוח (נמכר, הוכרע או שעבר המועד)"}
+        i, tok, sh, paid, price, fee = r
+        if not tok:
+            return {"error": "לא ידוע איזה טוקן מוחזק"}
+        if now - self._sell_tried.get(i, 0.0) < 15:
+            return {"error": "מכירה שלו נשלחה לפני רגע"}
+        held = t.token_balance(tok) if hasattr(t, "token_balance") else None
+        if held is None:
+            return {"error": "לא ידוע כמה מניות מוחזקות כרגע: לא נשלחה מכירה"}
+        n = math.floor(min(sh or 0.0, held) * 100 + 1e-9) / 100
+        if n <= 0:
+            return {"error": "אין מניות שלו בארנק"}
+        walk = walk_bids(self._books([tok]).get(tok) or [], n, self._rate(price, fee))
+        if not walk:
+            return {"error": "אין בספר מספיק קונים לכל המניות עכשיו"}
+        self._sell_tried[i] = now
+        status, got, sold, err = t.sell(tok, n, walk[1])
+        if status != "filled":
+            log.warning("DERIBIT sale by hand refused (%s): %s", i, err)
+            return {"error": f"המכירה לא בוצעה: {err}"}
+        with self.lock:
+            self.db.execute("UPDATE drb_live SET sold=?, sold_got=?, sold_rule=?, pnl=?, settled=?, redeemed=? WHERE id=?",
+                            (now, got, "hand", got - paid, now, now, i))
+            self.db.commit()
+        self._marks = (0.0, None, {})
+        if getattr(t, "_balance", None):
+            t._balance = None
+        log.warning("DERIBIT sale by hand: position %s, %.2f shares for $%.2f (paid $%.2f)", i, sold, got, paid)
+        return {"ok": True, "id": i, "shares": round(sold, 2), "got": round(got, 2), "pnl": round(got - paid, 2)}
+
     # --- the tab ---
     def wins(self, now=None, days=2):
         """(1.513, the owner, 06.12.2026: "a toast with a cash register's sound each time Deribit brings us money") its

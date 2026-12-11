@@ -1,8 +1,19 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.557. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.558. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.558 (11.12.2026): a "close now" button by each open real Deribit position (the owner's request, 11.12)
+- The owner asked: "a button by each row that closes the trade and locks the profit". Each open row of the pilot's
+  table now has "🔒 סגור עכשיו". It asks for confirmation (real money), then sells all the shares held (rounded down)
+  fill-or-kill at the lowest bid the walk reaches, never below the book read just before. The record closes with
+  `sold_rule='hand'` ("ביד" on the exit card) and its P&L. The same machinery as the early-exit rules; no new trading logic.
+  It runs only on the owner's click: nothing automatic changed.
+- The owner also asked for a button that "locks the other side" of a losing trade so it wins whichever way it goes. Answered
+  with the numbers: on Polymarket a Yes+No pair is worth exactly $1, and the No's ask ≈ 1 − the Yes's bid, so buying the
+  other side locks the same loss as selling now (BTC>$48k bought at 44¢, now 14.5¢: about −$3.35 either way, plus a second
+  fee). It can't turn a loser into a profit; no such button.
 
 ## 1.557 (11.12.2026): the relay's outage mailed on a later day when the day's cap was reached (the owner's yes, 11.12)
 - The phone relay (MacroDroid) was silent from 10.12 18:50 to 11.12 17:43 (Israel): MacroDroid's free time had run out;
