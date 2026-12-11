@@ -1,0 +1,68 @@
+# DNA scalp research: a read-only intraday backtest (scripts/research_dna_scalp.py). It downloads 1-minute bars
+# from Alpaca Market Data (read-only data keys), simulates, and commits the CSV/JSON results and the compressed bar
+# cache back to this branch. It never trades and never deploys. Runs when the script or this file is pushed, or by
+# hand (Actions tab -> "DNA scalp research" -> Run workflow). The results commit touches only results/dna_scalp and
+# says [skip ci], so it does not trigger itself.
+name: DNA scalp research
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_dna_scalp.py", ".github/workflows/atlas-dna-scalp.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-dna-scalp
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numpy and pandas
+        run: pip install numpy pandas
+
+      - name: Self-test (synthetic data, no network)
+        timeout-minutes: 10
+        run: python scripts/research_dna_scalp.py --selftest
+
+      - name: Run the research (stdout/stderr also to results/dna_scalp/run.log)
+        timeout-minutes: 110
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: |
+          set -o pipefail
+          mkdir -p results/dna_scalp/cache
+          python scripts/research_dna_scalp.py --out results/dna_scalp --cache results/dna_scalp/cache 2>&1 | tee results/dna_scalp/run.log
+
+      - name: Commit results back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f results/dna_scalp
+          if git diff --cached --quiet; then
+            echo "No result changes to commit."
+            exit 0
+          fi
+          git commit -m "dna scalp research results [skip ci]"
+          for i in 1 2 3; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+          echo "Push failed after 3 attempts." >&2
+          exit 1
