@@ -1,8 +1,29 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.563. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.564. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.564 (11.12.2026): the Deribit tab's totals updated the moment the hour comes (the owner's request, 11.12)
+- The owner: "not waiting for Polymarket: everything updated at once when the hour comes; then Polymarket's real payout
+  checks that it is right". A position judged by Binance's candle (1.562) now counts at once in the tab's real result, its
+  settled and won counts, the daily and monthly charts, and leaves the open count and the open value.
+  - The tile says how many are still waiting for Polymarket's payout.
+  - When Polymarket resolves, its outcome is checked against the candle's verdict; a disagreement shows in red on the tab
+    and in the log.
+- Unchanged: the record, the payout, the redemption, and the pilot's own budget (what it may still buy). Counting a verdict
+  in the budget before Polymarket pays would change how real money trades: only with the owner's yes.
+- The owner asked whether to raise the size or enter more positions, since the account is all free cash. The team
+  (quant + chaos, live data, 140 settled signals) agreed: no.
+  - The paper's +$174 at $10 is two 7c "No" tickets of 12-03 that the book held only $0.4-0.7 of. Without them the paper is
+    negative, and at what the book really offered it is -2.6c a dollar.
+  - Cluster t 0.45; the gain is all "No" in the drop (+7.0c), "Yes" -3.6c. The market's price is better calibrated than the
+    model (Brier 0.166 vs 0.179).
+  - The dollars past $10 a signal do worse (the $10-20 slice -4.4c a $, the $20-50 slice -12.9c).
+  - Real money matches the paper to the cent (-$5.38 vs -$5.43): the issue is the signal, not the execution.
+  - Idle cash is by design: about 6 signals a day, held about a day, a median $16 of depth.
+  - Recommendation: keep $10 / $60 / $30 (or go back to $5 / $30) until the cards' verdict (about 02.01.2027). Proposed
+    shadow card ("the marginal dollar", rules set beforehand) waits on the owner.
 
 ## 1.563 (11.12.2026): the Deribit open table by expiry, and a clock to each one's hour (the owner's request, 11.12)
 - Sorted by expiry, the closest at the top.

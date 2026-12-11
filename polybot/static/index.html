@@ -3209,7 +3209,7 @@ function renderStrip(s) {
     // (1.504, the 🐸 tab: what real money made, the budget it may still use, what is open, and the research's edge on paper)
     const D = DRB, S = (D && D.summary) || {}, St = (D && D.settings) || {};
     tiles = [
-      stripTile("רווח בכסף אמיתי", D ? signedUsd(S.realised) : "–", D ? (S.settled ? `${S.settled} חוזים הוכרעו · ${S.wins} ברווח` : "עוד לא הוכרע אף חוזה") : "", cls(S.realised)),
+      stripTile("רווח בכסף אמיתי", D ? signedUsd(S.realised) : "–", D ? (S.settled ? `${S.settled} חוזים הוכרעו · ${S.wins} ברווח${S.pending && S.pending.n ? ` · <span title="הוכרעו לפי הנר של Binance בשעת ההכרעה; פולימרקט עוד לא העבירה את הכסף. ההוכרע ששולם: ${signedUsd(S.pending.confirmed)}">${S.pending.n} מהם ממתינים לתשלום מפולימרקט</span>` : ""}` : "עוד לא הוכרע אף חוזה") : "", cls(S.realised)),
       stripTile("תקציב בשימוש", D ? `${usd(S.budget_used)}` : "–", D ? `מתוך ${usd(St.budget)} · נשארו ${usd(S.budget_left)} · זה ההפסד המקסימלי` : "", D && S.budget_left < (St.stake || 5) ? "neg" : ""),
       stripTile("פוזיציות פתוחות", D ? S.open_n : "–", D ? `${usd(S.open_cost)} בפנים${D.open_value && D.open_value.priced ? ` · עכשיו <b class="${cls(D.open_value.pnl)}">${signedUsd(D.open_value.pnl)}</b>` : ""}${S.to_redeem ? ` · ${usd(S.to_redeem)} ממתינים לפדיון` : ""}` : ""),
       // (1.526, the owner, 09.12.2026: "Deribit runs on real money: everything I see is real money's, since I started; the
@@ -8176,6 +8176,9 @@ function drbRender() {
     return `<b class="${d.won ? "pos" : "neg"}" style="font-size:17px">${d.won ? "✅ הצלחה" : "❌ הפסד"} ${signedUsd(d.pnl)}</b>
       <br><small class="muted">${r.cur} ב-Binance ב-${when(d.at)}: <span dir="ltr">${usd(d.price)}</span>, ${d.price > r.strike ? "מעל" : "לא מעל"} <span dir="ltr">${usd(r.strike)}</span></small>`;
   };
+  // (1.564) a verdict by Binance's candle that Polymarket's own resolution then contradicted: said, never hidden
+  const misBox = (D.mismatch || []).length ? `<div class="card" style="border-color:var(--bad)"><b class="neg">⚠️ פולימרקט הכריעה אחרת מהנר של Binance</b>
+    <p class="help" style="margin:6px 0 0">${D.mismatch.map((x) => `טרייד ${x.id}: לפי Binance ${x.won_by_binance ? "ניצחון" : "הפסד"} (<span dir="ltr">${usd(x.binance)}</span>), פולימרקט: ${x.outcome >= 0.5 ? "כן" : "לא"}`).join(" · ")}. הנתונים בטבלה כבר לפי פולימרקט.</p></div>` : "";
   const verdict = (m) => !m || m.pnl == null ? '<span class="muted">אין מחיר כרגע</span>'
     : m.pnl > 0.005 ? `<b class="pos">🟢 ברווח ${signedUsd(m.pnl)}</b>` : m.pnl < -0.005 ? `<b class="neg">🔴 בהפסד ${signedUsd(m.pnl)}</b>` : "<b>⚪ מאוזן</b>";
   const open = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline">
@@ -8227,11 +8230,11 @@ function drbRender() {
       <div class="card"><h2 style="margin:0 0 10px">הנייר</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
         ${tile("אותות היום", S.signals_today, `בערך ${S.per_day} ביום · ${S.signals} מאז שהתחיל`)}${paperTiles}</div></div>
       <div class="card"><h2 style="margin:0 0 8px">📅 הנייר, יום אחרי יום</h2>${drbBars(D.daily, { keep: 30, paperOnly: true })}</div>${sigs}${exitCard}${cards}</div>`;
-    setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · כסף אמיתי</h2>${drbBars(D.daily, { keep: 30, since: since || D.now })}</div>${now}${orders}
+    setHtml(el, `${ctl}${misBox}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי · כסף אמיתי</h2>${drbBars(D.daily, { keep: 30, since: since || D.now })}</div>${now}${orders}
       <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי · כסף אמיתי</h2>${drbBars(D.monthly, { months: true, keep: 12, since: since || D.now })}</div>${research}`);
     return;
   }
-  setHtml(el, `${ctl}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${orders}${sigs}
+  setHtml(el, `${ctl}${misBox}${open}<div class="card"><h2 style="margin:0 0 8px">📅 גרף יומי</h2>${drbBars(D.daily, { keep: 30 })}</div>${now}${orders}${sigs}
     <div class="card"><h2 style="margin:0 0 8px">🗓️ גרף חודשי</h2>${drbBars(D.monthly, { months: true, keep: 12 })}</div>${exitCard}${cards}`);
 }
 document.addEventListener("click", async (e) => {

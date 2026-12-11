@@ -18129,6 +18129,21 @@ class PaperTestsTest(unittest.TestCase):
             self.assertEqual(len(asked), n)  # (a verdict is read once)
             # (the record itself still waits for Polymarket: nothing written, nothing paid out)
             self.assertEqual(T.db.execute("SELECT COUNT(*) FROM drb_live WHERE pnl IS NOT NULL").fetchone()[0], 0)
+            # (1.564: "everything updated at once when the hour comes": the result, its day, the open count)
+            S = v["summary"]
+            self.assertEqual((S["realised"], S["settled"], S["wins"], S["open_n"], S["open_cost"]), (-1.1, 3, 2, 1, 5.0))
+            self.assertEqual(S["pending"], {"n": 3, "pnl": -1.1, "confirmed": 0.0})
+            self.assertEqual([(x["k"], x["real"], x["n_real"]) for x in v["daily"]], [("2026-12-11", -1.1, 3)])
+            self.assertEqual(v["open_value"]["n"], 1)
+            # (then Polymarket's own resolution: it agrees on two, and contradicts the third: said on the tab)
+            for cid, out in (("a", 1.0), ("b", 0.0), ("c", 1.0)):
+                T.db.execute("UPDATE ld_signals SET outcome=? WHERE cid=?", (out, cid))
+            T.db.commit()
+            T.deribit.tick(exp + 3600)
+            v = T.deribit.view(exp + 3600)
+            self.assertEqual([(m["won_by_binance"], m["outcome"]) for m in v["mismatch"]], [(False, 1.0)])
+            self.assertEqual(v["summary"]["pending"]["n"], 0)
+            self.assertAlmostEqual(v["summary"]["realised"], 2.143 + 1.757 + 5.0)  # (the record: Polymarket's)
             self.assertIn("error", T.deribit.sell_now(v["open"][-1]["id"], exp + 60))
 
     def test_a_real_sale_never_rounds_the_shares_up(self):

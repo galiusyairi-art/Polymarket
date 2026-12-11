@@ -154,6 +154,7 @@ class Deribit:
         self._tokens = {}  # cid -> (yes token, no token)
         self._marks = (0.0, None, {})  # (read at, the ids read, {id: mark})
         self._decided, self._decide_tried = {}, {}  # (1.562: {id: the verdict by Binance's candle}, {id: last read})
+        self._mismatch = []  # (1.564: a verdict Polymarket's resolution then contradicted: shown on the tab)
         from .roread import ReadSide
         self._read = ReadSide(getattr(tests, "path", None), self.db, self.lock)  # (1.546: the tab's reads, never behind the lock)
         with self.lock:
@@ -305,6 +306,11 @@ class Deribit:
                                   "WHERE d.status='filled' AND d.pnl IS NULL AND s.outcome IS NOT NULL").fetchall()
             for i, side, sh, paid, out in due:
                 self.db.execute("UPDATE drb_live SET outcome=?, pnl=?, settled=? WHERE id=?", (out, sh * win_of(side, out) - paid, now, i))
+                d = self._decided.pop(i, None)  # (1.564: the tab's verdict by Binance's candle, checked by Polymarket's own)
+                if d and d["won"] != (win_of(side, out) > 0.5):
+                    self._mismatch.append({"id": i, "at": now, "binance": d["price"], "won_by_binance": d["won"], "outcome": out})
+                    log.warning("DERIBIT: position %s judged %s by Binance's candle (%.2f), but Polymarket resolved %s",
+                                i, "won" if d["won"] else "lost", d["price"], out)
             self.db.commit()
         s = self.settings()
         if s["live"] and self.realised() <= -s["budget"] + 1e-9:
@@ -919,9 +925,16 @@ class Deribit:
         for o in opened:
             o["mark"] = marks.get(o["id"])
             o["decided"] = dec.get(o["id"])
-        priced = [o for o in opened if o["mark"] and o["mark"]["pnl"] is not None]
+        # (1.564, the owner: "not waiting for Polymarket: everything updated at once when the hour comes; then Polymarket's
+        #  real payout checks it") a position judged by Binance's candle counts at once in the tab's result, its days and its
+        #  months, and leaves the open ones. The record itself, the payout, the redemption and the pilot's own budget still
+        #  wait for Polymarket's resolution (tick() checks the two agree).
+        pend = [(o, o["decided"]) for o in opened if o["decided"]]
+        real.extend((o["expiry"], d["pnl"]) for o, d in pend)
+        p_pnl, p_won, p_cost = sum(d["pnl"] for _, d in pend), sum(1 for _, d in pend if d["won"]), sum(o["paid"] or 0 for o, _ in pend)
+        priced = [o for o in opened if o["mark"] and o["mark"]["pnl"] is not None and not o["decided"]]
         open_value = {"pnl": round(sum(o["mark"]["pnl"] for o in priced), 2), "value": round(sum(o["mark"]["value"] for o in priced), 2),
-                      "paid": round(sum(o["paid"] or 0 for o in priced), 2), "priced": len(priced), "n": len(opened), "at": now}
+                      "paid": round(sum(o["paid"] or 0 for o in priced), 2), "priced": len(priced), "n": len(opened) - len(pend), "at": now}
         recent_sig = [{"ts": r[1], "cur": r[2], "strike": r[5], "expiry": r[4], "side": r[6], "price": r[7], "model": round(r[9], 3),
                        "gap": round(r[10] * 100, 1), "hours": round(r[11], 1), "depth": round((r[8] or 0) * r[7], 2),
                        "fillable": None if r[14] is None else bool(r[14]),
@@ -938,10 +951,12 @@ class Deribit:
             stopped += time.strftime(" (מאז %d.%m %H:%M UTC)", time.gmtime(float(stop["ts"])))
         return {
             "now": now, "settings": s, "wallet": cash is not None, "cash": cash, "stopped": stopped,
-            "summary": {"realised": round(realised, 2), "open_n": len(open_), "open_cost": round(open_cost, 2),
+            "mismatch": self._mismatch[-10:],
+            "summary": {"realised": round(realised + p_pnl, 2), "open_n": len(open_) - len(pend), "open_cost": round(open_cost - p_cost, 2),
+                        "pending": {"n": len(pend), "pnl": round(p_pnl, 2), "confirmed": round(realised, 2)},
                         "budget_used": round(used, 2), "budget_left": round(max(0.0, s["budget"] - used), 2),
                         "orders": len(tried), "filled": len(filled), "fill_rate": round(len(filled) / len(tried), 3) if tried else None,
-                        "settled": len(done), "wins": wins, "to_redeem": round(to_redeem, 2),
+                        "settled": len(done) + len(pend), "wins": wins + p_won, "to_redeem": round(to_redeem, 2),
                         "paper_dollars": round(sum(x for _, x in paper), 2), "paper_n": len(paper),
                         "signals": len(sig), "signals_today": sig_today, "signals_open": len(sig) - len(settled),
                         # (1.526: the signals since real money went on, each a real buy tried: the tab's real-money part)
