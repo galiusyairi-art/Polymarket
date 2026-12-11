@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.556. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.557. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.557 (11.12.2026): the relay's outage mailed on a later day when the day's cap was reached (the owner's yes, 11.12)
+- The phone relay (MacroDroid) was silent from 10.12 18:50 to 11.12 17:43 (Israel): MacroDroid's free time had run out;
+  the owner bought it and it beats again. No mail came: the outage began after that day's 6 relay mails (MAIL_CAP),
+  and an outage not mailed was never tried again. Now it is tried once on each later day of the outage.
+- Seen on the way: the relay's canary is not running (no CANARY_WEBHOOK_URL on Fly, it seems). Messages of the mentor
+  in the silent hours never reached the bot.
+- The maker's open positions (about 22 markets, ~$341 at the bid): the owner sells them on Polymarket's site themself.
+- Freeze of Neon/FairBot goes on till 18.12; FairBot untouched.
 
 ## 1.556 (11.12.2026): the Atlas research's verdict, and two of Atlas's tracking bugs fixed (the owner's yes, 11.12)
 - The research ZIP (atlas-research-20261211.zip: README, summary.json, audit and research CSVs, the scripts) went to the

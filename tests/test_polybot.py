@@ -22813,6 +22813,33 @@ class MentorRelayTest(unittest.TestCase):
             self.assertEqual((v["mails_today"], v["capped"]), (MAIL_CAP, True))
             self.assertGreater(HEARTBEAT_MAX, 16 * 60)
 
+    def test_an_outage_past_the_days_mail_cap_is_mailed_the_next_day(self):
+        # (1.556, the owner's yes, 11.12.2026: silent from 10.12 18:50, past that day's 6 mails, and never mailed)
+        from polybot.mentor_relay import HEARTBEAT_MAX, MAIL_CAP
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, _ = self._setup(tmp)
+            R = A.mentor.relay
+            d1 = self.at(2026, 12, 10, 18, 50)
+            R.first = d1 - 3600
+            R.beat({}, d1)
+            A.mentor.relay._state()
+            st = A._get("mentor_relay") or {}
+            st["mails"] = {"day": "2026-12-10", "n": MAIL_CAP}  # (the day's cap already reached)
+            A._set("mentor_relay", st)
+            R.watch(d1 + HEARTBEAT_MAX + 60)
+            self.assertEqual(self._relay_mails(A), [])
+            self.assertFalse(A._get("mentor_relay")["out"]["beat"]["mailed"])
+            R.watch(d1 + HEARTBEAT_MAX + 600)  # (the same day: not tried again)
+            self.assertEqual(self._relay_mails(A), [])
+            nxt = self.at(2026, 12, 11, 9, 0)  # (still silent the next morning: mailed once)
+            R.watch(nxt)
+            R.watch(nxt + 600)
+            m, = self._relay_mails(A)
+            self.assertEqual(m["relay"], "📵 הממסר שותק")
+            self.assertTrue(A._get("mentor_relay")["out"]["beat"]["mailed"])
+            R.beat({}, nxt + 3600)  # (and back: its "✅", the outage was mailed)
+            self.assertEqual(self._relay_mails(A)[-1]["relay"], "✅ הממסר חזר")
+
     def test_back_only_for_a_long_mailed_outage_and_folded_outside_the_hours(self):
         from polybot.mentor_relay import GRACE, HEARTBEAT_MAX
         with tempfile.TemporaryDirectory() as tmp:

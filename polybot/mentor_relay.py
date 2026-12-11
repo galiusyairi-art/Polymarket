@@ -290,7 +290,12 @@ class Relay:
             judge = on and now - self.first >= GRACE
             # (the heartbeat: judged once the phone has ever beaten; silent HEARTBEAT_MAX: one mail per outage)
             silent = b.get("last") and now - b["last"] >= HEARTBEAT_MAX
-            if judge and silent and not out.get("beat"):
+            today = dt.datetime.fromtimestamp(now, IL).date().isoformat()
+            ob = self._out(out.get("beat"))
+            # (1.556, the owner's yes, 11.12.2026: an outage that began past the day's mail cap was never mailed, not even
+            #  the next day: 10.12 18:50 to 11.12 17:43 in silence. Not mailed: tried again on a later day of the outage)
+            again = bool(ob and not ob.get("mailed") and ob.get("tried") != today)
+            if judge and silent and (not ob or again):
                 out["beat"], changed = {"at": b["last"], "mailed": True}, True
                 mails.append(("📵 הממסר שותק", f"הטלפון לא דיווח {round((now - b['last']) / 60)} דקות: הודעות של המנטור לא מגיעות "
                               "עכשיו. בינתיים אפשר להדביק את ההודעות שלו בתיבה בדף המנטור."))
@@ -299,8 +304,9 @@ class Relay:
             if p and now - ((c.get("sent") or {}).get(p) or now) >= CANARY_WAIT:
                 c["pending"], c["missed"], changed = None, (c.get("missed") or 0) + 1, True
                 alive = b.get("last") and now - b["last"] < HEARTBEAT_MAX
-                if judge and not out.get("canary"):
-                    out["canary"] = {"at": (c.get("sent") or {}).get(p) or now, "mailed": True}
+                oc = self._out(out.get("canary"))
+                if judge and (not oc or (not oc.get("mailed") and oc.get("tried") != today)):
+                    out["canary"] = {"at": (oc or {}).get("at") or (c.get("sent") or {}).get(p) or now, "mailed": True}
                     mails.append(("🐤 ההתראות מדיסקורד לא מגיעות לממסר",
                                   f"בדיקת הממסר לא חזרה תוך {CANARY_WAIT // 60} דקות"
                                   + (" (הטלפון עצמו כן מדווח)" if alive else "") + f". אולי: {WHY_CANARY}. בינתיים אפשר "
@@ -327,7 +333,7 @@ class Relay:
                     for k in ("beat", "canary"):
                         o = self._out(st["out"].get(k))
                         if o and o.get("mailed") and title.startswith("📵" if k == "beat" else "🐤 ההתראות"):
-                            st["out"][k] = {**o, "mailed": False}
+                            st["out"][k] = {**o, "mailed": False, "tried": dt.datetime.fromtimestamp(now, IL).date().isoformat()}
                     self._save(st)
         if cid:
             threading.Thread(target=self._send, args=(cid, now), daemon=True, name="relay-canary").start()
