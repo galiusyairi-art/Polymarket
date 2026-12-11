@@ -19363,6 +19363,12 @@ class RealTrialTest(unittest.TestCase):
         for t in ("dash", "deribit", "neon", "control", "settings"):
             self.assertNotIn('class="tab hidden" data-tab="%s"' % t, page)
         self.assertIn('!document.querySelector(`.tab.hidden[data-tab="${saved}"]`)', page)
+        # (1.561, the owner: "the Deribit tab much faster": the hidden maker's heavy read not made at every start, the
+        #  tab drawn at once from its last data, and never a sale on those old numbers)
+        self.assertIn('if (b && !b.classList.contains("hidden")) paperLoad(); }, 2500);', page)
+        self.assertNotIn("setTimeout(paperLoad, 2500);", page)
+        self.assertIn('localStorage.setItem("drb-last", JSON.stringify(DRB))', page)
+        self.assertIn("if (DRB && DRB._stale) { toast(", page)
         self.assertIn("בחר את המחקר שהניסוי יריץ", page)
         self.assertNotIn('btn.classList.toggle("hidden", !w)', page)
 

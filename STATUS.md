@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.560. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.561. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.561 (11.12.2026): the Deribit tab opens fast (the owner's request, 11.12)
+- Measured first, on the live server: the tab's own data takes about 0.1-0.3 s. What made it slow was the page reading
+  `/api/paper_tests` (the market maker's and the lab's data, 15 s just after a restart and 1-4 s of the shared lock
+  after it) at every opening, whatever the tab.
+- Now that read is skipped while the maker's tab is hidden. The Deribit tab is drawn at once from what it last showed
+  (kept in the browser), then read fresh. Its data is also read once early, at the page's start. The "close now" button
+  refuses to act on the old numbers until the fresh ones arrive. Display only: nothing that trades changed.
 
 ## 1.560 (11.12.2026): each open real Deribit position shows its range (the owner's request, 11.12)
 - The owner asked for a small bar under each open position: zero in the middle, the most it can lose on the left (all that

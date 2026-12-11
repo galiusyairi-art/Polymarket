@@ -3048,7 +3048,13 @@ function showTab(name) {
   if (state) { renderStrip(state); renderMoney(state); }
   if (name === "lab" && labFull) loadLabBoard(true);
   if (name === "sim") loadPriceGroups();
-  if (name === "deribit") drbLoad();
+  if (name === "deribit") {
+    // (1.561, the owner: "the Deribit tab much, much faster") drawn at once from what it last showed (this visit, or the
+    //  last one, kept in this browser), then read fresh: the page never waits blank for the server
+    if (!DRB) { try { const c = JSON.parse(localStorage.getItem("drb-last") || "null"); if (c && c.summary) { DRB = c; DRB._stale = true; } } catch (e) {} }
+    if (DRB) drbRender();
+    drbLoad();
+  }
   if (name === "neon") neonLoad();
   if (name === "control") loadMarketCheck();  // charts sized to the panel once it shows
   if (name === "control" && choice.ctlpart === "research") loadImprove();
@@ -7283,7 +7289,9 @@ setInterval(() => {
   if (!((a && a.offsetParent !== null) || (b && b.offsetParent !== null) || (c && c.offsetParent !== null))) return;
   if (Date.now() - PAPER_AT > (c && c.offsetParent !== null ? 15000 : 30000)) paperLoad();
 }, 1500);
-setTimeout(paperLoad, 2500);  // (once at the start: a real trial that exists has its tab, whichever tab is open)
+// (once at the start: a real trial that exists has its tab, whichever tab is open. 1.561: not while the owner keeps the
+//  market maker's tab hidden (11.12.2026): its read is the server's heaviest, and it slowed every other tab's first look)
+setTimeout(() => { const b = $("tabbtn-maker"); if (b && !b.classList.contains("hidden")) paperLoad(); }, 2500);
 
 // The market maker's own tab (the owner, 25.11.2026: "when I click it, a new tab: Market maker (live). At the top the
 // strip of summary cards; under it the strategy with a switch to turn it on and off, the number of markets and the
@@ -7454,6 +7462,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-drb-sell]");
   if (!b) return;
   e.preventDefault();
+  if (DRB && DRB._stale) { toast("המחירים עוד מתעדכנים, נסה שוב בעוד רגע"); return; }  // (1.561: never on last visit's numbers)
   const amt = Number(b.dataset.amount);
   if (!(await confirmDialog(`לסגור עכשיו: ${b.dataset.what}?`, `<p>כל המניות שלו יימכרו עכשיו בכסף אמיתי לקונים שיש בספר בפולימרקט, בהוראה של הכול או כלום, אף פעם לא מתחת למחיר שנבדק רגע לפני.</p>
       <p>לפי הספר לפני רגע: <b class="${amt >= 0 ? "pos" : "neg"}">${signedUsd(amt)}</b> ${amt >= 0 ? "רווח שננעל" : "הפסד שיתממש"} (לפני עמלת פולימרקט, אם יש). אחרי המכירה הטרייד לא מחכה להכרעה.</p>`,
@@ -7996,9 +8005,11 @@ async function drbLoad() {
     if (!r.ok) return;
     DRB = await r.json();
   } catch (e) { return; }
+  try { localStorage.setItem("drb-last", JSON.stringify(DRB)); } catch (e) {}
   if (currentTab === "deribit") { drbRender(); if (state) renderStrip(state); }
 }
 setInterval(() => { if (currentTab === "deribit" && !document.hidden) drbLoad(); }, 15000);
+setTimeout(() => { if (!DRB) drbLoad(); }, 1500);  // (1.561: read once early, so the tab opens on fresh numbers)
 // a chart of days or months: the real money's result (solid) beside the paper's at the same stake (pale), and the running total
 const drbDate = (ts) => new Date(ts * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });
 // (1.526: real money only, from the day it went on: no paper bars. paperOnly: the research's own chart, at the bottom)
