@@ -6435,6 +6435,76 @@ class AtlasToIbkrPaperTest(unittest.TestCase):
             o = A._get("ibkr")["orders"]["breakout:NVDA:2026-10-26"]
             self.assertEqual((o["status"], o["exit"], o["why"], o["estimated"]), ("closed", 100.0, "stop", True))
 
+    def test_a_gone_trade_with_ibkrs_answer_in_its_ids_closes_at_its_own_sale(self):
+        # (1.556: since 1.413 the bracket's ids carry IBKR's answer, "status" / "confirmed" / "note"; since 1.512 that text
+        #  reached sells(only=...), whose int() failed, and every such trade's exit was booked at its stop)
+        from polybot import equity, ibkr
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        evening = dt.datetime(2026, 10, 26, 17, 0, tzinfo=ny).timestamp()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            book = equity.new_book(100_000)
+            book.update(last="2026-10-26", pending=[("breakout", "NVDA", 100.0, 105.0)], curve=[("2026-10-26", 100_000)])
+            A._set("paper", book)
+            gw = self.Gateway()
+            real = gw.place_bracket
+            gw.place_bracket = lambda *a, **kw: {**real(*a, **kw), "status": "Submitted", "confirmed": True, "note": "ok"}
+            A.set_settings({"ibkr_on": True})
+            A.ibkr_tick(evening, gw)
+            qty = gw.placed[0][1]
+            gw.state[100] = {"status": "Filled", "filled": qty, "avg_price": 103.0}
+            m = dt.datetime(2026, 10, 27, 9, 45, tzinfo=ny).timestamp()
+            A.ibkr_tick(m, gw)
+            key = "breakout:NVDA:2026-10-26"
+            self.assertEqual(A._get("ibkr")["orders"][key]["ids"]["note"], "ok")
+            asked = []
+            # (the real sells' own filter, on executions: its stop (102) sold, another trade's sale (77) is not its)
+            ex = lambda oid, n, px: types.SimpleNamespace(execution=types.SimpleNamespace(side="SLD", shares=n, price=px, orderId=oid),
+                                                          contract=types.SimpleNamespace(symbol="NVDA"))
+            g = ibkr.IbGateway.__new__(ibkr.IbGateway)
+            g.call = lambda fn: fn(types.SimpleNamespace(reqExecutions=lambda: [ex(102, qty, 101.5), ex(77, 50, 90.0)]))
+            gw.sells = lambda side="SLD", only=None: (asked.append(only), g.sells(side, only=only))[1]
+            gw.state = {}
+            A.ibkr_tick(m + 60, gw)
+            A.ibkr_tick(m + 60 + A.GONE_AFTER, gw)
+            o = A._get("ibkr")["orders"][key]
+            self.assertEqual((o["status"], o["exit"], o["why"], o["estimated"]), ("closed", 101.5, "manual", False))
+            self.assertEqual(asked[0], [101, 102])  # (its target and stop: never IBKR's answer)
+            # (and sells itself takes only numbers, whatever reaches it)
+            self.assertEqual(g.sells("SLD", only=[102, "Submitted", True, "ok", None]), {"NVDA": (float(qty), 101.5)})
+
+    def test_an_open_trade_with_a_negative_fill_is_repaired_and_frees_the_stock(self):
+        # (1.556: MSFT, 30.10.2026: "-29 shares" read from the account's position before 09.11; it stayed open for good)
+        from zoneinfo import ZoneInfo
+        ny = ZoneInfo("America/New_York")
+        m = dt.datetime(2026, 12, 11, 10, 0, tzinfo=ny).timestamp()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, eq = AtlasTest._atlas(self, tmp)
+            A.set_settings({"ibkr_on": True})
+            st = A._get("ibkr", {"orders": {}})
+            key = "pullback:MSFT:2026-10-30"
+            st.setdefault("orders", {})[key] = {
+                "key": key, "strategy": "pullback", "symbol": "MSFT", "qty": 1, "stop": 486.27, "stop0": 486.27,
+                "order": ["limit", 510.03], "target": 655.46, "ids": {"parent": 50, "target": 51, "stop": 52},
+                "status": "open", "sent": m - 40 * 86400, "signal_day": "2026-10-30", "mode": "paper", "entry": 520.11,
+                "filled": -29.0, "entry_day": "2026-10-31", "risk_usd": -981.31}
+            A._set("ibkr", st)
+            gw = self.Gateway()
+            gw.fill_log = {}  # (its own execution is not among today's: it never filled as Atlas's)
+            A.ibkr_tick(m, gw)
+            o = A._get("ibkr")["orders"][key]
+            self.assertEqual((o["status"], o["filled"]), ("skipped", 0))
+            self.assertEqual(set(gw.cancelled) & {51, 52}, {51, 52})
+            # ...and found among the day's executions: the real fill, and its risk from it
+            st = A._get("ibkr")
+            st["orders"][key].update(status="open", filled=-29.0, risk_usd=-981.31)
+            A._set("ibkr", st)
+            gw.fill_log = {50: (1.0, 520.11)}
+            A.ibkr_tick(m + 60, gw)
+            o = A._get("ibkr")["orders"][key]
+            self.assertEqual((o["status"], o["filled"], o["entry"], o["risk_usd"]), ("open", 1.0, 520.11, 33.84))
+
     def test_only_a_paper_account(self):
         from polybot import equity
         with tempfile.TemporaryDirectory() as tmp:

@@ -392,7 +392,10 @@ class IbGateway:
         open trade of Atlas's went out at when its own order's fill was never read (atlas._gone). side "BOT": the buys,
         a short's way out (1.493). only (1.512): just these order ids' (a trade's own stop / target / exit: the day's
         average of every sale in the stock was another trade's price too)."""
-        only = {int(i) for i in only if i} if only else None
+        if only:  # (1.556: an order's ids carry IBKR's answer too, "status" / "note" text, since 1.413: only the numbers)
+            only = {int(i) for i in only if isinstance(i, int) and not isinstance(i, bool) or str(i).strip().isdigit()}
+        else:
+            only = None
 
         def go(ib):
             out = {}

@@ -1,8 +1,25 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.555. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.556. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.556 (11.12.2026): the Atlas research's verdict, and two of Atlas's tracking bugs fixed (the owner's yes, 11.12)
+- The research ZIP (atlas-research-20261211.zip: README, summary.json, audit and research CSVs, the scripts) went to the
+  owner. Part B ran on GitHub Actions (branch `claude/atlas-research`, Yahoo data 2010-2026, stooq not needed).
+  Verdict (expert + chaos reviewers): on next-open fills after costs no engine beats SPY buy-and-hold (14.4%/yr, Sharpe
+  0.81) or a static SPY/SHY mix with the same drawdown (Combo A 6.8% vs 43/57 SPY/SHY 7.0%, Sharpe 0.81); E1 momentum
+  9.3%, E2 RSI-2 4.1%; E3 noise band: no edge in the app's own 5-year lab (-0.05R a trade after costs). No card today;
+  six questions with pass/fail rules for the advisor in the README.
+- The account's fall from $105k to $74.6k (25.11; $81k on 11.12): the owner says it is the market's sharp fall, the
+  portfolio fell with it. Nothing to do.
+- Fix 1: a trade gone from the account had its exit booked at its stop (estimated) whenever its ids held IBKR's answer
+  ("status"/"confirmed"/"note", since 1.413): since 1.512 that text reached `sells(only=...)`, whose int() failed. Now
+  only its own exit legs (stop/target/exit) are asked, and `sells` takes only numbers. No record was hit yet.
+- Fix 2: an open trade with a negative fill (MSFT, 30.10: "-29 shares", the old reading from the account's position)
+  stayed open for good and kept Atlas off MSFT. The 09.11 repair now covers a negative fill too: its own execution
+  decides (none today: skipped, its old stop and target cancelled); a repaired fill's risk is computed again.
+- After this, Neon's freeze goes on till 18.12 (the owner's order: Atlas first, then the freeze). FairBot untouched.
 
 ## 1.555 (11.12.2026): a read-only route for the Atlas audit; Neon's freeze paused by the owner for Atlas
 - The owner's decisions on 1.554 (11.12): it stays as is till 18.12 although the bucket check after the deploy failed

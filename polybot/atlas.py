@@ -1823,12 +1823,16 @@ class Atlas:
             self._owner_tickets(st, known, fill_of, now)
             for o in live if known is not None else []:
                 par = known.get(o["ids"]["parent"])
-                if o["status"] == "open" and o.get("qty") and (o.get("filled") or 0) > o["qty"] + 1e-6:
+                if o["status"] == "open" and o.get("qty") and ((o.get("filled") or 0) > o["qty"] + 1e-6 or (o.get("filled") or 0) < 0):
+                    # (1.556: a negative one too, the same old reading of the account's position: MSFT, 30.10.2026, held
+                    #  "-29 shares" open for good and kept Atlas off the stock)
                     # (the repair, 09.11.2026: an order taken as filled from the stock's position in the account, which
                     # was the owner's own (his NVDA, $17,000). Its own execution decides; none: it never filled)
                     f = fill_of(o["ids"]["parent"])
                     if f:
                         o.update(filled=min(f[0], o["qty"]), entry=round(f[1], 2))
+                        if o.get("stop") is not None:
+                            o["risk_usd"] = round(max(0.0, (o["entry"] - o["stop"]) * side_of(o)) * o["filled"], 2)
                     elif f is False:
                         for leg in ("stop", "target"):
                             if o["ids"].get(leg):
@@ -2694,6 +2698,8 @@ class Atlas:
 
     GONE_AFTER = 300  # seconds an open trade of Atlas's is seen with no shares in the account and nothing working on it
 
+    EXIT_LEGS = ("stop", "target", "exit")  # (an order's ids that are its own ways out)
+
     def _gone(self, gw, o, known, held, now):
         """An open trade of Atlas's that is no longer in the account (the owner, 18.11.2026: "it says 26 trades, I have
         only 3"): its stop filled out of IBKR's sight (a reconnect forgets the session's finished orders, so the fill
@@ -2705,7 +2711,7 @@ class Atlas:
         working = ("PreSubmitted", "Submitted", "PendingSubmit", "PendingCancel", "ApiPending")
         norm = lambda x: str(x).replace(" ", "-").replace(".", "-")  # (IBKR's "BRK B" is Yahoo's "BRK-B")
         if norm(o["symbol"]) in {norm(k) for k in held} or any((known.get(i) or {}).get("status") in working for leg, i in (o.get("ids") or {}).items()
-                                      if leg != "parent" and i):
+                                      if leg in self.EXIT_LEGS and i):
             o.pop("gone_since", None)
             return False
         since = o.setdefault("gone_since", now)
@@ -2718,7 +2724,9 @@ class Atlas:
             #  was written -93.59 from another trade's sales, its own was about -15)
             fn = getattr(gw, "sells", None) or (lambda *a, **kw: {})
             side = "SLD" if k > 0 else "BOT"
-            legs = [i for leg, i in (o.get("ids") or {}).items() if leg != "parent" and i]
+            # (1.556: its exit legs only. The ids also hold IBKR's answer to the bracket ("status", "confirmed", "note"),
+            #  and since 1.512 that text reached sells(only=...), whose int() failed: every such exit was booked at its stop)
+            legs = [i for leg, i in (o.get("ids") or {}).items() if leg in self.EXIT_LEGS and i]
             got = {}
             if legs:
                 try:
