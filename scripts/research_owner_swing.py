@@ -70,8 +70,16 @@ SLOTS = [5, 8]
 DYN_TOP = 30           # the dynamic universe: the top 30 by 6-month return at t-1
 DYN_ADV = 50e6         # with > $50M average daily dollar volume (20 days, at t-1)
 # the signatures: filled from Part 1's separation (see SIGNATURES_WHY); each is a function of the t-1-close feature row
-SIGNATURES = {}
-SIGNATURES_WHY = ""
+SIGNATURES_WHY = (
+    "Part 1 (the owner's 92 price-verified long swings of 2+ days, 2024-2026) found no feature that survives a correction for "
+    "testing many at once (best Benjamini-Hochberg q = 0.06). The weak hints, used as declared here before Part 2 ran: "
+    "swings, unlike day trades, were entered in a stacked uptrend (EMA10 > EMA20 > SMA50 at t-1: median 1 vs 0, p = 0.004) "
+    "after a small pullback (3-day return -1.3% median) and without a gap up; winners, unlike losers, came on higher relative "
+    "volume (1.05 vs 0.91, p = 0.02), nearer their 20-day high (-11% vs -21%) and in lower-volatility names (ATR 6.9% vs "
+    "10.0%, p = 0.02); entries were almost all with QQQ above its 50-day average. Two signatures, three or four "
+    "thresholds each: PULLBACK (stacked trend, above SMA200, 3-day return <= -1%, QQQ > SMA50) and BREAKOUT (stacked "
+    "trend, relative volume >= 1.2, close within 3% of the 20-day high, QQQ > SMA50). The thresholds are round numbers "
+    "near the journal's medians, not optimised.")
 
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -322,7 +330,9 @@ def part1(journal, cache, out):
             base.append({"symbol": sym, "h": h, "mean_fwd": fr.mean(), "n": len(fr)})
     B = pd.DataFrame(base)
 
-    ok = E[E["status"] == "ok"].copy()
+    # (only the trades whose journal price fits that day's bar within 3%: a mismatch means the date or price is off, and
+    #  its forward path would be measured over the wrong days. Gold and silver (proxies) stay out of the stock tables.)
+    ok = E[(E["status"] == "ok") & (E["price_check"] == "ok")].copy()
     ok["hold"] = pd.to_numeric(ok["hold_days"], errors="coerce")
     longs = ok[ok["side"] == "LONG"]
     swing = longs[longs["hold"] >= 2]
@@ -402,162 +412,133 @@ def costs(shares, px_unadj, sell):
 
 
 class Data:
+    """Every symbol aligned to SPY's trading days as numpy panels (days x symbols): the engine reads by index."""
     def __init__(self, cache, syms):
         self.splits = load_splits(cache)
-        self.df, self.ind = {}, {}
+        spy = load(cache, "SPY")
+        self.all_days = spy.index[spy.index >= "2015-01-01"]
+        cols, frames, inds = [], {}, {}
         for s in syms:
             d = load(cache, s)
             if d is None or len(d) < 260:
                 continue
-            d = d[d.index >= "2015-01-01"]
-            self.df[s], self.ind[s] = d, indicators(d)
-        spy = load(cache, "SPY")
-        self.days = spy.index[(spy.index >= BT_START)]
-        self.spy = spy["adjclose"]
-        self.shy = load(cache, "SHY")["adjclose"].reindex(spy.index).ffill()
-        self.regime, _ = regime_frame(cache)
+            d = d[~d.index.duplicated()].reindex(self.all_days)
+            cols.append(s)
+            frames[s], inds[s] = d, indicators(d.ffill()).where(d["close"].notna())
+        self.syms = cols
+        self.col = {s: j for j, s in enumerate(cols)}
+        pan = lambda f: np.column_stack([f(s).values.astype(float) for s in cols])
+        self.O, self.H, self.L, self.C = (pan(lambda s, k=k: frames[s][k]) for k in ("open", "high", "low", "close"))
+        self.ATR, self.E10 = pan(lambda s: inds[s]["atr"]), pan(lambda s: inds[s]["ema10"])
+        self.F = {k: pd.DataFrame(pan(lambda s, k=k: inds[s][k]), index=self.all_days, columns=cols)
+                  for k in ("stacked", "c_sma200", "ret3d", "relvol", "c_high20", "atr_pct", "ret126d", "adv20", "rsi2")}
+        self.spy = spy["adjclose"].reindex(self.all_days)
+        self.shy = load(cache, "SHY")["adjclose"].reindex(self.all_days).ffill()
+        reg, _ = regime_frame(cache)
+        self.regime = reg.reindex(self.all_days).ffill()
+        # the split factor of each symbol by day (unadjusted price = adjusted x factor): for per-share commissions
+        self.SF = np.ones_like(self.C)
+        for s in cols:
+            for sp in self.splits.get(s) or []:
+                self.SF[self.all_days < pd.Timestamp(sp["date"]), self.col[s]] *= sp["ratio"]
 
-    def unadj(self, s, date, px):
-        return px * split_factor_after(self.splits.get(s), date)
+    def dynamic_mask(self, pool):
+        m = self.F["ret126d"][pool].where(self.F["adv20"][pool] > DYN_ADV)
+        r = m.rank(axis=1, ascending=False)
+        return (r <= DYN_TOP).reindex(columns=self.syms, fill_value=False)
 
 
-def simulate(D, universe, sig, stop, exit_, slots, start=BT_START, end=None, dynamic=False, params=None):
-    """One portfolio run. Signals on day t's close (features as of t); entry at Open[t+1] with slippage; a stop or a target
-    touched intraday fills at its level (or the open when gapped through); close-based exits fill at the next open.
-    Slots: equal shares of equity at entry, at most `slots` positions, never above 1.0x; idle cash earns SHY."""
+def simulate(D, universe, sigmat, stop, exit_, slots, start=BT_START, end=None, params=None):
+    """One portfolio run. Signals on day t's close (sigmat: days x symbols, features as of t's close); entry at Open[t+1]
+    with slippage; a stop or a target touched intraday fills at its level (at the open when gapped through); close-based
+    exits (EMA10, the 20-day time stop) fill at the next open. Equal slots of equity at entry, at most `slots` positions,
+    never above 1.0x gross; idle cash earns SHY. Ties among signals: the strongest 6-month return first."""
     params = params or {}
-    days = D.days[(D.days >= start) & ((D.days <= end) if end else True)]
-    cash, pos, eq_curve, trades = CAPITAL, {}, [], []
-    shy_r = D.shy.pct_change().reindex(days).fillna(0.0)
-    pending = []  # signals from yesterday's close
-    exits_next = set()
-    for di, day in enumerate(days):
-        # 1) exits decided on yesterday's close, at today's open
-        for s in list(exits_next):
-            if s in pos:
-                o = D.df[s]["open"].get(day)
-                if o is not None and not np.isnan(o):
-                    _close(D, pos, s, day, o, "close_rule", trades, cash_ref := [cash])
-                    cash = cash_ref[0]
+    days = D.all_days
+    i0 = int(days.searchsorted(pd.Timestamp(start)))
+    i1 = int(days.searchsorted(pd.Timestamp(end), side="right")) if end else len(days)
+    uni = np.array([D.col[s] for s in universe if s in D.col])
+    sig = sigmat.values[:, uni] if len(uni) else np.zeros((len(days), 0), bool)
+    r126 = np.nan_to_num(D.F["ret126d"].values[:, uni], nan=-9.0)
+    lev = np.array([D.syms[j] in LEVERAGED for j in range(len(D.syms))])
+    shy_r = D.shy.pct_change().fillna(0.0).values
+    sm, tm = params.get("stop_mult", 1.0), params.get("tp_mult", 1.0)
+    tgt = {"tp10": 0.10, "tp15": 0.15}.get(exit_)
+    cash, pos, eq, npos, trades = CAPITAL, {}, [], [], []
+    pending, exits_next = [], set()
+
+    def sell(j, sh, px, i, why, p):
+        nonlocal cash
+        fill = px * (1 - (SLIP_BPS_LEV if lev[j] else SLIP_BPS) / 1e4)
+        c = costs(sh, fill * D.SF[i, j], True)
+        cash += sh * fill - c
+        trades.append((D.syms[j], days[p["i0"]], days[i], p["entry"], fill, sh, sh * (fill - p["entry"]) - c - p["cin"] * sh / p["sh0"], why))
+
+    for i in range(i0, i1):
+        O, H, L, C = D.O[i], D.H[i], D.L[i], D.C[i]
+        for j in list(exits_next):
+            if j in pos and not np.isnan(O[j]):
+                p = pos.pop(j)
+                sell(j, p["sh"], O[j], i, "close_rule", p)
         exits_next = set()
-        # 2) entries at today's open
         if pending:
-            equity = cash + sum(p["shares"] * D.df[s]["close"].asof(day) for s, p in pos.items())
-            for s, rank in pending:
-                if len(pos) >= slots or s in pos:
+            equity = cash + sum(p["sh"] * D.C[p["last"], j] for j, p in pos.items())
+            for j in pending:
+                if len(pos) >= slots or j in pos or np.isnan(O[j]) or np.isnan(D.ATR[i - 1, j]):
                     continue
-                row = D.df[s].loc[day] if day in D.df[s].index else None
-                if row is None:
-                    continue
-                slip = (SLIP_BPS_LEV if s in LEVERAGED else SLIP_BPS) / 1e4
-                px = row["open"] * (1 + slip)
-                budget = min(equity / slots, cash)
-                sh = math.floor(budget / px)
+                px = O[j] * (1 + (SLIP_BPS_LEV if lev[j] else SLIP_BPS) / 1e4)
+                sh = math.floor(min(equity / slots, cash) / px)
                 if sh <= 0:
                     continue
-                ind = D.ind[s].loc[:day].iloc[-2]  # (yesterday's close: the stop is set from what was known)
-                if stop[0] == "pct":
-                    sp = px * (1 - stop[1] * params.get("stop_mult", 1.0))
-                else:
-                    sp = px - stop[1] * params.get("stop_mult", 1.0) * ind["atr"]
-                c = costs(sh, D.unadj(s, day, px), False)
+                c = costs(sh, px * D.SF[i, j], False)
                 if sh * px + c > cash:
                     continue
+                st = px * (1 - stop[1] * sm) if stop[0] == "pct" else px - stop[1] * sm * D.ATR[i - 1, j]
                 cash -= sh * px + c
-                pos[s] = {"shares": sh, "entry": px, "stop": sp, "day0": day, "n": 0, "high": px, "half": False, "cost_in": c}
+                pos[j] = {"sh": sh, "sh0": sh, "entry": px, "stop": st, "i0": i, "n": 0, "high": px, "half": False, "cin": c, "last": i}
         pending = []
-        # 3) the day's intraday stops and targets, then close-based rules
-        for s in list(pos):
-            p = pos[s]
-            if day not in D.df[s].index:
+        for j in list(pos):
+            p = pos[j]
+            if np.isnan(C[j]):
                 continue
-            b = D.df[s].loc[day]
-            if p["day0"] != day:
+            p["last"] = i
+            if i != p["i0"]:
                 p["n"] += 1
-            tp_mult = params.get("tp_mult", 1.0)
-            # stop (a gap through it fills at the open)
-            if b["low"] <= p["stop"]:
-                px = min(b["open"], p["stop"])
-                _close(D, pos, s, day, px, "stop", trades, cash_ref := [cash])
-                cash = cash_ref[0]
+            if L[j] <= p["stop"]:
+                pos.pop(j)
+                sell(j, p["sh"], min(O[j], p["stop"]), i, "stop", p)
                 continue
-            tgt = {"tp10": 0.10, "tp15": 0.15}.get(exit_)
-            if tgt and b["high"] >= p["entry"] * (1 + tgt * tp_mult):
-                px = max(b["open"], p["entry"] * (1 + tgt * tp_mult))
-                _close(D, pos, s, day, px, "target", trades, cash_ref := [cash])
-                cash = cash_ref[0]
+            if tgt and H[j] >= p["entry"] * (1 + tgt * tm):
+                pos.pop(j)
+                sell(j, p["sh"], max(O[j], p["entry"] * (1 + tgt * tm)), i, "target", p)
                 continue
-            if exit_ == "scale8" and not p["half"] and b["high"] >= p["entry"] * (1 + 0.08 * tp_mult):
-                px = max(b["open"], p["entry"] * (1 + 0.08 * tp_mult))
-                half = p["shares"] // 2
+            if exit_ == "scale8" and not p["half"] and H[j] >= p["entry"] * (1 + 0.08 * tm):
+                half = p["sh"] // 2
                 if half > 0:
-                    slip = (SLIP_BPS_LEV if s in LEVERAGED else SLIP_BPS) / 1e4
-                    fill = px * (1 - slip)
-                    cash += half * fill - costs(half, D.unadj(s, day, fill), True)
-                    trades.append({"symbol": s, "entry_day": p["day0"], "exit_day": day, "entry": p["entry"], "exit": fill,
-                                   "shares": half, "pnl": half * (fill - p["entry"]), "why": "scale"})
-                    p["shares"] -= half
+                    sell(j, half, max(O[j], p["entry"] * (1 + 0.08 * tm)), i, "scale", p)
+                    p["sh"] -= half
                 p["half"] = True
-                p["stop"] = max(p["stop"], p["entry"])  # (the rest: never back to a loss)
-            p["high"] = max(p["high"], b["high"])
-            ind = D.ind[s].loc[day]
-            if exit_ == "atr_trail3" or (exit_ == "scale8" and p["half"]):
-                p["stop"] = max(p["stop"], p["high"] - 3.0 * ind["atr"])
-            if exit_ in ("ema10",) or (exit_ == "scale8" and p["half"]):
-                if b["close"] < ind["ema10"] and p["day0"] != day:
-                    exits_next.add(s)
+                p["stop"] = max(p["stop"], p["entry"])
+            p["high"] = max(p["high"], H[j])
+            trail = exit_ == "atr_trail3" or (exit_ == "scale8" and p["half"])
+            if trail:
+                p["stop"] = max(p["stop"], p["high"] - 3.0 * D.ATR[i, j])
+            if (exit_ == "ema10" or (exit_ == "scale8" and p["half"])) and i != p["i0"] and C[j] < D.E10[i, j]:
+                exits_next.add(j)
             if p["n"] >= MAX_HOLD:
-                exits_next.add(s)
-        # 4) today's signals (features as of today's close), ranked by 6-month return
-        cands = []
-        for s in universe:
-            if s in pos or s not in D.ind or day not in D.ind[s].index:
-                continue
-            f = D.ind[s].loc[day]
-            if dynamic and not _dynamic_ok(D, s, day, f):
-                continue
-            rg = D.regime.loc[day] if day in D.regime.index else None
-            try:
-                if sig(f, rg):
-                    cands.append((s, f["ret126d"] if pd.notna(f["ret126d"]) else -9))
-            except (KeyError, TypeError):
-                continue
-        cands.sort(key=lambda x: -x[1])
+                exits_next.add(j)
         free = slots - len(pos) + len(exits_next)
-        pending = cands[:max(0, free)]
-        # 5) mark to the close; idle cash earns SHY
-        cash *= 1 + shy_r.loc[day]
-        eq = cash + sum(p["shares"] * D.df[s]["close"].asof(day) for s, p in pos.items())
-        eq_curve.append((day, eq, len(pos)))
-    E = pd.DataFrame(eq_curve, columns=["date", "equity", "positions"]).set_index("date")
-    return E, pd.DataFrame(trades)
-
-
-def _close(D, pos, s, day, px, why, trades, cash_ref):
-    p = pos.pop(s)
-    slip = (SLIP_BPS_LEV if s in LEVERAGED else SLIP_BPS) / 1e4
-    fill = px * (1 - slip)
-    c = costs(p["shares"], D.unadj(s, day, fill), True)
-    cash_ref[0] += p["shares"] * fill - c
-    trades.append({"symbol": s, "entry_day": p["day0"], "exit_day": day, "entry": p["entry"], "exit": fill, "shares": p["shares"],
-                   "pnl": p["shares"] * (fill - p["entry"]) - c - p["cost_in"], "why": why})
-
-
-def _dynamic_ok(D, s, day, f):
-    if not (pd.notna(f["adv20"]) and f["adv20"] > DYN_ADV and pd.notna(f["ret126d"])):
-        return False
-    ranks = D.rank126.get(day)
-    return ranks is not None and s in ranks
-
-
-def prepare_dynamic(D, pool):
-    D.rank126 = {}
-    m = pd.DataFrame({s: D.ind[s]["ret126d"] for s in pool if s in D.ind})
-    a = pd.DataFrame({s: D.ind[s]["adv20"] for s in pool if s in D.ind})
-    m = m.where(a > DYN_ADV)
-    for day, row in m.iterrows():
-        r = row.dropna().sort_values(ascending=False)
-        D.rank126[day] = set(r.index[:DYN_TOP])
+        if free > 0 and len(uni):
+            cand = np.flatnonzero(sig[i])
+            if len(cand):
+                order = cand[np.argsort(-r126[i, cand])]
+                pending = [int(uni[k]) for k in order if int(uni[k]) not in pos][:free]
+        cash *= 1 + shy_r[i]
+        eq.append(cash + sum(p["sh"] * D.C[p["last"], j] for j, p in pos.items()))
+        npos.append(len(pos))
+    E = pd.DataFrame({"equity": eq, "positions": npos}, index=days[i0:i1])
+    T = pd.DataFrame(trades, columns=["symbol", "entry_day", "exit_day", "entry", "exit", "shares", "pnl", "why"])
+    return E, T
 
 
 def metrics(eq, rf=None, bench=None):
@@ -616,18 +597,23 @@ def part2(cache, out):
     unis = {"etf_control": ETF_CONTROL, "tqqq_only": ["TQQQ"], "broad": pool,
             "broad_stripped": [s for s in pool if s not in HINDSIGHT], "dynamic_stripped": [s for s in pool if s not in HINDSIGHT]}
     D = Data(cache, sorted(set(sum(unis.values(), [])) | {"SPY", "SHY", "QQQ"}))
-    prepare_dynamic(D, unis["dynamic_stripped"])
+    dyn = D.dynamic_mask([s for s in unis["dynamic_stripped"] if s in D.col])
+
+    def sigmat(fn, uname):
+        m = pd.DataFrame(np.asarray(fn(D.F, D.regime), bool), index=D.all_days, columns=D.syms)
+        return (m & dyn) if uname.startswith("dynamic") else m
     rf = D.shy.pct_change()
     bench = D.spy.pct_change()
     rows, yearly, curves = [], [], {}
     t0 = time.time()
     for uname, uni in unis.items():
-        uni = [s for s in uni if s in D.df]
-        for sname, sig in SIGNATURES.items():
+        uni = [s for s in uni if s in D.col]
+        for sname, fn in SIGNATURES.items():
+            sig = sigmat(fn, uname)
             for stop in STOPS:
                 for ex in EXITS:
                     for k in SLOTS:
-                        E, T = simulate(D, uni, sig, stop, ex, k, dynamic=uname.startswith("dynamic"))
+                        E, T = simulate(D, uni, sig, stop, ex, k)
                         key = f"{uname}|{sname}|{stop[0]}{stop[1]}|{ex}|{k}"
                         eq = E["equity"]
                         for split, a, b in (("IS", BT_START, IS_END), ("OOS", OOS_START, None),
@@ -677,13 +663,11 @@ def part2(cache, out):
     for uname, key in sel.items():
         u, sname, st, ex, k = key.split("|")
         stop = (st[:3], float(st[3:])) if st.startswith("pct") else ("atr", float(st[3:]))
-        uni = [s for s in unis[u] if s in D.df]
+        uni = [s for s in unis[u] if s in D.col]
         for pname, vals in (("stop_mult", (0.8, 1.2)), ("tp_mult", (0.8, 1.2)), ("sig_mult", (0.8, 1.2))):
             for v in vals:
-                sig = SIGNATURES[sname]
-                if pname == "sig_mult":
-                    sig = SIG_FACTORIES[sname](v)
-                E, T = simulate(D, uni, sig, stop, ex, int(k), dynamic=u.startswith("dynamic"), params={pname: v} if pname != "sig_mult" else {})
+                sig = sigmat(SIG_FACTORIES[sname](v if pname == "sig_mult" else 1.0), u)
+                E, T = simulate(D, uni, sig, stop, ex, int(k), params={pname: v} if pname != "sig_mult" else {})
                 seg = E["equity"][E.index >= OOS_START]
                 m = metrics(seg, rf, bench)
                 sens.append({"key": key, "param": pname, "value": v, **{x: m.get(x) for x in ("cagr", "sharpe", "max_dd", "alpha_t")}})
@@ -705,7 +689,15 @@ def part2(cache, out):
     print(json.dumps(summary, indent=1, default=str))
 
 
-SIG_FACTORIES = {}
+def _regime(R):
+    return R["qqq_gt_sma50"].eq(1).values[:, None]
+
+
+SIG_FACTORIES = {
+    "pullback": lambda m=1.0: (lambda F, R: (F["stacked"].eq(1) & F["c_sma200"].gt(0) & F["ret3d"].le(-0.01 * m)) & _regime(R)),
+    "breakout": lambda m=1.0: (lambda F, R: (F["stacked"].eq(1) & F["relvol"].ge(1.2 * m) & F["c_high20"].ge(-0.03 * m)) & _regime(R)),
+}
+SIGNATURES = {k: f(1.0) for k, f in SIG_FACTORIES.items()}
 
 
 # ------------------------------------------------------------------------------------------------------------------
