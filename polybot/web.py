@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import shutil
+import re
 import tempfile
 import threading
 import time
@@ -126,6 +127,25 @@ def password_matches(given, password):
     # Compare as bytes: hmac.compare_digest rejects str with non-ASCII characters
     # (a Hebrew password would crash the check instead of passing it).
     return hmac.compare_digest(given.strip().encode(), password.encode())
+
+
+ATLAS_AUDIT_KEYS = ("paper", "ibkr", "ibkr_values", "ibkr_alerts", "settings", "sizing", "big4", "big4_brain", "lab",
+                    "livelab", "livelab_board", "livelab_days", "livelab_real", "shadow_pb", "shadow_preclose",
+                    "shadow_preclose_days", "burst_shadow_20261203", "regime_split_20261124", "streaks", "audit", "brain",
+                    "live_max_open_30", "notes", "deep_review", "focus_20261123")
+_SECRET_WORDS = ("account", "acct", "token", "password", "secret", "apikey", "api_key", "cookie", "session")
+_ACCOUNT_RE = re.compile(r"\b(?:U|DU|DF|F)\d{5,9}\b")
+
+
+def _redact(x):
+    """(1.555) The audit's data without an account number, a key or a token: such a field dropped, an account id masked."""
+    if isinstance(x, dict):
+        return {k: _redact(v) for k, v in x.items() if not any(w in str(k).lower() for w in _SECRET_WORDS)}
+    if isinstance(x, list):
+        return [_redact(v) for v in x]
+    if isinstance(x, str):
+        return _ACCOUNT_RE.sub("[account]", x)
+    return x
 
 
 def make_handler(engine, password=None):
@@ -320,6 +340,28 @@ def make_handler(engine, password=None):
                                      "alerts": kv.get("ibkr_alerts"),
                                      "lanes": (kv.get("settings") or {}).get("lanes"),
                                      "now": time.time()})
+                    return
+                if view == "atlas_audit":
+                    # (1.555; the owner & advisor, 11.12.2026: "the audit export of the current autonomous Atlas", read only:
+                    #  one kv key of Atlas's own file a call, from a fixed list (never the mentor's or a manual ticket's), with
+                    #  any account number, key or token taken out. No key given: the list with each one's size)
+                    import sqlite3
+                    E = engine.equities.store.path
+                    want = (q.get("key") or [""])[0]
+                    db = sqlite3.connect(f"file:{E}?mode=ro", uri=True, timeout=5)
+                    try:
+                        if not want:
+                            ks = ",".join("?" * len(ATLAS_AUDIT_KEYS))
+                            rows = db.execute(f"SELECT key, LENGTH(value) FROM atlas_kv WHERE key IN ({ks})", ATLAS_AUDIT_KEYS).fetchall()
+                            self._send(200, {"keys": {k: n for k, n in rows}, "now": time.time()})
+                            return
+                        if want not in ATLAS_AUDIT_KEYS:
+                            self._send(404, {"error": "not an audit key", "keys": list(ATLAS_AUDIT_KEYS)})
+                            return
+                        r = db.execute("SELECT value FROM atlas_kv WHERE key=?", (want,)).fetchone()
+                    finally:
+                        db.close()
+                    self._send(200, {"key": want, "value": _redact(json.loads(r[0])) if r else None, "now": time.time()})
                     return
                 if view == "aiscan":
                     # (1.507: the AI-launch shadow, aiscan.py: the last 50 signals with their price snapshots, the sources' health)

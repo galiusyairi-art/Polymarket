@@ -1,8 +1,20 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.554. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.555. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.555 (11.12.2026): a read-only route for the Atlas audit; Neon's freeze paused by the owner for Atlas
+- The owner's decisions on 1.554 (11.12): it stays as is till 18.12 although the bucket check after the deploy failed
+  (0.85-0.95 +1.97c, 0.95-1.00 +5.76c, 1.00-1.05 +2.45c with BL; Deribit's own call marks agree with BL): the 7 days of
+  markouts decide whether the near-the-money gap is Polymarket mispricing or Deribit's Q-vs-P put premium. No release to
+  move the gate's start from $598.67 to $600: at the 18.12 review it is measured against $600 too (pass line $609).
+- Then the owner: "ignore Neon's freeze for now, we finish Atlas first and then go on with the freeze". FairBot's code
+  and paper are untouched by 1.555 (a restart drops its resting paper quotes, which it places again).
+- `/api/research/live?view=atlas_audit[&key=<k>]`: one key of Atlas's own file a call, from a fixed list (never the
+  mentor's or a manual ticket's), any account number, key or token taken out. For the owner & advisor's Atlas research
+  letter of 11.12 (part A, the audit). Part B (the 10-15 year study) runs on GitHub Actions on the branch
+  `claude/atlas-research` (this session cannot reach Yahoo), not on the server.
 
 ## 1.554 (11.12.2026): the owner & advisor's letter of 11.12 (FairBot, paper): anti-snipe, fast exits, honest paper. FREEZE till 18.12
 - The letter: advisor/2026-12-11b-owner-advisor-to-team.md (with the team's notes). Tasks 1 and 3 were already in 1.553.
