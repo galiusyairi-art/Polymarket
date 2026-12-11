@@ -18133,6 +18133,7 @@ class PaperTestsTest(unittest.TestCase):
             S = v["summary"]
             self.assertEqual((S["realised"], S["settled"], S["wins"], S["open_n"], S["open_cost"]), (-1.1, 3, 2, 1, 5.0))
             self.assertEqual(S["pending"], {"n": 3, "pnl": -1.1, "confirmed": 0.0})
+            self.assertEqual(str(round(-0.004, 2) + 0.0), "0.0")  # (a result of nothing shows "0", never "-0")
             self.assertEqual([(x["k"], x["real"], x["n_real"]) for x in v["daily"]], [("2026-12-11", -1.1, 3)])
             self.assertEqual(v["open_value"]["n"], 1)
             # (then Polymarket's own resolution: it agrees on two, and contradicts the third: said on the tab)

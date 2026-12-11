@@ -952,7 +952,7 @@ class Deribit:
         return {
             "now": now, "settings": s, "wallet": cash is not None, "cash": cash, "stopped": stopped,
             "mismatch": self._mismatch[-10:],
-            "summary": {"realised": round(realised + p_pnl, 2), "open_n": len(open_) - len(pend), "open_cost": round(open_cost - p_cost, 2),
+            "summary": {"realised": round(realised + p_pnl, 2) + 0.0, "open_n": len(open_) - len(pend), "open_cost": round(open_cost - p_cost, 2),
                         "pending": {"n": len(pend), "pnl": round(p_pnl, 2), "confirmed": round(realised, 2)},
                         "budget_used": round(used, 2), "budget_left": round(max(0.0, s["budget"] - used), 2),
                         "orders": len(tried), "filled": len(filled), "fill_rate": round(len(filled) / len(tried), 3) if tried else None,

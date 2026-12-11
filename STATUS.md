@@ -1,8 +1,10 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.564. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.565. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.565 (11.12.2026): the Deribit result of exactly nothing shows $0.00, never -$0.00
 
 ## 1.564 (11.12.2026): the Deribit tab's totals updated the moment the hour comes (the owner's request, 11.12)
 - The owner: "not waiting for Polymarket: everything updated at once when the hour comes; then Polymarket's real payout
