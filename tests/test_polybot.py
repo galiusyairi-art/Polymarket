@@ -18087,6 +18087,50 @@ class PaperTestsTest(unittest.TestCase):
             T.deribit.tick(now + 2 * 86400)  # (settling does not undo the sale)
             self.assertAlmostEqual(T.db.execute("SELECT pnl FROM drb_live WHERE id=?", (pid,)).fetchone()[0], round(9.99 * 0.62, 2) - 5.0)
 
+    def test_a_position_past_its_hour_is_judged_by_binances_noon_candle(self):
+        # (1.562, the owner, 11.12.2026: "those already decided: by the date and hour, a final success or loss")
+        asked = []
+        exp = 1797008400.0  # (17:00 UTC)
+
+        def get(url, body=None, **k):
+            if "klines" in url:
+                asked.append(url)
+                if "data-api.binance.vision" in url:
+                    return {"code": 0, "msg": "restricted"}  # (one host refuses: the next one answers)
+                sym = "BTC" if "BTCUSDT" in url else "ETH"
+                start = int(url.split("startTime=")[1].split("&")[0])
+                return [[start, "0", "0", "0", {"BTC": "46210.5", "ETH": "1444.0"}[sym], "0", start + 59999]]
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            rows = []
+            for i, (cid, cur, strike, side, paid, sh, e) in enumerate([("a", "BTC", 46000.0, "yes", 5.0, 7.143, exp),
+                                                                     ("b", "ETH", 1500.0, "no", 5.0, 6.757, exp),
+                                                                     ("c", "BTC", 46500.0, "yes", 5.0, 10.0, exp),
+                                                                     ("d", "BTC", 48000.0, "yes", 5.0, 11.364, exp + 86400)]):
+                T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (exp - 86400, cur, cid, e, strike, side, 0.5, 100.0, 0.6, 0.1, 24, 0.0, "t" + cid))
+                sid = T.db.execute("SELECT id FROM ld_signals WHERE cid=?", (cid,)).fetchone()[0]
+                T.db.execute("INSERT INTO drb_live (ts, sig_id, cid, cur, strike, expiry, side, price, fee, shares, paid, status) VALUES "
+                             "(?,?,?,?,?,?,?,?,?,?,?,'filled')", (exp - 86400, sid, cid, cur, strike, e, side, 0.5, 0.0, sh, paid))
+            T.db.commit()
+            v = T.deribit.view(exp - 60)
+            self.assertTrue(all(o["decided"] is None for o in v["open"]))  # (before the hour: nothing judged, nothing read)
+            self.assertEqual(asked, [])
+            v = T.deribit.view(exp + 30)
+            d = {o["cid"]: o["decided"] for o in v["open"]}
+            self.assertIsNone(d["d"])  # (tomorrow's: still open)
+            self.assertEqual((d["a"]["won"], d["a"]["pnl"], d["a"]["price"]), (True, 2.14, 46210.5))
+            self.assertEqual((d["b"]["won"], d["b"]["pnl"]), (True, 1.76))  # ("no" above $1,500 with ETH at $1,444: won)
+            self.assertEqual((d["c"]["won"], d["c"]["pnl"]), (False, -5.0))
+            self.assertIn("startTime=%d" % int((exp - 60) * 1000), asked[-1])  # (the candle closing at the hour)
+            n = len(asked)
+            T.deribit.view(exp + 45)
+            self.assertEqual(len(asked), n)  # (a verdict is read once)
+            # (the record itself still waits for Polymarket: nothing written, nothing paid out)
+            self.assertEqual(T.db.execute("SELECT COUNT(*) FROM drb_live WHERE pnl IS NOT NULL").fetchone()[0], 0)
+            self.assertIn("error", T.deribit.sell_now(v["open"][-1]["id"], exp + 60))
+
     def test_a_real_sale_never_rounds_the_shares_up(self):
         from polybot.live import LiveTrader
         L = LiveTrader.__new__(LiveTrader)

@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.561. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.562. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.562 (11.12.2026): a Deribit position past its hour shows its final result at once (the owner's request, 11.12)
+- The owner: "those already decided: mark them by the date and hour, not waiting for Polymarket, as a final success or
+  loss, the profit or loss in large, and no close button". The page now judges each open position whose hour has passed
+  by the markets' own rule: the close of Binance's one-minute candle closing at 12:00 ET (17:00 UTC), above the strike or
+  not (Binance's public data host first, as FairBot reads it).
+- In the row: "✅ הצלחה +$X" or "❌ הפסד −$Y" in large, the price and the minute, and no button.
+- Display only: the record, the payout and the redemption still wait for Polymarket's own resolution, as before.
 
 ## 1.561 (11.12.2026): the Deribit tab opens fast (the owner's request, 11.12)
 - Measured first, on the live server: the tab's own data takes about 0.1-0.3 s. What made it slow was the page reading

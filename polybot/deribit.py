@@ -54,6 +54,12 @@ LIVE_MIN_N = 40
 MARK_TTL = 10.0  # s: the open positions' prices read again at most this often (the tab asks every 15 s)
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
+# (1.562) the markets' own rule: "the Binance 1 minute candle for BTC/USDT closing at 12:00 ET ... a final Close price higher
+#  than the price in the title". Binance answers 451 to Fly's machine on its main host: its public market-data host first.
+BINANCE_KLINES = ("https://data-api.binance.vision", "https://api.binance.com")
+BINANCE_SYM = {"BTC": "BTCUSDT", "ETH": "ETHUSDT", "SOL": "SOLUSDT"}
+DECIDE_AFTER = 5.0  # s past the expiry: the candle closing then is final
+DECIDE_RETRY = 60.0  # s between two reads of a candle not yet had
 DERIBIT = "https://www.deribit.com/api/v2/public"
 # The early sale's shadow (1.548; the owner, 10.12.2026: "yes, open the shadow card": the research of 10.12.2026 found no
 # exit rule better than holding a trade, but with the budget a sale at a profit frees money for more signals). Paper
@@ -147,6 +153,7 @@ class Deribit:
         self._redeemed_at = 0.0
         self._tokens = {}  # cid -> (yes token, no token)
         self._marks = (0.0, None, {})  # (read at, the ids read, {id: mark})
+        self._decided, self._decide_tried = {}, {}  # (1.562: {id: the verdict by Binance's candle}, {id: last read})
         from .roread import ReadSide
         self._read = ReadSide(getattr(tests, "path", None), self.db, self.lock)  # (1.546: the tab's reads, never behind the lock)
         with self.lock:
@@ -748,6 +755,40 @@ class Deribit:
         return {"wins": [{"id": r[0], "ts": r[1], "pnl": round(r[2], 2), "cur": r[3], "strike": r[4], "side": r[5]} for r in rows],
                 "total": round(total or 0.0, 2)}
 
+    def decided(self, rows, now):
+        """(1.562, the owner, 11.12.2026: "those already decided: mark them by the date and hour, not even waiting for
+        Polymarket, as a final success or loss, with the profit or loss in large") an open position whose hour has passed,
+        judged by the market's own rule: the close of Binance's one-minute candle closing at the expiry, above the strike
+        or not. For the page only: what is written, paid out and redeemed still waits for Polymarket's own resolution.
+        {id: {"price", "won", "pnl", "at"}}; a candle not read yet: no entry (read again a minute later)."""
+        out = {}
+        for r in rows:
+            i = r["id"]
+            if r["expiry"] > now - DECIDE_AFTER:
+                continue
+            if i in self._decided:
+                out[i] = self._decided[i]
+                continue
+            sym = BINANCE_SYM.get(r["cur"])
+            if not sym or now - self._decide_tried.get(i, 0.0) < DECIDE_RETRY:
+                continue
+            self._decide_tried[i] = now
+            start = int(round((r["expiry"] - 60) * 1000))
+            for host in BINANCE_KLINES:
+                try:
+                    k = self.T.get(f"{host}/api/v3/klines?symbol={sym}&interval=1m&startTime={start}&limit=1", timeout=5)
+                    if not (isinstance(k, list) and k and int(k[0][0]) == start):
+                        continue
+                    close = float(k[0][4])
+                except Exception as e:
+                    log.warning("deribit: Binance's candle at %s (%s): %s", r["expiry"], host, e)
+                    continue
+                won = (close > r["strike"]) == (r["side"] == "yes")
+                self._decided[i] = out[i] = {"price": close, "won": won, "at": r["expiry"],
+                                             "pnl": round(((r["shares"] or 0.0) if won else 0.0) - (r["paid"] or 0.0), 2)}
+                break
+        return out
+
     def open_marks(self, rows, now):
         """The open positions as they stand now (the owner, 10.12.2026: "a simple card of the trades still open: how
         much we put in, when we entered, and above all whether it is in profit or in loss, as of the moment I open the
@@ -870,8 +911,14 @@ class Deribit:
         except Exception as e:  # (the tab never fails on a price)
             log.warning("deribit: the open positions' prices: %s", e)
             marks = {}
+        try:
+            dec = self.decided(opened, now) if opened else {}
+        except Exception as e:  # (nor on a candle)
+            log.warning("deribit: the passed hours' verdicts: %s", e)
+            dec = {}
         for o in opened:
             o["mark"] = marks.get(o["id"])
+            o["decided"] = dec.get(o["id"])
         priced = [o for o in opened if o["mark"] and o["mark"]["pnl"] is not None]
         open_value = {"pnl": round(sum(o["mark"]["pnl"] for o in priced), 2), "value": round(sum(o["mark"]["value"] for o in priced), 2),
                       "paid": round(sum(o["paid"] or 0 for o in priced), 2), "priced": len(priced), "n": len(opened), "at": now}
