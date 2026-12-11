@@ -41,6 +41,7 @@ YAHOO = {"1m": ("5d", "1m"), "5m": ("1mo", "5m"), "1d": ("6mo", "1d")}
 HISTORY_TTL = {"1m": 900, "5m": 1800, "1d": 3600}  # seconds a past-bars read is kept (today's bars come from the stream)
 YAHOO_LIVE_TTL = 15
 HISTORY_RETRY = 300
+LOCK_GRACE = 35  # seconds after a minute's close before its marks lock, unless IBKR has begun a later minute
 STALE_AFTER = 30  # seconds without a move from IBKR, in the session: STALE
 OPEN_M, CLOSE_M = 570, 960  # 9:30 and 16:00 New York
 PRE_M, POST_M = 240, 1200  # 4:00 and 20:00
@@ -131,6 +132,22 @@ def fetch_yahoo(symbol, rng, interval, ext=False, opener=None):
             ts = dt.datetime(d.year, d.month, d.day, 9, 30, tzinfo=NY).timestamp()
         out.append((int(ts), float(o), float(h), float(lo), float(c), float(v or 0)))
     return out
+
+
+def with_last(bars, last, at, ext=False):
+    """Today's minutes with the last trade laid on the minute it printed in: IBKR's bars move only every 20-30 seconds,
+    the trades every few. A trade in a minute after the last bar opens that minute's bar (its volume not known yet: 0)."""
+    if not last or not at or not bars:
+        return bars
+    m0 = int(at) - int(at) % 60
+    if not ext and not (OPEN_M <= minute_of(m0) < CLOSE_M):
+        return bars
+    b = bars[-1]
+    if m0 == b[0]:
+        return bars[:-1] + [(b[0], b[1], max(b[2], last), min(b[3], last), last, b[5])]
+    if m0 > b[0]:
+        return bars + [(m0, last, last, last, last, 0.0)]
+    return bars
 
 
 def keep_sessions(bars, n):
@@ -336,9 +353,11 @@ class Radar:
         live, why = self._live_ok(sym, now, state)
         gw_ok = live is not None or self._gw(now) is not None
         hist, hsrc = self._history(sym, tf, now, gw_ok)
+        own_last = 0
         if live is not None:
             source = "ibkr"
-            today_1m = [b for b in clean(live) if ny(b[0]).date() == today]
+            own_last = max((b[0] for b in live), default=0)
+            today_1m = with_last([b for b in clean(live) if ny(b[0]).date() == today], why.get("last"), why.get("last_at"), ext)
             feed_at = why.get("at")
         elif state == "closed" and hsrc == "ibkr":
             # (the market closed: IBKR's past bars hold today's session too; nothing is forming)
@@ -377,9 +396,16 @@ class Radar:
             if now < ends:
                 forming, bars = last, bars[:-1]
         intraday = tf != "1d"
-        sigs = self._lock(sym, tf, preset, spring, ext, bars, intraday)
-        pre = fcd.preview(bars, forming, preset, spring, intraday) if forming else []
+        # (a bar is final, and its marks locked, once IBKR has begun a later minute or LOCK_GRACE seconds after its close:
+        #  IBKR's last update of a minute, its volume complete, comes up to ~30 seconds into the next one. Until then its
+        #  mark shows faint, as the forming bar's does)
+        fin = max(own_last, now - 60 - LOCK_GRACE) if own_last else now
+        n_final = sum(1 for b in bars if tf == "1d" or b[0] + TFS[tf] - 60 < fin)
+        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday)
+        pend = bars + ([forming] if forming else [])
+        pre = [x for x in fcd.detect(pend, preset, spring, intraday) if x["i"] >= n_final] if len(pend) > n_final else []
         first_ts = bars[0][0] if bars else 0
+        cursor = bars[n_final - 1][0] if n_final else None
         full = not since or since < first_ts or not any(b[0] == since for b in bars[-3000:])
         send = bars if full else [b for b in bars if b[0] > since]
         age = (now - feed_at) if feed_at else None
@@ -390,7 +416,7 @@ class Radar:
         else:
             badge = "delayed"
         return {"sym": sym, "tf": tf, "full": full, "bars": [list(b) for b in send], "forming": list(forming) if forming else None,
-                "signals": [s for s in sigs if s["ts"] >= first_ts], "preview": pre, "last": bars[-1][0] if bars else None,
+                "signals": [s for s in sigs if s["ts"] >= first_ts], "preview": pre, "last": cursor,
                 "feed": {"badge": badge, "source": source, "history": hsrc, "age": None if age is None else round(age, 1),
                          "why": None if source == "ibkr" else (why if isinstance(why, str) else None), "session": state}}
 

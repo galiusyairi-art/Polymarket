@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.568. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.569. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.569 (11.12.2026): the radar's forming minute moves every few seconds; a mark locks on IBKR's final bar
+- Measured live after 1.568: IBKR's keepUpToDate 1-minute bars move only every ~25 seconds, which would have made the
+  badge flip between LIVE and DELAYED. The radar's own connection now also streams the last trade (real time only, never
+  a delayed price) and lays it on the forming minute.
+- A minute's final IBKR update, with its full volume, comes up to ~30 seconds into the next minute. So a bar's marks lock
+  once IBKR has begun a later minute, or 35 seconds after the close, whichever comes first. Until then the mark shows
+  faint, and the page is sent the bar again, so a mark is never judged on an incomplete volume.
 
 ## 1.568 (11.12.2026): the radar reads IBKR on a connection of its own, never the orders'
 - After 1.567 went up (13:51 New York), the radar's reads went through the same IBKR connection that reads and moves

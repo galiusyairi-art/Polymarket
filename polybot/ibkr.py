@@ -700,8 +700,11 @@ class IbGateway:
                 ib.errorEvent += said
                 self._radar_hooked = True
             for key in [k for k in R if k[0] not in symbols or k[1] != rth]:
+                x = R.pop(key)
                 try:
-                    ib.cancelHistoricalData(R.pop(key)["bars"])
+                    ib.cancelHistoricalData(x["bars"])
+                    if x.get("contract") is not None:
+                        ib.cancelMktData(x["contract"])
                 except Exception:
                     pass
             for sym in symbols:
@@ -711,21 +714,36 @@ class IbGateway:
                     c = Stock(ib_sym(sym), "SMART", "USD")
                     ib.qualifyContracts(c)
                     bars = ib.reqHistoricalData(c, "", "1 D", "1 min", "TRADES", rth, 2, keepUpToDate=True, timeout=30)
-                    x = R[(sym, rth)] = {"bars": bars, "at": _t.time(), "error": None, "since": _t.time()}
+                    x = R[(sym, rth)] = {"bars": bars, "at": _t.time(), "error": None, "since": _t.time(), "contract": c, "ticker": None}
                     bars.updateEvent += (lambda *a, x=x: x.update(at=_t.time()))
+                    # (the trades as they print: IBKR's bars above move only every 20-30 seconds; the last trade moves the
+                    #  forming minute every few seconds. Real time only: a delayed price is never taken for live)
+                    ib.reqMarketDataType(1)
+                    x["ticker"] = ib.reqMktData(c, "", False, False)
                 except Exception as e:
                     log.warning("IBKR radar %s: %s", sym, e)
             return sorted(k[0] for k in R)
         return self.call(go, timeout=180)
 
     def radar_bars(self):
-        """{symbol: {"bars": [(ts, o, h, l, c, v)] (the last one still forming), "at": when they last moved, "since",
-        "error"}}."""
+        """{symbol: {"bars": [(ts, o, h, l, c, v)] (the last one still forming), "at": when they or the last trade last
+        moved, "since", "error", "last": the last trade's price (real time only), "last_at": when it printed}}."""
         def go(ib):
-            return {k[0]: {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
-                                     float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
-                           "at": x["at"], "since": x["since"], "error": x["error"]}
-                    for k, x in getattr(self, "_radar", {}).items()}
+            import math
+
+            def tick(t):
+                """(the last trade's price and when it printed, when IBKR streams it in real time; else (None, None))"""
+                if t is None or getattr(t, "marketDataType", None) != 1:
+                    return None, None
+                p = t.last if t.last is not None and not math.isnan(t.last) and t.last > 0 else None
+                return p, (t.time.timestamp() if p and t.time else None)
+            out = {}
+            for k, x in getattr(self, "_radar", {}).items():
+                last, at = tick(x.get("ticker"))
+                out[k[0]] = {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
+                                       float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
+                             "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last, "last_at": at}
+            return out
         return self.call(go, timeout=20)
 
     def radar_history(self, symbols, duration, size, limit=4):

@@ -24962,6 +24962,24 @@ class RadarTest(unittest.TestCase):
         self.assertEqual(gw.followed, [(("PLTR", "TQQQ", "SNDK", "INTC"), True)])
         self.assertEqual(c[1]["forming"][0], int(dt.datetime(2026, 12, 9, 12, 0, tzinfo=ny).timestamp()))
         self.assertEqual(len(c[2]["bars"]), 2)  # (two closed days; today's forming)
+        # (the last trade laid on the forming minute: IBKR's bars move every 20-30 seconds, the trades every few)
+        m12 = int(dt.datetime(2026, 12, 9, 12, 0, tzinfo=ny).timestamp())
+        gw.live["SNDK"].update(last=999.0, last_at=now - 1)
+        f = rd.chart("SNDK", "1m", now=now)["forming"]
+        self.assertEqual((f[0], f[2], f[4]), (m12, 999.0, 999.0))
+        gw.live["SNDK"]["bars"] = [b for b in today if b[0] < m12]  # (the new minute's bar not come yet: the trade opens it)
+        self.assertEqual(rd.chart("SNDK", "1m", now=now)["forming"], [m12, 999.0, 999.0, 999.0, 999.0, 0.0])
+        # (12:00:30, IBKR's last bar 11:59: its final update may still come, so it is not locked yet; its mark would show
+        #  faint, and the page is sent it again until it is final)
+        gw.live["SNDK"].update(bars=[b for b in today if b[0] < m12 - 60] + [b for b in today if b[0] == m12 - 60], last=None, last_at=None)
+        c5 = rd.chart("SNDK", "1m", now=now)
+        self.assertEqual((c5["forming"], c5["last"]), (None, m12 - 120))
+        self.assertEqual(rd.chart("SNDK", "1m", since=m12 - 120, now=now)["bars"][-1][0], m12 - 60)
+        gw.live["SNDK"]["at"] = now + 6
+        c6 = rd.chart("SNDK", "1m", now=now + 6)  # (12:00:36: 36 seconds after its close: final)
+        self.assertEqual((c6["feed"]["badge"], c6["last"]), ("live", m12 - 60))
+        gw.live["SNDK"]["at"] = now - 3
+        gw.live["SNDK"]["bars"] = today
         # (only what is new since the last bar the page has)
         again = rd.chart("PLTR", "1m", since=c[0]["last"] - 120, now=now)
         self.assertEqual((again["full"], len(again["bars"])), (False, 2))
