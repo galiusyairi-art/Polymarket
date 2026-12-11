@@ -1,8 +1,26 @@
 # Polybot: where things stand
 
-Last updated 10.12.2026, at version 1.552. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.553. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.553 (11.12.2026): the advisor's letter of 11.12 built in (FairBot, paper), and the brain's two fixes (the owner's yes to both)
+- FairBot (paper only), the advisor's three tasks (advisor/2026-12-11-advisor-to-team.md, with the team's notes):
+  1. above / below priced as a Breeden-Litzenberger call spread under Deribit's smile (`bl_digital`); the old Phi(d2)
+     kept on each row as `fv_naive`; a flat vol (DVOL / rv7d) keeps Phi(d2).
+  2. The caps count each position at max(cost, value): a losing position no longer frees room. New: `TOTAL_NET_DELTA`
+     25% of the bankroll ($150) on BTC + ETH + SOL together, resting same-direction buys counted.
+  3. The paper restarted at $600 (the old record as mode `paper@1553`, its markouts too); Mode B's card, the paper gate
+     and the taker's on/off start again from 1.553's first pass.
+- The pre-deploy sanity check (mean FV - mid by K/S, live markets): 0.85-0.95 +0.40c and 1.00-1.05 +1.11c (inside
+  +/-1.5c); 0.95-1.00 +4.94c (13 markets, outside). Deribit's own call marks, no model, give the same digital as BL: near
+  the money Polymarket sits ~5c under Deribit. Watch: BL may make FairBot buy Yes near the money.
+- The brain (real money: the owner's yes, 10.12): (1) the race fixed: the maker's pass saves only its own fields
+  (entered / left / demoted / last_swap) and never brings back a brain switched off; the push button reads, changes and
+  saves the winners in one hold. (2) The brain card's parts behind the lock each on its own (as the rest of the card),
+  finished days of the fill-rank kept, the catalysts read once, and indexes on mm_fills (var, ts / ts), live_trades
+  (test, status), mm_prints (day), rs_events. Nothing in how it trades changes.
+- To check after the deploy: the bucket check on the deployed FairBot; the paper at $600; the lock holds (?view=perf).
 
 ## 1.552 (10.12.2026): the research card rebuilt every 2 minutes instead of 20 s (the team's first step)
 - Measured an hour after 1.551: the improve parts are short now; the longest hold is the brain's card (`brain_view`),

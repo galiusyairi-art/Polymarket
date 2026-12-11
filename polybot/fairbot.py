@@ -109,6 +109,8 @@ KELLY = 0.25
 PER_TRADE = 0.03
 PER_MARKET = 0.08
 NET_DELTA = 0.15
+TOTAL_NET_DELTA = 0.25  # (1.553, the advisor's task 2) BTC + ETH + SOL together, net, either way: they move together (~0.85)
+BL_EPS = 0.005  # (1.553) the call spread's half-width, a share of the strike
 DAILY_DD = 0.03
 # (1.540, the owner's fix "FairBot Critical Risk & Pricing Fixes", from the 10.12.2026 paper day: $1,039 open on $600)
 MAX_DEPLOYED_FRAC = 0.85  # the positions' cost + every resting buy + a new buy, at most (live USDC is locked by resting buys)
@@ -168,6 +170,33 @@ def _http(url, body=None, timeout=30):
 # ---------------------------------------------------------------- the math
 def _phi(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bl_digital(sms, now, expiry, K, S, kind):
+    """(1.553, the advisor's letter of 11.12.2026, task 1) a European "above" / "below" under Deribit's smile: by
+    Breeden-Litzenberger, the strike derivative of the call, P(S_T > K) = -dC/dK = Phi(d2(sigma(K))) - Vega * dsigma/dK, as a
+    tight central call spread on the smile (K +- 0.5%), each leg at its own strike's volatility. Phi(d2) at sigma(K) alone
+    (what 1.540 did) drops the skew's term: under the put skew of crypto (dsigma/dK < 0) it priced Yes on the strikes
+    below the price 4-7c too low. Priced off the spot (the feed's fresh price; the smile's forward is as old as its read,
+    and the basis to a week is a fraction of a cent). None when the smile can't price it; clamped to [0.01, 0.99]."""
+    from .papertests import _total_var, black_call
+    tau = (expiry - now) / YEAR
+    if kind not in ("above", "below") or tau <= 0 or not (S and K and S > 0 and K > 0):
+        return None
+    h = BL_EPS * K
+    c = []
+    for KK in (K - h, K + h):
+        try:
+            w = _total_var(sms, now, expiry, KK)
+        except (ValueError, ZeroDivisionError):
+            return None
+        if not w or w <= 0:
+            return None
+        c.append(black_call(S, KK, tau, math.sqrt(w / tau)))
+    p = (c[0] - c[1]) / (2 * h)
+    if kind == "below":
+        p = 1 - p
+    return min(0.99, max(0.01, p))
 
 
 def fair_value(S, K, T_years, sigma, kind):
@@ -349,12 +378,16 @@ class FairBot:
             self.orders[(o["mode"], o["cid"], o["slot"])] = o
         if not self._get("reset_1540"):
             self.reset_paper(time.time(), "1540")
+        if not self._get("reset_1553"):  # (1.553, the advisor's task 3: the gain before the fix was luck; Mode B's card and
+            self.reset_paper(time.time(), "1553")  # the gate start again with the paper at $600)
+            for k in ("card_b_since", "gate_since", "gate_equity0", "taker_on", "taker_off_at", "taker_off_why"):
+                self._x("DELETE FROM fairbot_state WHERE k=?", (k,))
 
     def reset_paper(self, now, tag):
         """(1.540, the owner: "the post-fix equity curve starts fresh at $600") The paper's trades, positions and days kept
         under the mode "paper@<tag>" (the record stays, apart); its resting orders dropped; paper starts again."""
         arch = "paper@" + tag
-        for t in ("fairbot_trades", "fairbot_positions", "fairbot_daily_pnl"):
+        for t in ("fairbot_trades", "fairbot_positions", "fairbot_daily_pnl", "fairbot_markouts"):
             self._x(f"UPDATE {t} SET mode=? WHERE mode='paper'", (arch,))
         for key in [k for k in self.orders if k[0] == "paper"]:
             self._drop(key)
@@ -746,7 +779,12 @@ class FairBot:
                 row["note"] = "expired"
                 self._cancel_market(cid, now)
                 continue
-            fv = fair_value(S, c["strike"], (c["expiry"] - now) / YEAR, sig, c["kind"])
+            fv = None
+            if src == "deribit" and c["kind"] in ("above", "below"):  # (1.553: the smile's skew counted, Breeden-Litzenberger)
+                fv = bl_digital((self.iv.get(c["coin"]) or {}).get("smiles") or [], now, c["expiry"], c["strike"], S, c["kind"])
+                row["fv_naive"] = fair_value(S, c["strike"], (c["expiry"] - now) / YEAR, sig, c["kind"])
+            if fv is None:
+                fv = fair_value(S, c["strike"], (c["expiry"] - now) / YEAR, sig, c["kind"])
             self.fv[cid] = row["fv"] = fv
             mid = row["mid"]
             if mid is not None and fv is not None:
@@ -1080,7 +1118,11 @@ class FairBot:
         # (1.540) the coin's direction: the positions held, and only the resting buys of the same direction (if they all
         #  fill); a resting buy the other way never offsets what is held
         d = direction(c, token)
-        usd = min(usd, NET_DELTA * B - (d * self.pos_exposure(c["coin"]) + self.same_dir_resting(c["coin"], d, exclude)))
+        # (1.553, the advisor's task 2) at max(cost, value) a position: a loss never frees room to average down; and all the
+        #  coins together within TOTAL_NET_DELTA (they move as one)
+        usd = min(usd, NET_DELTA * B - (d * self.risk_exposure(c["coin"]) + self.same_dir_resting(c["coin"], d, exclude)))
+        usd = min(usd, TOTAL_NET_DELTA * B - (d * sum(self.risk_exposure(k) for k in COINS)
+                                              + sum(self.same_dir_resting(k, d, exclude) for k in COINS)))
         # (1.540) the money: positions' cost + resting buys + this <= 85%; positions' cost + this <= 60%
         cost = self.open_cost()
         usd = min(usd, MAX_DEPLOYED_FRAC * B - cost - self.resting_buy_usd(exclude), MAX_OPEN_COST_FRAC * B - cost)
@@ -1096,6 +1138,17 @@ class FairBot:
         return net
 
     net_exposure = pos_exposure  # (the page's "exposure": what is held)
+
+    def risk_exposure(self, coin):
+        """(1.553) A coin's signed directional dollars for the caps: each position at max(its cost, its value now), so a
+        position that lost (its mark down) still counts what was put in: the advisor's "risk-cap leak" (ETH reached $134.82
+        and SOL $98.03 of cost under a $90 cap, averaging down as the marks fell)."""
+        net = 0.0
+        for p in self.positions().values():
+            c = self._contract(p["cid"])
+            if c and c["coin"] == coin:
+                net += direction(c, p["token"]) * max(p["cost"], p["shares"] * self._mark(c, p["token"], p))
+        return net
 
     def _resting_buys(self, exclude=None):
         mode = self.mode

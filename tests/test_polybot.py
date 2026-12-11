@@ -20272,6 +20272,32 @@ class LivingBrainTest(unittest.TestCase):
         T.status["mm"]["ws"] = self.T0
         return P, T
 
+    def test_the_brains_pass_never_brings_back_a_brain_switched_off_while_it_ran(self):
+        # (1.553: the pass saved the brain it read at its start whole; the owner's "off" in between came back on)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._brain(tmp)
+            held = T._brain_held
+
+            def off_midway(key):
+                T.brain_set("off", self.T0)
+                return held(key)
+            T._brain_held = off_midway
+            T.mm_read({"Yc1": self.BOOK}, self.T0)
+            W = T.winners()["mm:step"]
+            self.assertIsNone(W.get("brain"))
+            self.assertIsNotNone(W.get("brain_off"))
+            # (on again, a pass with nothing in between: its markets' entry kept, its own fields only)
+            T._brain_held = held
+            T.brain_set("on", self.T0)
+            W = T.winners()
+            W["mm:step"]["brain"]["use"]["cheap"] = True  # (the owner's push, as if saved during the pass)
+            T._save_winners(W)
+            T.status["mm"]["ws"] = self.T0 + 60
+            T.mm_read({"Yc1": self.BOOK}, self.T0 + 60)
+            B = T.winners()["mm:step"]["brain"]
+            self.assertTrue(B["use"]["cheap"])
+            self.assertIn("c1", B.get("entered") or {})
+
     def test_its_quote_is_a_tick_behind_the_best_inside_the_band_and_the_cheap_side_alone(self):
         from polybot import papertests as P
         bids, asks = [(0.49, 500.0), (0.47, 100.0)], [(0.51, 500.0)]
@@ -23688,6 +23714,85 @@ class FairBotTest(unittest.TestCase):
             self.assertEqual(B.rows["c1"]["note"], "stale")
             self.assertEqual(B._q("SELECT COUNT(*) FROM fairbot_orders")[0][0], 0)
 
+    def test_the_digital_under_the_smile_by_breeden_litzenberger(self):
+        """1.553 (the advisor, 11.12.2026, task 1): under a put skew the digital is Phi(d2(sigma(K))) - Vega * dsigma/dK, above
+        the naive one on the strikes below the price; under a flat smile the two are the same."""
+        from polybot import fairbot as F
+        T = self.NOW + 3 * 86400
+        skew = [{"T": T, "F": 100000.0, "k": [-0.2, -0.1, 0.0, 0.1, 0.2], "iv": [0.90, 0.75, 0.60, 0.50, 0.45]}]
+        flat = [{"T": T, "F": 100000.0, "k": [-0.2, -0.1, 0.0, 0.1, 0.2], "iv": [0.6] * 5}]
+        from polybot.papertests import _total_var
+        for K in (88000.0, 95000.0, 100000.0, 104000.0):
+            sig = math.sqrt(_total_var(skew, self.NOW, T, K) / (3 / 365))
+            naive = F.fair_value(100000.0, K, 3 / 365, sig, "above")
+            bl = F.bl_digital(skew, self.NOW, T, K, 100000.0, "above")
+            self.assertGreater(bl, naive + 0.005)  # (dsigma/dK < 0: the skew's term adds)
+            self.assertAlmostEqual(F.bl_digital(skew, self.NOW, T, K, 100000.0, "below"), 1 - bl)
+            self.assertAlmostEqual(F.bl_digital(flat, self.NOW, T, K, 100000.0, "above"),
+                                   F.fair_value(100000.0, K, 3 / 365, 0.6, "above"), places=3)
+        self.assertIsNone(F.bl_digital(skew, self.NOW, T, 95000.0, 100000.0, "reach_up"))
+        # in the pass: a Deribit smile prices "above" by the call spread; the naive one kept beside it
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c("c1", K=95000.0)
+            B.markets = {"c1": c}
+            self._feed(B)
+            B.iv["BTC"] = {"smiles": skew, "ts": self.NOW, "src": "deribit"}
+            want = F.bl_digital(skew, self.NOW, c["expiry"], 95000.0, 100000.0, "above")
+            self._books(B, c, round(want, 2))
+            B.evaluate(self.NOW)
+            self.assertAlmostEqual(B.rows["c1"]["fv"], want)
+            self.assertLess(B.rows["c1"]["fv_naive"], want - 0.005)
+
+    def test_a_losing_position_never_frees_room_and_the_coins_together_capped(self):
+        """1.553 (the advisor's task 2): the cap counts each position at max(cost, value), so a fall in its mark never lets
+        it average down; and BTC + ETH + SOL net within TOTAL_NET_DELTA of the bankroll."""
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c1, c2 = self._c("c1"), self._c("c2", K=101000.0)
+            e1 = dict(self._c("e1", coin="ETH", K=3000.0), question="Will the price of Ethereum be above $3,000 on December 13?")
+            s1 = dict(self._c("s1", coin="SOL", K=150.0), question="Will the price of Solana be above $150 on December 13?")
+            B.markets = {x["cid"]: x for x in (c1, c2, e1, s1)}
+            self._feed(B)
+            self._feed(B, S=3000.0, coin="ETH")
+            self._feed(B, S=150.0, coin="SOL")
+            for x in (c1, c2):
+                self._books(B, x, F.fair_value(100000, x["strike"], 3 / 365, 0.6, "above"))
+            self._books(B, e1, 0.5)
+            self._books(B, s1, 0.5)
+            B.evaluate(self.NOW)
+            B.cancel_all(self.NOW)
+            B._fill(c1, "c1y", "BUY", 0.5, 170, "Maker", self.NOW)  # ($85 of BTC up)
+            self._books(B, c1, 0.20)  # (its mark falls: worth ~$34 now)
+            self.assertLess(B.pos_exposure("BTC"), 40)
+            self.assertAlmostEqual(B.risk_exposure("BTC"), 85.0)
+            self.assertLessEqual(B._size_usd(c2, "c2y", 0.5, 0.45), F.NET_DELTA * B.bankroll - 85.0 + 1e-9)  # ($5, not $56)
+            # ETH up $60 too: $145 of $150 together; SOL up gets $5 at most
+            B._fill(e1, "e1y", "BUY", 0.5, 120, "Maker", self.NOW)
+            self.assertLessEqual(B._size_usd(s1, "s1y", 0.5, 0.45), F.TOTAL_NET_DELTA * B.bankroll - 145.0 + 1e-9)
+            self.assertGreater(B._size_usd(s1, "s1n", 0.5, 0.45), 5.0)  # (the other way: allowed)
+
+    def test_the_paper_starts_again_clean_for_1553(self):
+        """1.553 (the advisor's task 3): the paper before the pricing fix kept apart (paper@1553); Mode B's card and the gate
+        start again from the next pass."""
+        from polybot import fairbot as F
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp)
+            c = self._c("c1")
+            B.markets = {"c1": c}
+            B._fill(c, "c1y", "BUY", 0.5, 20, "Maker", self.NOW)
+            for k, v in (("card_b_since", self.NOW), ("gate_since", self.NOW), ("gate_equity0", 728.3), ("taker_on", False)):
+                B._put(k, v)
+            B._x("DELETE FROM fairbot_state WHERE k='reset_1553'")
+            B2 = F.FairBot(B.path, trader=None, mail=lambda s, b: None, http=lambda *a, **k: None)
+            self.assertEqual(B2._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode='paper'")[0][0], 0)
+            self.assertEqual(B2._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode='paper@1553'")[0][0], 1)
+            self.assertEqual(B2.positions(), {})
+            for k in ("card_b_since", "gate_since", "gate_equity0"):
+                self.assertIsNone(B2._get(k))
+            self.assertTrue(B2.taker_on)
+
     def test_the_net_delta_cap_blocks_more_of_the_same_coin_one_way(self):
         from polybot import fairbot as F
         with tempfile.TemporaryDirectory() as tmp:
@@ -23823,8 +23928,9 @@ class FairBotTest(unittest.TestCase):
             B = self._bot(tmp)
             B._put("max_quoted", 400)
             cs = []
-            # (the quoting's own filters and caps of 1.543 lifted here: this is about the capital caps)
-            patcher = mock.patch.multiple(F, QUOTE_PER_COIN=400, QUOTE_PER_EXPIRY=400, QUOTE_MIN_LIQUIDITY=0.0)
+            # (the quoting's own filters and caps of 1.543 lifted here: this is about the capital caps; and 1.553's cap on the
+            #  coins together, which binds first at $150 a way: its own test is test_a_losing_position_never_frees_room...)
+            patcher = mock.patch.multiple(F, QUOTE_PER_COIN=400, QUOTE_PER_EXPIRY=400, QUOTE_MIN_LIQUIDITY=0.0, TOTAL_NET_DELTA=1.0)
             patcher.start()
             self.addCleanup(patcher.stop)
             for j, coin in enumerate(("BTC", "ETH", "SOL")):  # (three coins, both ways: the coins' 15% would allow $540)
@@ -24172,7 +24278,7 @@ class FairBotTest(unittest.TestCase):
             self.assertIn("advisor/2026-12-10-team-to-advisor.md", z.read("README.md").decode())
             self.assertIn("Questions we'd like you to answer", z.read("advisor/2026-12-10-team-to-advisor.md").decode())
             # (1.543) the advisor's answer, newest first, and the markouts he asked for
-            self.assertEqual(S["advisor_letters"][0], "2026-12-10b-advisor-to-team.md")
+            self.assertEqual(S["advisor_letters"][0], "2026-12-11-advisor-to-team.md")  # (the newest first)
             self.assertIn("advisor/2026-12-10b-advisor-to-team.md", names)
             mo = z.read("strategy2_fairbot/fairbot_markouts.csv").decode().splitlines()
             self.assertEqual(len(mo), 3)

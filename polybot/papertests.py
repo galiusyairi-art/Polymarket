@@ -1161,6 +1161,15 @@ class PaperTests:
                 self.db.execute(sql)
             except sqlite3.OperationalError:
                 pass
+        # (1.553, the brain's card: the tables it reads by way, by time and by real test had no index, so each of its reads
+        #  scanned the whole table under the lock the maker waits on; after the ALTERs above, mm_fills' var being one of them)
+        for sql in ("CREATE INDEX IF NOT EXISTS mm_fills_var_ts ON mm_fills (var, ts)",
+                    "CREATE INDEX IF NOT EXISTS mm_fills_ts ON mm_fills (ts)",
+                    "CREATE INDEX IF NOT EXISTS live_trades_test ON live_trades (test, status)",
+                    "CREATE INDEX IF NOT EXISTS mm_prints_day ON mm_prints (day)",
+                    "CREATE INDEX IF NOT EXISTS rs_events_guard ON rs_events (guard, kind, ts)",
+                    "CREATE INDEX IF NOT EXISTS rs_events_kind ON rs_events (kind, ts)"):
+            self.db.execute(sql)
         if self.meta("weather_gone") is None:  # (1.379: the owner took the weather research out; what it left goes with it)
             self.db.execute("DROP TABLE IF EXISTS wx_buckets")
             self.db.execute("DELETE FROM meta WHERE key = 'started_weather'")
@@ -3914,10 +3923,16 @@ class PaperTests:
             left.pop(c)
         self.live_pick = keep
         if changed:
-            Ws = self.winners()
-            if key in Ws:
-                Ws[key]["brain"] = B
-                self._save_winners(Ws)
+            # (1.553, the team's review: B is the copy read at the pass's start, before the cash was read over the network; saved
+            #  whole, it undid a push or an "off" of the owner's made in those seconds. Only its own fields now, and never a brain
+            #  switched off since)
+            with self.lock:
+                Ws = self.winners()
+                if key in Ws and Ws[key].get("brain") is not None:
+                    for f in ("entered", "left", "demoted", "last_swap"):  # (what this pass changes: _brain_demote's and the pick's)
+                        if f in B:
+                            Ws[key]["brain"][f] = B[f]
+                    self._save_winners(Ws)
         return [self.mm[c] for c in keep]
 
     def _brain_scoring(self, key, now):
@@ -4076,14 +4091,15 @@ class PaperTests:
             for k in strip:
                 want.pop(k, None)
 
-    def _rs_windows(self, now):
+    def _rs_windows(self, now, cats=None):
         """The catalysts whose window holds now: [(compiled expression, start, end, what)]. 1.480: each day, the Ornn
-        index's publication window (ORNN_PUB) for its markets."""
+        index's publication window (ORNN_PUB) for its markets. cats: the list read once by a caller going over many
+        times (1.553: _rs_flagged_fills read it from the database again for each fill)."""
         out = []
         d0 = _day_ts(_day(now))
         if d0 + ORNN_PUB[0] * 3600 <= now <= d0 + ORNN_PUB[1] * 3600:
             out.append((ORNN_Q, d0 + ORNN_PUB[0] * 3600, d0 + ORNN_PUB[1] * 3600, "פרסום מדד Ornn"))
-        for c in self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]:
+        for c in (cats if cats is not None else self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]):
             try:
                 t = dt.datetime.fromisoformat(str(c["when"]).replace("Z", "+00:00")).timestamp()
                 a, b = t - float(c.get("pre", 6)) * 3600, t + float(c.get("post", 2)) * 3600
@@ -5194,6 +5210,7 @@ class PaperTests:
                 on.append((t0, now))
         inside = total = 0.0
         q = {c: (s["m"].get("q") or "") for c, s in self.mm.items()}
+        cats = self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]
         for cid, ts, side, px, sh, m60 in self.db.execute("SELECT cid, ts, side, px, sh, m60 FROM mm_fills WHERE var='near' AND ts>=? AND m60 IS NOT NULL",
                                                           (start,)).fetchall():
             if which == "nvda" and self._brain_theme(cid) != "nvidia":
@@ -5201,7 +5218,7 @@ class PaperTests:
             loss = -m60 * (shares(cid, sh) / sh if sh else 0.0)
             total += loss
             hit = (any(a <= ts <= b for a, b in on) if which == "nvda"
-                   else any(r.search(q.get(cid, "")) for r, a, b, w in self._rs_windows(ts)))
+                   else any(r.search(q.get(cid, "")) for r, a, b, w in self._rs_windows(ts, cats)))
             inside += loss if hit else 0.0
         return inside, total
 
@@ -5212,8 +5229,16 @@ class PaperTests:
         f, shares = self._at_stake()
         n = int((self.winners().get(self._improve_key() or "") or {}).get("markets") or 6)
         out = []
+        # (1.553: a day done and marked, its fills' hour-on marks in two hours after its end, is the same on every look:
+        #  kept, by its day, N and stake. It was each day of the window worked out again, ~5 full scans a day, under the lock)
+        keep = self.__dict__.setdefault("_rs_rank_keep", {})
         d = _day_ts(_day(start)) + (0 if start == _day_ts(_day(start)) else 86400)
         while d + 86400 <= now:
+            k_ = (d, n, round(f, 6))
+            if k_ in keep:
+                out.append(dict(keep[k_]))
+                d += 86400
+                continue
             y, t = _day(d - 86400), _day(d)
             rew = lambda day: dict(self.db.execute("SELECT cid, SUM(reward) FROM mm_rew WHERE var='near' AND day=? GROUP BY cid", (day,)).fetchall())
             fills = lambda a, b: self.db.execute("SELECT cid, sh, m60 FROM mm_fills WHERE var='near' AND ts>=? AND ts<?", (a, b)).fetchall()
@@ -5232,6 +5257,8 @@ class PaperTests:
             b = sorted(cand, key=lambda c: -((ry[c] or 0) * f * BRAIN_REWARD_X - cbar * fy.get(c, 0)))[:n]
             out.append({"day": t, "current": round(sum(net_t[c] for c in a), 2), "shadow": round(sum(net_t[c] for c in b), 2),
                         "same": set(a) == set(b)})
+            if now >= d + 86400 + 7200:
+                keep[k_] = dict(out[-1])
             d += 86400
         return out
 
@@ -5239,50 +5266,54 @@ class PaperTests:
         """The research card's five guards: each its progress, what it found so far, and its verdict by the rule set
         beforehand (PUSH / HOLD / DEFAULT-PUSH / DEFAULT-HOLD, or "testing")."""
         now = now or time.time()
-        start = self.rs_start()
-        days = max(0.0, (now - start) / 86400)
-        key = self._improve_key()
-        W = self.winners().get(key) or {}
-        use = ((W.get("brain") or {}).get("use") or {})
-        done = days >= RS_DAYS
-        n = collections.Counter(self._rs["n"])
-        for d, in self.db.execute("SELECT detail FROM rs_events WHERE kind='minutes' AND ts>=?", (start,)).fetchall():
-            n.update(json.loads(d))
-        paid = self.db.execute("SELECT COALESCE(SUM(paid), 0), COALESCE(SUM(predicted), 0), COALESCE(SUM(minutes), 0) FROM live_rew "
-                               "WHERE test=? AND day>=?", (key, _day(start))).fetchone() if key else (0, 0, 0)
+        with self.lock:
+            start = self.rs_start()
+            days = max(0.0, (now - start) / 86400)
+            key = self._improve_key()
+            W = self.winners().get(key) or {}
+            use = ((W.get("brain") or {}).get("use") or {})
+            done = days >= RS_DAYS
+            n = collections.Counter(self._rs["n"])
+            for d, in self.db.execute("SELECT detail FROM rs_events WHERE kind='minutes' AND ts>=?", (start,)).fetchall():
+                n.update(json.loads(d))
+            paid = self.db.execute("SELECT COALESCE(SUM(paid), 0), COALESCE(SUM(predicted), 0), COALESCE(SUM(minutes), 0) FROM live_rew "
+                                   "WHERE test=? AND day>=?", (key, _day(start))).fetchone() if key else (0, 0, 0)
         cards = []
-        # theme
-        eps = [json.loads(d) | {"rew": v, "cid": c} for c, v, d in self.db.execute(
-            "SELECT cid, value, detail FROM rs_events WHERE guard='theme' AND kind='episode' AND ts>=?", (start,)).fetchall()]
-        eps += [dict(e, end=now, cid=c) for c, e in self._rs["open"].items()]
-        hours = sum((e["end"] - e["t"]) / 3600 for e in eps)
-        edays = len({_day(e["t"]) for e in eps})
-        cost = {x: sum(e["rew"] for e in eps if x in e.get("caps", [])) for x in RS_THEME_CAPS}
-        sample = len(eps) >= 4 and hours >= 24 and edays >= 2
-        verdict, value = "testing", None
-        if done:
-            if sample:
-                ok = [x for x in RS_THEME_CAPS if cost[x] <= RS_THEME_COST * (paid[0] or 0)]
-                verdict, value = ("PUSH", ok[0]) if ok else ("HOLD", None)
-            else:
-                verdict, value = "DEFAULT-PUSH", RS_THEME_CAPS[-1]
-        cards.append({"key": "theme", "verdict": verdict, "value": value, "days": round(days, 2), "need": RS_DAYS,
-                      "facts": {"episodes": len(eps), "hours": round(hours, 1), "days_seen": edays, "cost": {str(k): round(v, 2) for k, v in cost.items()},
-                                "paid": round(paid[0] or 0, 2), "sample": sample}})
-        # unload
-        uh = n.get("unload_min", 0) / 60
-        uf = self.db.execute("SELECT COUNT(*), COALESCE(SUM(value), 0) FROM rs_events WHERE guard='unload' AND kind='fill' AND ts>=?", (start,)).fetchone()
-        per_min = (paid[1] or 0) / paid[2] if paid[2] else 0.0
-        c3 = uh * 60 * per_min * 2 / 3
-        verdict = "testing"
-        if done:
-            verdict = ("PUSH" if uf[1] >= 50 and c3 <= 1.5 else "HOLD") if (uh >= 24 and uf[0] >= 2) else "DEFAULT-HOLD"
-        cards.append({"key": "unload", "verdict": verdict, "days": round(days, 2), "need": RS_DAYS,
-                      "facts": {"hours": round(uh, 1), "fills": uf[0], "avoided": round(uf[1], 2), "cost": round(c3, 2)}})
+        with self.lock:
+            # theme
+            eps = [json.loads(d) | {"rew": v, "cid": c} for c, v, d in self.db.execute(
+                "SELECT cid, value, detail FROM rs_events WHERE guard='theme' AND kind='episode' AND ts>=?", (start,)).fetchall()]
+            eps += [dict(e, end=now, cid=c) for c, e in self._rs["open"].items()]
+            hours = sum((e["end"] - e["t"]) / 3600 for e in eps)
+            edays = len({_day(e["t"]) for e in eps})
+            cost = {x: sum(e["rew"] for e in eps if x in e.get("caps", [])) for x in RS_THEME_CAPS}
+            sample = len(eps) >= 4 and hours >= 24 and edays >= 2
+            verdict, value = "testing", None
+            if done:
+                if sample:
+                    ok = [x for x in RS_THEME_CAPS if cost[x] <= RS_THEME_COST * (paid[0] or 0)]
+                    verdict, value = ("PUSH", ok[0]) if ok else ("HOLD", None)
+                else:
+                    verdict, value = "DEFAULT-PUSH", RS_THEME_CAPS[-1]
+            cards.append({"key": "theme", "verdict": verdict, "value": value, "days": round(days, 2), "need": RS_DAYS,
+                          "facts": {"episodes": len(eps), "hours": round(hours, 1), "days_seen": edays, "cost": {str(k): round(v, 2) for k, v in cost.items()},
+                                    "paid": round(paid[0] or 0, 2), "sample": sample}})
+        with self.lock:
+            # unload
+            uh = n.get("unload_min", 0) / 60
+            uf = self.db.execute("SELECT COUNT(*), COALESCE(SUM(value), 0) FROM rs_events WHERE guard='unload' AND kind='fill' AND ts>=?", (start,)).fetchone()
+            per_min = (paid[1] or 0) / paid[2] if paid[2] else 0.0
+            c3 = uh * 60 * per_min * 2 / 3
+            verdict = "testing"
+            if done:
+                verdict = ("PUSH" if uf[1] >= 50 and c3 <= 1.5 else "HOLD") if (uh >= 24 and uf[0] >= 2) else "DEFAULT-HOLD"
+            cards.append({"key": "unload", "verdict": verdict, "days": round(days, 2), "need": RS_DAYS,
+                          "facts": {"hours": round(uh, 1), "fills": uf[0], "avoided": round(uf[1], 2), "cost": round(c3, 2)}})
         # nvda, catalyst
         for g, tot_k in (("nvda", "nvda_tot"), ("catalyst", "mins")):
             T = n.get(g + "_flag", 0) / n[tot_k] if n.get(tot_k) else 0.0
-            inside, total = self._rs_flagged_fills(start, now, g)
+            with self.lock:
+                inside, total = self._rs_flagged_fills(start, now, g)
             C = inside / total if total > 0 else 0.0
             ratio = C / T if T > 0 else None
             verdict = "testing"
@@ -5299,7 +5330,8 @@ class PaperTests:
                           "facts": {"flagged": round(T, 4), "loss_share": round(C, 4), "ratio": ratio and round(ratio, 2),
                                     "fill_loss": round(total, 2)}})
         # fill_rank
-        R = self._rs_rank(start, now)
+        with self.lock:
+            R = self._rs_rank(start, now)
         diff = [x["shadow"] - x["current"] for x in R]
         won = sum(1 for x in diff if x > 0)
         verdict = "testing"
@@ -5307,51 +5339,56 @@ class PaperTests:
             verdict = "PUSH" if won >= RS_RANK_WIN and sum(diff) > 0 else "HOLD"
         cards.append({"key": "fill_rank", "verdict": verdict, "days": len(R), "need": RS_RANK_DAYS,
                       "facts": {"won": won, "days": len(R), "mean": round(sum(diff) / len(diff), 2) if diff else None, "rows": R[-7:]}})
-        # cap_rest (its own window)
-        st2 = self.rs_caprest_start()
-        d2 = max(0.0, (now - st2) / 86400)
-        eps2 = [{"rew": v, "cid": c, "t": json.loads(d or "{}").get("t", ts)} for ts, c, v, d in self.db.execute(
-            "SELECT ts, cid, value, detail FROM rs_events WHERE guard='cap_rest' AND kind='episode' AND ts>=?", (st2,)).fetchall()]
-        eps2 += [{"rew": e["rew"], "cid": c, "t": e["t"]} for c, e in (self._rs.get("cr_open") or {}).items()]
-        # (our count of the reward, at what Polymarket really paid of it: the panel's review of 1.477)
-        pp = self.db.execute("SELECT COALESCE(SUM(paid), 0), COALESCE(SUM(predicted), 0) FROM live_rew WHERE test=? AND paid IS NOT NULL",
-                             (key,)).fetchone() if key else (0, 0)
-        ratio = min(1.0, pp[0] / pp[1]) if pp[1] else 1.0
-        rew2 = sum(e["rew"] for e in eps2) * ratio
-        marked, nf = 0.0, 0
-        for c, d in self.db.execute("SELECT cid, detail FROM rs_events WHERE guard='cap_rest' AND kind='fill' AND ts>=?", (st2,)).fetchall():
-            x = json.loads(d or "{}")
-            s_ = self.mm.get(c)
-            mark = s_.get("mid") if s_ else None
-            if mark is None:
-                r = self.db.execute("SELECT mid, outcome FROM mm_markets WHERE cid=?", (c,)).fetchone()
-                mark = r and (r[1] if r[1] is not None else r[0])
-            if mark is not None and x.get("px") is not None:
-                marked += fill_pnl("buy" if x.get("side") == "yes" else "sell", x["px"], x.get("sh") or 0.0, mark)
-                nf += 1
-        gap_h, all_h = n.get("caprest_min", 0) / 60, n.get("caprest_all", 0) / 60
-        sample2 = len(eps2) >= 4 and gap_h >= 24 and len({_day(e["t"]) for e in eps2}) >= 2 and nf >= 2
-        verdict = "testing"
-        if d2 >= RS_DAYS:
-            if all_h and gap_h > 0.5 * all_h:
-                verdict = "HOLD"  # (on more than half the time: it would only stop new markets, not the overshoot)
-            else:
-                verdict = ("PUSH" if rew2 + marked < 0 else "HOLD") if sample2 else "DEFAULT-HOLD"
-        cards.append({"key": "cap_rest", "verdict": verdict, "days": round(d2, 2), "need": RS_DAYS, "start": st2,
-                      "facts": {"hours": round(gap_h, 1), "of_hours": round(all_h, 1), "episodes": len(eps2), "fills": nf,
-                                "reward": round(rew2, 2), "ratio": round(ratio, 3), "marked": round(marked, 2),
-                                "net": round(rew2 + marked, 2), "sample": sample2}})
-        cards += self._rs2_cards(now, n)
-        cards += self._p2_cards(now, n)
-        cards.append(self._pilot_card(now, key))
+        with self.lock:
+            # cap_rest (its own window)
+            st2 = self.rs_caprest_start()
+            d2 = max(0.0, (now - st2) / 86400)
+            eps2 = [{"rew": v, "cid": c, "t": json.loads(d or "{}").get("t", ts)} for ts, c, v, d in self.db.execute(
+                "SELECT ts, cid, value, detail FROM rs_events WHERE guard='cap_rest' AND kind='episode' AND ts>=?", (st2,)).fetchall()]
+            eps2 += [{"rew": e["rew"], "cid": c, "t": e["t"]} for c, e in (self._rs.get("cr_open") or {}).items()]
+            # (our count of the reward, at what Polymarket really paid of it: the panel's review of 1.477)
+            pp = self.db.execute("SELECT COALESCE(SUM(paid), 0), COALESCE(SUM(predicted), 0) FROM live_rew WHERE test=? AND paid IS NOT NULL",
+                                 (key,)).fetchone() if key else (0, 0)
+            ratio = min(1.0, pp[0] / pp[1]) if pp[1] else 1.0
+            rew2 = sum(e["rew"] for e in eps2) * ratio
+            marked, nf = 0.0, 0
+            for c, d in self.db.execute("SELECT cid, detail FROM rs_events WHERE guard='cap_rest' AND kind='fill' AND ts>=?", (st2,)).fetchall():
+                x = json.loads(d or "{}")
+                s_ = self.mm.get(c)
+                mark = s_.get("mid") if s_ else None
+                if mark is None:
+                    r = self.db.execute("SELECT mid, outcome FROM mm_markets WHERE cid=?", (c,)).fetchone()
+                    mark = r and (r[1] if r[1] is not None else r[0])
+                if mark is not None and x.get("px") is not None:
+                    marked += fill_pnl("buy" if x.get("side") == "yes" else "sell", x["px"], x.get("sh") or 0.0, mark)
+                    nf += 1
+            gap_h, all_h = n.get("caprest_min", 0) / 60, n.get("caprest_all", 0) / 60
+            sample2 = len(eps2) >= 4 and gap_h >= 24 and len({_day(e["t"]) for e in eps2}) >= 2 and nf >= 2
+            verdict = "testing"
+            if d2 >= RS_DAYS:
+                if all_h and gap_h > 0.5 * all_h:
+                    verdict = "HOLD"  # (on more than half the time: it would only stop new markets, not the overshoot)
+                else:
+                    verdict = ("PUSH" if rew2 + marked < 0 else "HOLD") if sample2 else "DEFAULT-HOLD"
+            cards.append({"key": "cap_rest", "verdict": verdict, "days": round(d2, 2), "need": RS_DAYS, "start": st2,
+                          "facts": {"hours": round(gap_h, 1), "of_hours": round(all_h, 1), "episodes": len(eps2), "fills": nf,
+                                    "reward": round(rew2, 2), "ratio": round(ratio, 3), "marked": round(marked, 2),
+                                    "net": round(rew2 + marked, 2), "sample": sample2}})
+        with self.lock:
+            cards += self._rs2_cards(now, n)
+        with self.lock:
+            cards += self._p2_cards(now, n)
+        with self.lock:
+            cards.append(self._pilot_card(now, key))
         names = {k: (nm, what) for k, nm, what in RS_GUARDS}
         for c in cards:
             c["name"], c["what"] = names[c["key"]]
             c["live"] = use.get("theme_cap") if c["key"] == "theme" else bool(use.get(c["key"]))
             c["progress"] = round(min(1.0, (c["days"] or 0) / c["need"]), 3)
             c["ends"] = c.get("start", start) + c["need"] * 86400
-        return {"start": start, "now": now, "cards": cards, "nvda_now": bool(self._rs.get("nvda")),
-                "catalysts": self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]}
+        with self.lock:
+            nvda_now, cats = bool(self._rs.get("nvda")), self.meta("rs_catalysts") or [dict(x) for x in RS_CATALYSTS]
+        return {"start": start, "now": now, "cards": cards, "nvda_now": nvda_now, "catalysts": cats}
 
     def _pilot_q(self, key, t0, t1, now):
         """pilot14's Q over [t0, t1): the paid rewards of those days and the fills, each at its middle a day on."""
@@ -5507,10 +5544,14 @@ class PaperTests:
         """The card "the living brain": what of it is on in real money, what its senses did today, the research's
         progress and each idea's verdict, and what the button would change."""
         now = now or time.time()
-        key = self._improve_key()
-        W = self.winners().get(key) or {}
-        B = W.get("brain")
-        C = self.brain_compare(now)
+        # (1.553: a piece at a time behind the researches' lock, each on its own, as _view's: it was one hold of 3.5-6.7 s
+        #  under winner_view, the maker's loops waiting all of it; the live lock timings of 11.12.2026)
+        with self.lock:
+            key = self._improve_key()
+            W = self.winners().get(key) or {}
+            B = W.get("brain")
+        with self.lock:
+            C = self.brain_compare(now)
         use = (B or {}).get("use") or {}
         todo = [{"key": t["key"], "name": t["name"], "to": t["verdict"] == "proven"} for t in C["tests"]
                 if t["verdict"] in ("proven", "failed") and bool(use.get(t["key"])) != (t["verdict"] == "proven")]
@@ -5526,40 +5567,50 @@ class PaperTests:
         day0 = _day_ts(_day(now))
         counts = {k: 0 for k in self.BRAIN_KINDS}
         recent = []
-        for ts, cid, kind, detail in self.db.execute("SELECT ts, cid, kind, detail FROM brain_events WHERE ts>=? ORDER BY ts DESC",
-                                                     (now - 86400,)).fetchall():
-            if ts >= day0 and kind in counts:
-                counts[kind] += 1
-            if len(recent) < 25:
-                q = ((self.mm.get(cid) or {}).get("m") or {}).get("q") if cid else None
-                if cid and not q:
-                    r = self.db.execute("SELECT q FROM mm_markets WHERE cid=?", (cid,)).fetchone()
-                    q = r and r[0]
-                recent.append({"ts": ts, "cid": cid, "q": q, "kind": kind, "detail": json.loads(detail or "{}")})
+        with self.lock:
+            for ts, cid, kind, detail in self.db.execute("SELECT ts, cid, kind, detail FROM brain_events WHERE ts>=? ORDER BY ts DESC",
+                                                         (now - 86400,)).fetchall():
+                if ts >= day0 and kind in counts:
+                    counts[kind] += 1
+                if len(recent) < 25:
+                    q = ((self.mm.get(cid) or {}).get("m") or {}).get("q") if cid else None
+                    if cid and not q:
+                        r = self.db.execute("SELECT q FROM mm_markets WHERE cid=?", (cid,)).fetchone()
+                        q = r and r[0]
+                    recent.append({"ts": ts, "cid": cid, "q": q, "kind": kind, "detail": json.loads(detail or "{}")})
         pairs = 0.0
-        if key:
-            for cid, in self.db.execute("SELECT DISTINCT key FROM live_trades WHERE test=? AND status='filled'", (key,)).fetchall():
-                pairs += max(0.0, min(self._brain_sides(key, cid)))
-        merged = self.db.execute("SELECT COALESCE(SUM(json_extract(detail, '$.shares')), 0) FROM live_trades WHERE test=? AND status='merged'",
-                                 (key,)).fetchone()[0] if key else 0.0
-        names = lambda d: [{"cid": c, "q": ((self.mm.get(c) or {}).get("m") or {}).get("q") or c, "until": t} for c, t in d.items() if t > now]
-        scored = self.__dict__.get("_brain_scored") or {}
-        why = self.__dict__.get("_brain_why") or {}
-        top = sorted(scored, key=lambda c: -scored[c])[:12]
+        with self.lock:
+            if key:
+                for cid, in self.db.execute("SELECT DISTINCT key FROM live_trades WHERE test=? AND status='filled'", (key,)).fetchall():
+                    pairs += max(0.0, min(self._brain_sides(key, cid)))
+            merged = self.db.execute("SELECT COALESCE(SUM(json_extract(detail, '$.shares')), 0) FROM live_trades WHERE test=? AND status='merged'",
+                                     (key,)).fetchone()[0] if key else 0.0
+        with self.lock:  # (self.mm and the pick read together: a market gone between its "in" and its read)
+            names = lambda d: [{"cid": c, "q": ((self.mm.get(c) or {}).get("m") or {}).get("q") or c, "until": t} for c, t in d.items() if t > now]
+            demoted = names((B or {}).get("demoted") or {})
+            scored = dict(self.__dict__.get("_brain_scored") or {})
+            why = dict(self.__dict__.get("_brain_why") or {})
+            top = sorted(scored, key=lambda c: -scored[c])[:12]
+            ranked = [{"cid": c, "q": self.mm[c]["m"]["q"], "score": scored[c], "in": c in self.live_pick} for c in top if c in self.mm]
+            full_ = self.__dict__.get("_brain_full") or (None, False)
+        with self.lock:
+            unload = self._unload_view(key, now)
+        with self.lock:
+            net1d = self._net1d(key, now)
         return {"rs": RS, "key": key, "name": W.get("name"), "live": bool(W.get("live")), "on": bool(B), "since": (B or {}).get("since"),
                 "use": {t[0]: bool(use.get(t[0])) for t in BRAIN_TESTS}, "senses": list(BRAIN_SENSES), "compare": C, "todo": todo,
                 "pushes": ((B or {}).get("pushes") or [])[-5:], "today": counts, "recent": recent,
-                "demoted": names((B or {}).get("demoted") or {}), "pairs": round(pairs, 2), "merged": round(merged or 0.0, 2),
-                "ranked": [{"cid": c, "q": self.mm[c]["m"]["q"], "score": scored[c], "in": c in self.live_pick} for c in top if c in self.mm],
+                "demoted": demoted, "pairs": round(pairs, 2), "merged": round(merged or 0.0, 2),
+                "ranked": ranked,
                 "left_out": sum(1 for c in why), "left_why": _count(why.values()),
                 "rules": {"uncontested": BRAIN_UNCONTESTED, "days_left": BRAIN_DAYS_LEFT, "switch_x": BRAIN_SWITCH_X,
                           "switch_h": BRAIN_SWITCH_EVERY / 3600, "demote": BRAIN_DEMOTE_RATIO, "demote_h": BRAIN_DEMOTE_HOURS,
                           "fam_min": BRAIN_FAM_COOL / 60, "canary_min": BRAIN_CANARY_COOL / 60, "wait_min": BRAIN_WAIT / 60,
                           "stale_s": BRAIN_WS_STALE, "per_family": BRAIN_PER_FAMILY},
                 "last_swap": (B or {}).get("last_swap"), "now": now,
-                "held": (self.__dict__.get("_brain_full") or (None, False))[0], "full": (self.__dict__.get("_brain_full") or (None, False))[1],
+                "held": full_[0], "full": full_[1],
                 "hold_cap": BRAIN_HOLD_CAP, "per_theme": BRAIN_PER_THEME, "min_stay_h": BRAIN_MIN_STAY / 3600,
-                "unload": self._unload_view(key, now), "net1d": self._net1d(key, now)}
+                "unload": unload, "net1d": net1d}
 
     def _unload_view(self, key, now):
         """The unload pass on the card: its markets now (held, resting), and its fills today and since it began, with what
@@ -5592,29 +5643,32 @@ class PaperTests:
         key = self._improve_key()
         if not key:
             return {"error": "אין עושה שוק קיים: קודם פותחים ניסוי אמת"}
-        Ws = self.winners()
-        W = Ws[key]
-        if action == "push":
-            B = W.get("brain")
-            if not B:
-                return {"error": "המוח כבוי: קודם מדליקים אותו"}
-            todo = self.brain_view(now)["todo"]
-            if not todo:
-                return {"error": "אין כרגע מה לדחוף: אף רעיון לא הוכרע מאז הדחיפה האחרונה"}
-            for t in todo:
-                B["use"][t["key"]] = t["to"]
-            B.setdefault("pushes", []).append({"ts": now, "changes": todo})
-        elif action == "on":
-            W["brain"] = W.get("brain_off") or self._brain_fresh(now)
-            W.pop("brain_off", None)
-            W["brain"].setdefault("since", now)
-        elif action == "off":
-            if W.get("brain"):
-                W["brain_off"] = W.pop("brain")
-            self.live_pick = []
-        else:
-            return {"error": "פעולה לא מוכרת"}
-        self._save_winners(Ws)
+        # (1.553: what to push is worked out first, its pieces behind the lock each on its own; then the winners read, changed
+        #  and saved in one hold, so the brain's own pass saving in between is never written over with the copy read before)
+        todo = self.brain_view(now)["todo"] if action == "push" else None
+        with self.lock:
+            Ws = self.winners()
+            W = Ws[key]
+            if action == "push":
+                B = W.get("brain")
+                if not B:
+                    return {"error": "המוח כבוי: קודם מדליקים אותו"}
+                if not todo:
+                    return {"error": "אין כרגע מה לדחוף: אף רעיון לא הוכרע מאז הדחיפה האחרונה"}
+                for t in todo:
+                    B["use"][t["key"]] = t["to"]
+                B.setdefault("pushes", []).append({"ts": now, "changes": todo})
+            elif action == "on":
+                W["brain"] = W.get("brain_off") or self._brain_fresh(now)
+                W.pop("brain_off", None)
+                W["brain"].setdefault("since", now)
+            elif action == "off":
+                if W.get("brain"):
+                    W["brain_off"] = W.pop("brain")
+                self.live_pick = []
+            else:
+                return {"error": "פעולה לא מוכרת"}
+            self._save_winners(Ws)
         self.__dict__.pop("_view_hit", None)
         log.warning("THE BRAIN %s: %s", action, W.get("brain"))
         return dict(self.brain_view(now), ok=True)
@@ -5732,8 +5786,7 @@ class PaperTests:
                 out["imp"] = self.improve_view(now)  # (1.551: its own parts behind the lock)
                 with self.lock:
                     out["safe_card"] = self.safe_view(now)
-                with self.lock:
-                    out["brain"] = self.brain_view(now)
+                out["brain"] = self.brain_view(now)  # (1.553: its own pieces behind the lock)
                 if getattr(self, "deribit", None) is not None:  # (1.548: the early sale's shadow card, in the research zone too)
                     out["drb_exit"] = self.deribit._exit_card[1]  # (1.549: only the one kept: never worked out behind this lock)
             with self.lock:

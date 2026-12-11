@@ -45,6 +45,10 @@ TIMELINE = """\
   |FV - mid| * ln(1 + liquidity) among liquidity >= $2,000 and a Yes book >= 2c wide, at most 4 a coin and 2 a coin's
   expiry; the paper gate card; every fill's markout at +1h / +24h (fairbot_markouts.csv); strategy 1 retired (its
   scanner stopped; only the sweep of anything held goes on). No paper reset: the cards count from 1.543's first pass.
+- 11.12.2026, 1.553: the advisor's letter of 11.12 (advisor/): above / below priced as a Breeden-Litzenberger call
+  spread under Deribit's smile (the old Phi(d2) kept as fv_naive); the caps count each position at max(cost, value)
+  and a new cap of 25% of the bankroll on BTC + ETH + SOL together; the paper restarted at $600 (the old record kept
+  as mode "paper@1553"), Mode B's card and the paper gate counting again from 1.553's first pass.
 """
 
 
