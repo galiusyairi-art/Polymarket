@@ -1,0 +1,61 @@
+# Owner swing research (scripts/research_owner_swing.py): read-only. Downloads daily bars from Yahoo (prices only:
+# the owner's journal is never in this public repository) and, once the signatures are declared, runs Part 2's
+# portfolio backtest. Commits results/owner_swing back to this branch with [skip ci]. Never trades, never deploys.
+name: Owner swing research
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_owner_swing.py", ".github/workflows/atlas-owner-swing.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-owner-swing
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy and pandas
+        run: pip install numpy pandas
+      - name: Self-test (no network)
+        run: python scripts/research_owner_swing.py --selftest
+      - name: Fetch daily bars (when not cached yet)
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          mkdir -p results/owner_swing/cache
+          if [ ! -f results/owner_swing/cache/fetch_manifest.csv ]; then
+            python scripts/research_owner_swing.py --fetch --cache results/owner_swing/cache 2>&1 | tee results/owner_swing/fetch.log
+          fi
+      - name: Part 2 (once the signatures are declared)
+        timeout-minutes: 80
+        run: |
+          set -o pipefail
+          if grep -q '^SIGNATURES = {}' scripts/research_owner_swing.py; then echo "No signatures yet: fetch only."; exit 0; fi
+          python scripts/research_owner_swing.py --part2 --cache results/owner_swing/cache --out results/owner_swing 2>&1 | tee results/owner_swing/part2.log
+      - name: Commit results back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f results/owner_swing
+          if git diff --cached --quiet; then echo "No result changes."; exit 0; fi
+          git commit -m "owner swing research results [skip ci]"
+          for i in 1 2 3; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+          exit 1
