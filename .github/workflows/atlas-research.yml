@@ -1,0 +1,60 @@
+# Atlas research: a read-only backtest (scripts/research_atlas_10y.py). It downloads public market data,
+# simulates, and commits the CSV/JSON results (and the raw-data cache) back to this branch.
+# It never trades and never deploys. Runs when the script or this file is pushed, or by hand
+# (Actions tab -> "Atlas research" -> Run workflow). The results commit touches only results/atlas
+# and says [skip ci], so it does not trigger itself.
+name: Atlas research
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_atlas_10y.py", ".github/workflows/atlas-research.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numpy and pandas
+        run: pip install numpy pandas
+
+      - name: Run the research (stdout/stderr also to results/atlas/run.log)
+        timeout-minutes: 40
+        run: |
+          set -o pipefail
+          mkdir -p results/atlas/cache
+          python scripts/research_atlas_10y.py --out results/atlas --cache results/atlas/cache 2>&1 | tee results/atlas/run.log
+
+      - name: Commit results back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f results/atlas
+          if git diff --cached --quiet; then
+            echo "No result changes to commit."
+            exit 0
+          fi
+          git commit -m "atlas research results [skip ci]"
+          for i in 1 2 3; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+          echo "Push failed after 3 attempts." >&2
+          exit 1
