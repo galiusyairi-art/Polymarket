@@ -76,7 +76,7 @@ COINBASE = "https://api.exchange.coinbase.com"
 YEAR = 365 * 86400
 
 # --- the feeds ---
-POLL = 5.0  # s: the loop (spot, books, fills, the evaluation)
+POLL = 2.0  # s: the loop (spot, books, fills, the evaluation); 1.554, the owner's letter of 11.12: was 5 s (quotes stood stale)
 SPOT_STALE = 15.0  # s: a spot older than this: no entry, every quote of the coin cancelled
 IV_EVERY = 30.0  # s: Deribit's option book read again (a volatility doesn't move in 5 s; ~1 MB a read)
 IV_STALE = 600.0  # s: older than this, the fallback
@@ -87,7 +87,7 @@ TRADES_PER_ROUND = 20  # markets' prints read a round, in turn (each read gives 
 SETTLE_EVERY = 300.0
 BINANCE_RETRY = 60.0
 # --- the markets ---
-MIN_DAYS, MAX_DAYS = 1.0, 30.0
+MIN_DAYS, MAX_DAYS = 3.0, 21.0  # (1.554, the owner's letter: was 1-30; under 3 days the 1-day gamma feeds the snipers)
 MIN_LIQUIDITY = 1000.0  # $: Gamma's liquidity of the market
 MIN_FV, MAX_FV = 0.15, 0.85  # no new buy outside (1.540, the owner's fix: not the 85c-97c tails, where one move wipes ten wins)
 MAX_GAP = 0.12  # (1.543, the advisor: was 0.25; a gap over 12c is stale or unmodelled news, not free money)
@@ -95,14 +95,19 @@ MAX_GAP = 0.12  # (1.543, the advisor: was 0.25; a gap over 12c is stale or unmo
 # --- Mode A / B ---
 HALF_SPREAD = 0.025
 SKEW_CENTS = 0.02
-REFRESH_MOVE = 0.015
+REFRESH_MOVE = 0.015  # FV moved this much in a quote's favour: placed again (its place in the queue kept till then)
+ADVERSE_REFRESH = 0.008  # (1.554) FV moved this much against a resting quote: cancelled and placed again at once
 NO_CHURN = 0.01
 TAKER_MIN_EDGE = 0.035
 EXIT_PAD = 0.005
-TIME_STOP = 24 * 3600
+TIME_STOP = 6 * 3600  # (1.554: was 24 h) held this long: offered at min(FV, best ask)
 TAKER_COOLDOWN = 60.0
 TAKER_LATENCY = 0.3  # s: a paper taker's order meets the book read this much later
 MAKER_LATENCY = 0.5  # s: a paper quote rests from this much after it was sent
+CANCEL_LATENCY = 1.0  # s: (1.554) a paper cancel takes this long; a print or a cross through its price meanwhile still fills it
+GHOST_SETTLE = 5.0  # s: a cancelled paper quote is let go once its market's prints were read this long after its cancel
+GHOST_MAX = 180.0  # s: ... or this long after it at the latest
+LE = "paper_le"  # (1.554) the live-equivalent paper book: paper's fills, none after the day's -3% (live would have stopped)
 # --- the risk ---
 BANKROLL = 600.0
 KELLY = 0.25
@@ -371,6 +376,8 @@ class FairBot:
         self._rr = 0
         self._pcache = {}
         self.orders = {}
+        self.cancelling = {}  # (1.554) paper quotes cancelled less than CANCEL_LATENCY ago (by id): still fillable till then
+        self._prints_at = {}  # cid -> when its prints were last read
         for r in self._q("SELECT id, mode, cid, slot, token, side, price, shares, matched, fv0, why, ts, queue, oid, status "
                          "FROM fairbot_orders"):
             o = dict(zip(("id", "mode", "cid", "slot", "token", "side", "price", "shares", "matched", "fv0", "why", "ts",
@@ -382,6 +389,10 @@ class FairBot:
             self.reset_paper(time.time(), "1553")  # the gate start again with the paper at $600)
             for k in ("card_b_since", "gate_since", "gate_equity0", "taker_on", "taker_off_at", "taker_off_why"):
                 self._x("DELETE FROM fairbot_state WHERE k=?", (k,))
+        if not self._get("reset_1554"):  # (1.554, the owner's letter of 11.12: the new rules start on a clean $600; 1.553's
+            self.reset_paper(time.time(), "1554")  # run kept as "paper@1554"; the cards and the gate from the first pass)
+            for k in ("card_b_since", "gate_since", "gate_equity0", "taker_on", "taker_off_at", "taker_off_why"):
+                self._x("DELETE FROM fairbot_state WHERE k=?", (k,))
 
     def reset_paper(self, now, tag):
         """(1.540, the owner: "the post-fix equity curve starts fresh at $600") The paper's trades, positions and days kept
@@ -389,10 +400,14 @@ class FairBot:
         arch = "paper@" + tag
         for t in ("fairbot_trades", "fairbot_positions", "fairbot_daily_pnl", "fairbot_markouts"):
             self._x(f"UPDATE {t} SET mode=? WHERE mode='paper'", (arch,))
+            self._x(f"UPDATE {t} SET mode=? WHERE mode=?", (LE + "@" + tag, LE))  # (1.554: the live-equivalent book too)
         for key in [k for k in self.orders if k[0] == "paper"]:
             self._drop(key)
+        self.cancelling.clear()
         self._pcache.clear()
         self._put("paper_dd_days", [])
+        self._put("le_dd_days", [])
+        self._put("le_halt", None)
         self._put("paper_since", now)
         self._put("reset_" + tag, now)
 
@@ -499,10 +514,12 @@ class FairBot:
                       "fv, entry, realized, oid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                       (now, mode, c["cid"], token, c["question"], c["coin"], outcome, side, kind, entry_kind, price, shares,
                        shares * price, fee_usd, fv, entry, realized, oid))
-        if kind in ("Maker", "Taker"):  # (1.543) the mid +1h and +24h later, for the markout
+        if kind in ("Maker", "Taker") and mode != LE:  # (1.543) the mid +1h and +24h later, for the markout
             self._x("INSERT OR IGNORE INTO fairbot_markouts (trade_id, mode, ts, cid, token, coin, expiry, side, kind, price, shares, fee) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (cur.lastrowid, mode, now, c["cid"], token, c["coin"], c.get("expiry"), side, kind, price, shares, fee_usd))
+        if kind in ("Maker", "Taker") and mode == "paper" and not self._le_halted(now):
+            self._fill(c, token, side, price, shares, kind, now, fee_usd, oid, fv, mode=LE)  # (1.554: the live-equivalent book)
         self._pcache.clear()
         return realized
 
@@ -871,8 +888,9 @@ class FairBot:
 
     def _desired(self, c, fv, now, buys=True):
         """The two quotes, in the Yes price: "bid" buys the Yes exposure (a Yes buy, or a sale of the No held), "ask" sells
-        it (a sale of the Yes held, or a No buy). A held position's sale: FV + 0.5c after a taker's buy, min(FV, ask)
-        after 24 hours."""
+        it (a sale of the Yes held, or a No buy). A held position's sale (1.554, the owner's letter of 11.12: was FV + 2.5c
+        after a maker's buy, 81 buys to 2 sales): FV + EXIT_PAD, down to FV as the position nears its market's cap
+        (PER_MARKET), whoever bought it; min(FV, ask) after TIME_STOP (6 hours)."""
         pos = self.positions()
         bk = self.bankroll
         yes_p, no_p = pos.get(c["yes"]), pos.get(c["no"])
@@ -885,9 +903,8 @@ class FairBot:
             if held and held["shares"] >= c["min_size"]:
                 token = held["token"]
                 fv_t = fv if token == c["yes"] else 1 - fv
-                px, why = (yes_px if token == c["yes"] else 1 - yes_px), "maker"
-                if held["origin"] == "Taker":
-                    px, why = fv_t + EXIT_PAD, "exit"
+                size = held["shares"] * fv_t / (PER_MARKET * bk) if bk > 0 else 1.0
+                px, why = fv_t + EXIT_PAD * max(0.0, 1.0 - size), "exit"
                 if now - (held["opened"] or now) > TIME_STOP:
                     ask = self._best(token)[1]
                     px, why = (min(fv_t, ask) if ask is not None else fv_t), "time_stop"
@@ -943,8 +960,12 @@ class FairBot:
         if o:
             same = o["token"] == want["token"] and o["side"] == want["side"] and o["why"] == want["why"]
             grew = want["side"] == "SELL" and want["shares"] > (o["shares"] - o["matched"]) + c["min_size"] - 1e-9
-            if same and abs(fv - o["fv0"]) < REFRESH_MOVE and not grew:
-                return  # (under 1.5c: the order keeps its place in the queue; under 1c it is never touched)
+            # (1.554, the owner's letter: against the quote, 0.8c and it goes at once (a sniper's spot is a second ahead);
+            #  in its favour, 1.5c, so it keeps its place in the queue. FV in the token's own terms)
+            move = (fv - o["fv0"]) * (1 if o["token"] == c["yes"] else -1)
+            against = -move if o["side"] == "BUY" else move
+            if same and against < ADVERSE_REFRESH and abs(move) < REFRESH_MOVE and not grew:
+                return
             if not self._cancel(key, now):
                 return
         self._place(c, slot, want, fv, now)
@@ -997,6 +1018,12 @@ class FairBot:
                 self._save(o)
                 return False
             self._live_read(key, o, now)
+        elif o["mode"] == "paper":  # (1.554, the owner's letter: a cancel takes a second live; a snipe in it still fills)
+            self.orders.pop(key, None)
+            self._x("DELETE FROM fairbot_orders WHERE id=?", (o["id"],))
+            o["status"], o["cancel_at"] = "cancelling", now + CANCEL_LATENCY
+            self.cancelling[o["id"]] = o
+            return True
         self._drop(key)
         return True
 
@@ -1175,27 +1202,56 @@ class FairBot:
     def day_of(ts):
         return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%d")
 
-    def unrealized(self):
+    def unrealized(self, mode=None):
         u = 0.0
-        for p in self.positions().values():
-            c = self._contract(p["cid"])
+        for p in self.positions(mode).values():
+            c = self._contract(p["cid"]) or p["contract"]
             if c:
                 u += p["shares"] * self._mark(c, p["token"], p) - p["cost"]
         return u
 
-    def day_pnl(self, now):
-        mode, day = self.mode, self.day_of(now)
+    def day_pnl(self, now, mode=None):
+        mode, day = mode or self.mode, self.day_of(now)
         start = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc).timestamp()
         realized = self._q("SELECT COALESCE(SUM(realized), 0), COUNT(*) FROM fairbot_trades WHERE mode=? AND ts>=?", (mode, start))[0]
-        u = self.unrealized()
+        u = self.unrealized(mode)
         r = self._q("SELECT unrealized_start FROM fairbot_daily_pnl WHERE day=? AND mode=?", (day, mode))
         u0 = r[0][0] if r else u
         total = self._q("SELECT COALESCE(SUM(realized), 0) FROM fairbot_trades WHERE mode=?", (mode,))[0][0]
         return {"day": day, "realized": realized[0], "trades": realized[1], "unrealized": u, "unrealized_start": u0,
                 "net": realized[0] + u - u0, "equity": self.bankroll + total + u, "total": total + u}
 
+    def _le_halted(self, now):
+        """(1.554) The live-equivalent book stopped for the rest of this UTC day: its own day went past -3%, as the live
+        bot would have tripped (and the owner set it going again the next morning)."""
+        h = self._get("le_halt")
+        return bool(h) and h.get("day") == self.day_of(now)
+
+    def _le_day(self, now):
+        """The live-equivalent book's day, kept as paper's, and its -3% marked (from then on that day it takes no fill)."""
+        d = self.day_pnl(now, LE)
+        self._x("INSERT INTO fairbot_daily_pnl (day, mode, realized, unrealized_start, unrealized_end, net, trades, equity) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day, mode) DO UPDATE SET realized=excluded.realized, "
+                "unrealized_end=excluded.unrealized_end, net=excluded.net, trades=excluded.trades, equity=excluded.equity",
+                (d["day"], LE, d["realized"], d["unrealized_start"], d["unrealized"], d["net"], d["trades"], d["equity"]))
+        if d["net"] < -DAILY_DD * self.bankroll and not self._le_halted(now):
+            self._put("le_halt", {"day": d["day"], "at": now, "net": round(d["net"], 2)})
+            days = self._get("le_dd_days", []) or []
+            if d["day"] not in days:
+                self._put("le_dd_days", (days + [d["day"]])[-60:])
+        return d
+
+    def live_equiv(self, now):
+        """(1.554, the owner's letter of 11.12) paper as the live bot would have had it: none of the fills after a day's -3%."""
+        d = self.day_pnl(now, LE)
+        n = self._q("SELECT COUNT(*) FROM fairbot_trades WHERE mode=? AND kind IN ('Maker', 'Taker')", (LE,))[0][0]
+        return {"pnl": round(d["total"], 2), "equity": round(d["equity"], 2), "today": round(d["net"], 2), "trades": n,
+                "halted_today": self._le_halted(now), "halt_days": self._get("le_dd_days", []) or []}
+
     def risk(self, now):
         d = self.day_pnl(now)
+        if self.mode == "paper":
+            self._le_day(now)
         self._x("INSERT INTO fairbot_daily_pnl (day, mode, realized, unrealized_start, unrealized_end, net, trades, equity) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day, mode) DO UPDATE SET realized=excluded.realized, "
                 "unrealized_end=excluded.unrealized_end, net=excluded.net, trades=excluded.trades, equity=excluded.equity",
@@ -1230,6 +1286,7 @@ class FairBot:
     def sync_fills(self, now):
         mode = self.mode
         if mode == "live":
+            self.cancelling.clear()
             for key, o in list(self.orders.items()):
                 if o["mode"] == "live":
                     self._live_read(key, o, now)
@@ -1254,31 +1311,41 @@ class FairBot:
             self._drop(key)
 
     def _paper_fills(self, now):
-        """A paper quote fills by the real market: a book that crossed its price (a seller came to it), or the real prints
-        at or through its price after it was sent, the queue ahead of it at its price first."""
+        """A paper quote fills by the real market: a book that crossed its price (a seller came to it), as deep as the
+        book crossed it, or the real prints at or through its price after it was sent, the queue ahead of it at its price
+        first. (1.554, the owner's letter of 11.12, no paper optimism: the queue shrinks only by the prints at its price,
+        never by the book's size leaving (it may have been behind us); a cross fills only the size that crossed, once;
+        a buy fills whole, as live would (the 60% is kept when an order is placed); a cancelled quote stays fillable for
+        CANCEL_LATENCY, by the prints in it, read when its market's turn comes.)"""
         mine = {k: o for k, o in self.orders.items() if o["mode"] == "paper"}
-        if not mine:
+        if not mine and not self.cancelling:
             return
         prints = {}
         if now - self._trades_at >= TRADES_EVERY:
             self._trades_at = now
-            todo = sorted({o["cid"] for o in mine.values()})
+            todo = sorted({o["cid"] for o in mine.values()} | {o["cid"] for o in self.cancelling.values()})
             k = self._rr % len(todo)
             self._rr += TRADES_PER_ROUND
             for cid in (todo[k:] + todo[:k])[:TRADES_PER_ROUND]:
                 try:
                     prints[cid] = self.http(f"{DATA}/trades?market={cid}&limit=100&takerOnly=true", timeout=10) or []
+                    self._prints_at[cid] = now
                 except Exception:
                     pass
-        for key, o in mine.items():
+        items = [(key, o, False) for key, o in mine.items()] + [(o["id"], o, True) for o in list(self.cancelling.values())]
+        for key, o, ghost in items:
             c = self._contract(o["cid"])
             if not c:
+                if ghost:
+                    self._let_go(o)
                 continue
             left = o["shares"] - o["matched"]
             got = 0.0
             for t in self._new_prints(o["cid"], prints.get(o["cid"]), o):
                 if left - got <= 1e-9:
                     break
+                if ghost and float(t.get("timestamp") or 0) > o["cancel_at"]:
+                    continue  # (after its cancel went through)
                 p, s = float(t.get("price") or 0), float(t.get("size") or 0)
                 if str(t.get("asset")) != o["token"]:
                     continue
@@ -1293,26 +1360,31 @@ class FairBot:
                     o["queue"] -= eat
                     s -= eat
                 got += min(s, left - got)
-            bid, ask = self._best(o["token"])
-            crossed = (o["side"] == "BUY" and ask is not None and ask <= o["price"] + 1e-9) or \
-                      (o["side"] == "SELL" and bid is not None and bid >= o["price"] - 1e-9)
-            if crossed and now - o["ts"] >= MAKER_LATENCY:
-                got = left
-            lv = (self.books.get(o["token"]) or {}).get("bids" if o["side"] == "BUY" else "asks") or []
-            o["queue"] = min(o["queue"], sum(s for p, s in lv if abs(p - o["price"]) < 1e-9))  # (those ahead who left)
+            if now - o["ts"] >= MAKER_LATENCY and (not ghost or now <= o["cancel_at"]):
+                opp = (self.books.get(o["token"]) or {}).get("asks" if o["side"] == "BUY" else "bids") or []
+                depth = sum(sz for px, sz in opp if (px <= o["price"] + 1e-9 if o["side"] == "BUY" else px >= o["price"] - 1e-9))
+                got += max(0.0, depth - (o.get("xdepth") or 0.0))  # (the size that crossed it since the last look)
+                o["xdepth"] = depth
+            got = min(got, left)
+            if got > 1e-9 and o["side"] == "SELL":
+                held = self._pos(o["token"], "paper")
+                got = min(got, held["shares"] if held else 0.0)
             if got > 1e-9:
-                if o["side"] == "SELL":
-                    held = self._pos(o["token"], "paper")
-                    got = min(got, held["shares"] if held else 0.0)
-                else:  # (1.540: the positions' cost never over 60% of the bankroll)
-                    room = MAX_OPEN_COST_FRAC * self.bankroll - self.open_cost()
-                    got = min(got, max(0.0, room) / o["price"]) if o["price"] > 0 else 0.0
                 self._fill(c, o["token"], o["side"], o["price"], got, "Maker", now, 0.0, None, self.fv.get(o["cid"]), mode="paper")
                 o["matched"] += got
-            if o["shares"] - o["matched"] <= 1e-6:
+            done = o["shares"] - o["matched"] <= 1e-6
+            if ghost:
+                if done or (now > o["cancel_at"] and (self._prints_at.get(o["cid"], 0) >= o["cancel_at"] + GHOST_SETTLE
+                                                      or now >= o["cancel_at"] + GHOST_MAX)):
+                    self._let_go(o)
+            elif done:
                 self._drop(key)
             else:
                 self._save(o)
+
+    def _let_go(self, o):
+        self.cancelling.pop(o["id"], None)
+        self.seen.pop((o["cid"], o["id"]), None)
 
     def _new_prints(self, cid, rows, o):
         if not rows:
@@ -1336,7 +1408,7 @@ class FairBot:
 
     # --- the resolution ---
     def settle(self, now):
-        for mode in ("paper", "live"):
+        for mode in ("paper", "live", LE):
             for p in list(self.positions(mode).values()):
                 c = p["contract"]
                 if not c or now < c.get("expiry", now + 1) + 300:
@@ -1566,7 +1638,13 @@ class FairBot:
             verdict = "go"
         else:
             verdict = "collecting"
-        return {"verdict": verdict, "since": since, "checks": checks, "stage1": STAGE1,
+        le = None
+        if self.mode == "paper":  # (1.554, the owner's letter: the raw paper P&L beside the live-equivalent one, shown only)
+            L = self.live_equiv(now)
+            le = dict(L, pnl_since=round(L["equity"] - float(self._get("gate_equity0") or 0.0), 2),
+                      pct=round((L["equity"] - float(self._get("gate_equity0") or 0.0)) / self.bankroll * 100, 2) if self.bankroll else None)
+        return {"verdict": verdict, "since": since, "checks": checks, "stage1": STAGE1, "raw_pnl": None if pnl is None else round(pnl, 2),
+                "live_equiv": le,
                 "rules": {"days": GATE_DAYS, "round_trips": GATE_ROUND_TRIPS, "pnl_pct": GATE_PNL_PCT, "dd_days": GATE_DD_DAYS}}
 
     # --- the controls ---
@@ -1678,12 +1756,15 @@ class FairBot:
                                  "cap": MAX_DEPLOYED_FRAC * B, "open_cap": MAX_OPEN_COST_FRAC * B},
                     "quoted_buys": len({k[1] for k in self.orders if k[0] == mode and self.orders[k]["side"] == "BUY"}),
                     "paper_since": self._get("paper_since"),
+                    "live_equiv": self.live_equiv(now) if mode == "paper" else None,
                     "taker": self.taker_card(now), "gate": self.paper_gate(now), "markouts": self.markout_summary(mode),
                     "resting": sum(1 for k in self.orders if k[0] == mode),
                     "markets": rows, "trades": closed, "fills": fills, "daily": daily,
                     "wallet": self._wallet(),
                     "last_error": self.last_error,
                     "rules": {"half_spread": HALF_SPREAD, "skew_cents": SKEW_CENTS, "refresh_move": REFRESH_MOVE,
+                              "adverse_refresh": ADVERSE_REFRESH, "cancel_latency_s": CANCEL_LATENCY,
+                              "total_net_delta": TOTAL_NET_DELTA,
                               "no_churn": NO_CHURN, "taker_min_edge": TAKER_MIN_EDGE, "exit_pad": EXIT_PAD,
                               "time_stop_h": TIME_STOP / 3600, "kelly": KELLY, "per_trade": PER_TRADE, "per_market": PER_MARKET,
                               "net_delta": NET_DELTA, "daily_dd": DAILY_DD, "spot_stale_s": SPOT_STALE, "poll_s": POLL,

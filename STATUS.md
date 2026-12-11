@@ -1,8 +1,20 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.553. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.554. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.554 (11.12.2026): the owner & advisor's letter of 11.12 (FairBot, paper): anti-snipe, fast exits, honest paper. FREEZE till 18.12
+- The letter: advisor/2026-12-11b-owner-advisor-to-team.md (with the team's notes). Tasks 1 and 3 were already in 1.553.
+- Task 2: markets 3-21 days out (was 1-30); the loop every 2 s (was 5); a quote replaced at once when FV moves 0.8c
+  against it (1.5c in its favour, as before); every position offered at FV + 0.5c (down to FV as it nears its market's
+  cap), min(FV, ask) after 6 hours (was FV + 2.5c for a maker's buy, 24 hours).
+- Task 4, paper without optimism: a cancel takes 1 s (a print in it still fills); the queue shrinks only by prints; a
+  crossed book fills only the size that crossed; no 60% cut of a fill; a live-equivalent book (`paper_le`) that takes no
+  fill after its day's -3%, its P&L beside the raw paper P&L on the gate card and in summary.json.
+- Task 5: the paper restarted at $600 (1.553's run kept as `paper@1554`); Mode B's card and the gate from the first pass.
+- **7-day freeze (the owner's rule):** no tuning of thresholds or parameters and no paper reset till the review on
+  18.12.2026 (09:00 Vienna, scheduled); only fixes of real crashes or broken feeds. Then the owner downloads the Neon ZIP.
 
 ## 1.553 (11.12.2026): the advisor's letter of 11.12 built in (FairBot, paper), and the brain's two fixes (the owner's yes to both)
 - FairBot (paper only), the advisor's three tasks (advisor/2026-12-11-advisor-to-team.md, with the team's notes):

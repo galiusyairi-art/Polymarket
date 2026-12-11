@@ -8324,6 +8324,8 @@ function fairRender(el) {
       ${ck(cv(GT.checks, "round_trips").ok, `לפחות ${GT.rules.round_trips} עסקאות סגורות: <b>${cv(GT.checks, "round_trips").v}</b>`)}
       ${ck(cv(GT.checks, "pnl_pct").ok, `רווח נטו מעל ${GT.rules.pnl_pct}% מהתיק: <b>${cv(GT.checks, "pnl_pct").v == null ? "–" : cv(GT.checks, "pnl_pct").v + "%"}</b> (${signedUsd(cv(GT.checks, "pnl_pct").usd)})`)}
       ${ck(cv(GT.checks, "dd_days").ok, `לכל היותר ${GT.rules.dd_days} יום שבו כסף אמיתי היה נעצר: <b>${cv(GT.checks, "dd_days").v}</b>`)}</ul>` : '<p class="muted" style="margin:0">מתחיל בסבב הראשון של 1.543.</p>'}
+    ${GT.live_equiv ? `<p class="muted" style="margin:8px 0 0">רווח נייר גולמי: <b>${signedUsd(GT.raw_pnl)}</b> · כמו בכסף אמיתי (בלי מילויים אחרי -3% ביום): <b>${signedUsd(GT.live_equiv.pnl_since)}</b>
+      (${GT.live_equiv.pct == null ? "–" : GT.live_equiv.pct + "%"}, ${GT.live_equiv.trades} מילויים${GT.live_equiv.halted_today ? ", נעצר להיום" : ""})</p>` : ""}
     ${S1 ? `<p class="muted" style="margin:8px 0 0">השלב הבא (רק באישור שלך, עוד לא בנוי): ${usd(S1.bankroll)} אמיתיים, מייקר בלבד, ${S1.max_quoted} שווקים, ונייר במקביל על אותם שווקים.
       עצירה: הפסד של ${usd(S1.kill_loss)}, או אחרי ${S1.kill_after_fills} מילויים פער markout מול הנייר מתחת ל-${S1.kill_gap_c}¢. הגדלה ל-${usd(S1.promote_to)}: אחרי ${S1.promote_after_fills} מילויים, רווח חיובי ופער קטן מ-${S1.promote_gap_c}¢.</p>` : ""}</div>` : "";
   setHtml(el, `${neonSubBar()}${ctl}${takerCard}${gateCard}${moCard}${table}${trades}${daily}`);

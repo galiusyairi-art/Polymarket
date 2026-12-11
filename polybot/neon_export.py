@@ -49,6 +49,11 @@ TIMELINE = """\
   spread under Deribit's smile (the old Phi(d2) kept as fv_naive); the caps count each position at max(cost, value)
   and a new cap of 25% of the bankroll on BTC + ETH + SOL together; the paper restarted at $600 (the old record kept
   as mode "paper@1553"), Mode B's card and the paper gate counting again from 1.553's first pass.
+- 11.12.2026, 1.554: the owner's letter of 11.12 (advisor/): quotes 3-21 days out, the loop every 2 s, a quote replaced
+  at once on 0.8c of FV against it (1.5c in its favour); every position offered at FV + 0.5c (down to FV as it grows),
+  min(FV, ask) after 6 h; paper without optimism (a cancel takes 1 s, the queue shrinks only by prints, a cross fills
+  only its depth, no 60% cut of a fill); the live-equivalent book (mode "paper_le": no fill after a day's -3%) beside
+  the raw paper P&L; the paper restarted at $600 (1.553's run kept as "paper@1554"). A 7-day freeze till 18.12.
 """
 
 
@@ -92,7 +97,7 @@ def _fairbot_results(F, now):
     cols = ("ts", "mode", "cid", "question", "coin", "outcome", "side", "kind", "entry_kind", "price", "shares", "usd", "fee",
             "fv", "entry", "realized")
     res = {}
-    for mode in ("paper", "live"):
+    for mode in ("paper", "live", "paper_le"):  # (1.554: paper_le, the live-equivalent book: no fill after a day's -3%)
         trades = [dict(zip(cols, r)) for r in F._q(f"SELECT {', '.join(cols)} FROM fairbot_trades WHERE mode=? ORDER BY ts", (mode,))]
         if not trades:
             continue
@@ -202,7 +207,11 @@ def build(engine, f, now=None):
     summary["strategy1_arb"] = s1
     try:
         st = F.state(now)
-        s2 = {"state": st, "results": _fairbot_results(F, now), "doc": fb_mod.__doc__}
+        s2 = {"state": st, "results": _fairbot_results(F, now), "doc": fb_mod.__doc__,
+              # (1.554, the owner's letter of 11.12: the raw paper P&L and the live-equivalent one, side by side)
+              "pnl": {"paper_raw": round(st.get("total_pnl") or 0.0, 2), "live_equiv_pnl": (st.get("live_equiv") or {}).get("pnl"),
+                      "live_equiv_trades": (st.get("live_equiv") or {}).get("trades"),
+                      "live_equiv_halt_days": (st.get("live_equiv") or {}).get("halt_days")}}
     except Exception as e:
         st = None
         s2 = {"error": f"{type(e).__name__}: {e}", "doc": fb_mod.__doc__}
