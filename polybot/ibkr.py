@@ -215,18 +215,79 @@ def yh(symbol):
     return str(symbol).replace(" ", "-")
 
 
+RADAR_BUFFER = 0.003  # (1.570) the entry's limit this far past the ask (a buy) / the bid (a sale): it fills at once
+
+
+def radar_limit(action, bid, ask):
+    """The trading mode's entry price: a marketable limit, RADAR_BUFFER past the ask for a buy, under the bid for a sale
+    (2 cents at least). Never a market parent: IBKR attaches a trailing stop only to a limit or a stop-limit parent
+    (Error 328, the mentor's gold entries of 03-04.12.2026), and the limit caps the slippage."""
+    if action == "BUY":
+        return px(ask + max(0.02, ask * RADAR_BUFFER))
+    return px(max(0.01, bid - max(0.02, bid * RADAR_BUFFER)))
+
+
+def radar_bracket(symbol, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price, next_id):
+    """The radar's trading mode's entry (1.570; the owner & advisor, 11.12.2026), not sent: a marketable limit for the
+    day (radar_limit), BUY for a long or SELL to open a short, and its exits as IBKR's own orders resting at the broker,
+    good till cancelled: the stop (a STP at stop_price, or IBKR's TRAIL stop_pct percent from the best price, starting at
+    stop_price) and the take-profit limit when given, the two in one OCA group of type 2 (a fill of one takes as many
+    shares off the other: never sold twice). Each carries orderRef "radar:SYM", the radar's own in IBKR's app and in its
+    fills. (parent, stop, target or None, the group's name)."""
+    from ib_async import LimitOrder
+    if action not in ("BUY", "SELL") or qty < 1 or not limit or limit <= 0:
+        raise ValueError("הוראה לא תקינה")
+    parent = LimitOrder(action, qty, px(limit), tif="DAY")
+    parent.orderId, parent.transmit = next_id(), False
+    out = "SELL" if action == "BUY" else "BUY"
+    oca = f"radar-{parent.orderId}"
+    st = radar_stop(out, qty, stop_kind, stop_pct, stop_price, oca)
+    st.orderId, st.parentId = next_id(), parent.orderId
+    target = None
+    if tp_price:
+        target = LimitOrder(out, qty, px(tp_price), tif="GTC", ocaGroup=oca, ocaType=2)
+        target.orderId, target.parentId = next_id(), parent.orderId
+    st.transmit = target is None
+    if target is not None:
+        target.transmit = True
+    for o in (parent, st, target):
+        if o is not None:
+            o.orderRef = f"radar:{symbol}"
+    return parent, st, target, oca
+
+
+def radar_stop(action, qty, kind, pct, price, oca=None):
+    """The radar's stop, not sent: STP at `price`, or ("trail") IBKR's TRAIL `pct` percent from the best price starting
+    at `price` (a percent only: no trailing amount beside it); good till cancelled, in the OCA group (type 2) when given."""
+    from ib_async import Order, StopOrder
+    if kind == "trail":
+        o = Order(action=action, totalQuantity=qty, orderType="TRAIL", trailingPercent=round(float(pct), 2),
+                  trailStopPrice=px(price), tif="GTC")
+    else:
+        o = StopOrder(action, qty, px(price), tif="GTC")
+    if oca:
+        o.ocaGroup, o.ocaType = oca, 2
+    return o
+
+
+class NotSent(TimeoutError):
+    """(1.570) A call that never started (its caller gave up first): nothing of it reached IBKR."""
+
+
 class OrderRefused(Exception):
     """IBKR refused an order just sent, or doesn't know the stock: its own reason, in the message."""
 
 
 class IbGateway:
     """The calls to IB Gateway. Each returns plain values (no library objects leave this class)."""
+    client_id = CLIENT_ID  # (each instance's own, set in __init__)
 
     def __init__(self, host=None, port=None, client_id=CLIENT_ID):
         self.host = host or default_host()
         self.port = int(port or os.environ.get("IBKR_PORT") or PORT)
         self.client_id = client_id
         self._q = queue.Queue()
+        self._box_lock = threading.Lock()
         self._thread = None
         self.ib = None
         self._pnl = set()  # accounts whose daily profit IBKR streams to us (reqPnL)
@@ -248,23 +309,35 @@ class IbGateway:
                 except Exception:
                     pass
                 continue
-            if box.get("abandoned"):  # (its caller gave up on it: never run late, 27.11.2026)
-                box["done"].set()
-                continue
+            with self._box_lock:
+                if box.get("abandoned"):  # (its caller gave up on it: never run late, 27.11.2026)
+                    box["done"].set()
+                    continue
+                box["started"].set()
             try:
                 box["result"] = fn(self.ib)
             except Exception as e:
                 box["error"] = e
             box["done"].set()
 
-    def call(self, fn, timeout=40):
+    def call(self, fn, timeout=40, queued=None):
+        """fn(ib) run on the connection's own thread, its answer. queued (1.570, the radar's orders): the seconds it may
+        wait behind other calls before it starts; not started by then it never runs (NotSent: nothing reached IBKR), and
+        `timeout` counts from its start (a TimeoutError after that: what reached IBKR isn't known)."""
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True, name="ibkr")
             self._thread.start()
-        box = {"done": threading.Event()}
+        box = {"done": threading.Event(), "started": threading.Event()}
         self._q.put((fn, box))
+        if queued is not None:
+            box["started"].wait(queued)
+            with self._box_lock:
+                if not box["started"].is_set():
+                    box["abandoned"] = True
+                    raise NotSent("IB Gateway was busy: the order wasn't sent")
         if not box["done"].wait(timeout):
-            box["abandoned"] = True
+            with self._box_lock:
+                box["abandoned"] = True
             raise TimeoutError("IB Gateway didn't answer")
         if "error" in box:
             raise box["error"]
@@ -402,7 +475,8 @@ class IbGateway:
             out = {}
             for f in ib.reqExecutions():
                 e = f.execution
-                if e.side != side or (only is not None and int(getattr(e, "orderId", 0) or 0) not in only):
+                if e.side != side or (only is not None and (int(getattr(e, "orderId", 0) or 0) not in only
+                                                             or getattr(e, "clientId", 0) not in (self.client_id, 0, None))):
                     continue
                 sym = yh(f.contract.symbol)
                 sh, px = out.get(sym, (0.0, 0.0))
@@ -737,12 +811,22 @@ class IbGateway:
                     return None, None
                 p = t.last if t.last is not None and not math.isnan(t.last) and t.last > 0 else None
                 return p, (t.time.timestamp() if p and t.time else None)
+
+            def side(t, k):
+                """(the best bid or ask now, real time only: IBKR's NBBO, the trading mode's prices; 1.570)"""
+                if t is None or getattr(t, "marketDataType", None) != 1:
+                    return None
+                v = getattr(t, k, None)
+                return float(v) if v is not None and not math.isnan(v) and v > 0 else None
             out = {}
             for k, x in getattr(self, "_radar", {}).items():
-                last, at = tick(x.get("ticker"))
+                t = x.get("ticker")
+                last, at = tick(t)
                 out[k[0]] = {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
                                        float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
-                             "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last, "last_at": at}
+                             "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last, "last_at": at,
+                             "bid": side(t, "bid"), "ask": side(t, "ask"),
+                             "quote_at": t.time.timestamp() if t is not None and getattr(t, "time", None) and side(t, "bid") else None}
             return out
         return self.call(go, timeout=20)
 
@@ -781,6 +865,329 @@ class IbGateway:
             return ib.run(all_())
         return self.call(go, timeout=150)
 
+    # ---------- the radar's trading mode (radar_trade.py, 1.570): on the radar's own connection (client id 9) ----------
+    # (only orders this connection placed, with orderRef "radar:SYM", are ever changed or cancelled here: matched by their
+    #  id, this client id and that ref together. reqAllOpenOrders puts other clients' orders in the same list, and order
+    #  ids are each client's own: an id alone could name Atlas' order)
+    LIVE_ST = ("PreSubmitted", "Submitted", "PendingSubmit", "ApiPending", "PendingCancel", "ValidationError")
+    # (ValidationError: ib_async's state for an order IBKR warned about, or whose change it refused: it still rests)
+
+    def accounts(self):
+        return self.call(lambda ib: list(ib.managedAccounts()), timeout=15)
+
+    def match_symbols(self, pattern):
+        """IBKR's stocks matching what was typed (reqMatchingSymbols): [{"symbol", "name", "exchange"}], US stocks in
+        dollars only."""
+        def go(ib):
+            out = []
+            for d in ib.reqMatchingSymbols(str(pattern)) or []:
+                c = d.contract
+                if getattr(c, "secType", "") != "STK" or getattr(c, "currency", "") != "USD":
+                    continue
+                out.append({"symbol": yh(c.symbol), "name": getattr(c, "description", "") or "",
+                            "exchange": getattr(c, "primaryExchange", "") or getattr(c, "exchange", "")})
+            return out
+        return self.call(go, timeout=20)
+
+    def _radar_own(self, ib, symbol, live_only=True):
+        ref = f"radar:{symbol}"
+        out = []
+        for t in ib.openTrades() if live_only else ib.trades():
+            o = t.order
+            if getattr(o, "orderRef", "") != ref or getattr(o, "clientId", None) != self.client_id or not (o.orderId or 0) > 0:
+                continue
+            if live_only and (getattr(t.orderStatus, "status", "") or "") not in self.LIVE_ST:
+                continue
+            out.append(t)
+        return out
+
+    @staticmethod
+    def _radar_leg(t):
+        o, st = t.order, t.orderStatus
+        num = lambda v: None if v is None or v != v or abs(v) > 1e300 else float(v)
+        return {"id": o.orderId, "type": o.orderType, "action": o.action, "qty": float(o.totalQuantity),
+                "aux": num(getattr(o, "auxPrice", None)), "lmt": num(getattr(o, "lmtPrice", None)),
+                "trail_pct": num(getattr(o, "trailingPercent", None)), "trail_stop": num(getattr(o, "trailStopPrice", None)),
+                "oca": getattr(o, "ocaGroup", "") or "", "parent": getattr(o, "parentId", 0) or 0,
+                "status": getattr(st, "status", "") or "", "filled": float(getattr(st, "filled", 0) or 0)}
+
+    def radar_book(self, symbol, others=False):
+        """A symbol as the trading mode sees it: the account's position in it {"shares", "avg"} (all books'), this
+        connection's own live orders on it, its own fills today ({"exec", "order", "side", "shares", "price", "time"}),
+        and with others: how many live orders other programs (Atlas, the mentor, IBKR's app) have on it, from IBKR's
+        answer now (reqAllOpenOrders alone: a non-master client hears nothing more of another's order, so the copy it
+        kept from an earlier answer would stay "live" after it was cancelled)."""
+        def go(ib):
+            pos = [p for p in ib.positions() if yh(p.contract.symbol) == symbol and p.position]
+            shares = sum(float(p.position) for p in pos)
+            avg = (sum(float(p.position) * float(p.avgCost) for p in pos) / shares) if shares else None
+            legs = [self._radar_leg(t) for t in self._radar_own(ib, symbol)]
+            ref = f"radar:{symbol}"
+            fills = []
+            for f in ib.fills():
+                e = f.execution
+                if getattr(e, "orderRef", "") == ref and yh(f.contract.symbol) == symbol:
+                    fills.append({"exec": e.execId, "order": e.orderId, "side": e.side, "shares": float(e.shares),
+                                  "price": float(e.price), "time": f.time.timestamp() if getattr(f, "time", None) else None})
+            n_others = None
+            if others:
+                try:
+                    now_ = ib.reqAllOpenOrders()
+                except Exception as e:
+                    log.warning("IBKR all open orders (radar): %s", e)
+                    now_ = None
+                if now_ is not None:
+                    n_others = sum(1 for t in now_ if yh(t.contract.symbol) == symbol
+                                   and getattr(t.order, "clientId", None) != self.client_id
+                                   and (getattr(getattr(t, "orderStatus", None), "status", "Submitted") or "Submitted") in self.LIVE_ST)
+            return {"shares": shares, "avg": avg, "legs": legs, "fills": fills, "others": n_others}
+        return self.call(go, timeout=30)
+
+    @staticmethod
+    def _await_fill(ib, t, qty, seconds):
+        for _ in range(int(seconds / 0.25)):
+            if float(getattr(t.orderStatus, "filled", 0) or 0) >= qty - 1e-9:
+                break
+            if (getattr(t.orderStatus, "status", "") or "") in IbGateway.DEAD:
+                break
+            ib.sleep(0.25)
+        st = t.orderStatus
+        return float(getattr(st, "filled", 0) or 0), (float(getattr(st, "avgFillPrice", 0) or 0) or None)
+
+    def _settle(self, ib, t, seconds=3.0):
+        """(ib's thread) An order whose answer came back mixed: waited for till it is done (filled or dead), its fill now."""
+        for _ in range(int(seconds / 0.25)):
+            if (getattr(t.orderStatus, "status", "") or "") in self.DEAD + ("Filled",):
+                break
+            ib.sleep(0.25)
+        return float(getattr(t.orderStatus, "filled", 0) or 0)
+
+    def _radar_lone_stop(self, ib, c, symbol, action, qty, kind, pct, price, oca):
+        """(ib's thread) A stop placed alone on shares that came in without theirs: (its order, None) or (None, why)."""
+        try:
+            o = radar_stop(action, qty, kind, pct, price, oca)
+            o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
+            self.await_answer(ib, [ib.placeOrder(c, o)], ["הסטופ"])
+            return o, None
+        except Exception as e:
+            return None, str(e)
+
+    def radar_enter(self, symbol, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price, wait=8.0):
+        """The trading mode's entry: radar_bracket sent, IBKR's answer checked (await_answer: a refused entry leaves
+        nothing resting), its fill waited for, and what of the limit didn't fill in `wait` seconds cancelled (its legs
+        then cover what filled: the trading mode resizes them). Whenever shares came in and the stop isn't live (refused,
+        at once or a moment later), a stop is placed again alone on them (never a position without one), and "warn"
+        says so. {"parent", "stop", "target", "oca", "filled", "avg", "status", "confirmed", "note", "warn"}."""
+        def go(ib):
+            from ib_async import Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            if not getattr(c, "conId", 0):
+                raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
+            parent, st, target, oca = radar_bracket(symbol, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price,
+                                                    ib.client.getReqId)
+            legs = [st] + ([target] if target else [])
+            trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
+            out = "SELL" if action == "BUY" else "BUY"
+            dead = lambda t: (getattr(t.orderStatus, "status", "") or "") in self.DEAD
+            warn = None
+            try:
+                got = self.await_answer(ib, trades, ["הכניסה", "הסטופ", "הטייק פרופיט"])
+            except OrderRefused as e:
+                # (a refusal can race the fill: the entry waited for till it is done before it is called refused)
+                if not self._settle(ib, trades[0]):
+                    raise
+                got = {"status": getattr(trades[0].orderStatus, "status", "") or "", "confirmed": True, "note": str(e)}
+                warn = str(e)
+            filled, avg = self._await_fill(ib, trades[0], qty, wait)
+            if filled < qty - 1e-9 and not dead(trades[0]) and (getattr(trades[0].orderStatus, "status", "") or "") != "Filled":
+                try:  # (the rest of the limit: not left to fill later, unseen)
+                    ib.cancelOrder(parent)
+                except Exception:
+                    pass
+                filled = self._settle(ib, trades[0])
+                avg = float(getattr(trades[0].orderStatus, "avgFillPrice", 0) or 0) or avg
+                ib.sleep(1.0)  # (what IBKR does with the legs of a parent cancelled part filled: seen before they're judged)
+            if filled and dead(trades[1]):
+                o, why = self._radar_lone_stop(ib, c, symbol, out, filled, stop_kind, stop_pct, stop_price, oca)
+                st = o
+                warn = (warn + ". " if warn else "הסטופ נדחה אחרי שהכניסה התמלאה. ") + (
+                    "סטופ חדש הוצב לבד על המניות שנכנסו" if o is not None
+                    else f"גם סטופ לבד נכשל ({why}): הפוזיציה בלי סטופ באינטראקטיב, לסגור או להציב ידנית")
+            if target is not None and dead(trades[-1]):
+                target = None
+            return {"parent": parent.orderId, "stop": st.orderId if st is not None else None,
+                    "target": target.orderId if target is not None else None, "oca": oca, "filled": filled, "avg": avg,
+                    "warn": warn, **got}
+        return self.call(go, timeout=60, queued=20)
+
+    def _radar_modify_in(self, ib, symbol, order_id, seconds, fields):
+        """(ib's thread) One of this connection's own radar orders changed, then IBKR's answer: (True, "") or (False, why).
+        Sent with transmit on (a bracket's stop was built with it off: a change sent so would wait at the gateway, never
+        reaching IBKR); a trailing stop's a percent only, never a trailing amount beside it."""
+        t = next((t for t in self._radar_own(ib, symbol) if t.order.orderId == order_id), None)
+        if t is None:
+            return False, "ההוראה כבר לא ממתינה באינטראקטיב"
+        import copy
+        n0 = len(getattr(t, "log", None) or [])
+        o = copy.copy(t.order)  # (a copy: the order as it rests stays in t.order until IBKR echoes the change)
+        for k, v in fields.items():
+            setattr(o, k, v if k == "totalQuantity" or not isinstance(v, float) else (round(v, 2) if k == "trailingPercent" else px(v)))
+        o.transmit = True
+        if o.orderType == "TRAIL" and getattr(o, "trailingPercent", None):
+            from ib_async.util import UNSET_DOUBLE
+            o.auxPrice = UNSET_DOUBLE
+        ib.placeOrder(t.contract, o)
+        for _ in range(int(seconds / 0.5)):
+            ib.sleep(0.5)
+            new = (getattr(t, "log", None) or [])[n0:]
+            bad = [e for e in new if getattr(e, "errorCode", 0) and not 2000 <= e.errorCode < 3000 and e.errorCode != 399]
+            if bad or (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
+                # (ib_async marks an order whose change was refused cancelled, though it still rests as it was: IBKR's
+                #  own list read again before anything is said of it)
+                try:
+                    ib.reqOpenOrders()
+                except Exception:
+                    pass
+                return False, (getattr(bad[-1], "message", "") or f"Error {bad[-1].errorCode}") if bad else "אינטראקטיב לא אישרה את השינוי"
+        return True, ""
+
+    def radar_modify(self, symbol, order_id, seconds=3.0, **fields):
+        """A resting radar order of this connection changed (a stop's auxPrice, a trailing stop's trailingPercent and
+        trailStopPrice, a take-profit's lmtPrice, the legs' totalQuantity): {"ok", "why"}."""
+        def go(ib):
+            ok, why = self._radar_modify_in(ib, symbol, order_id, seconds, fields)
+            return {"ok": ok, "why": why}
+        return self.call(go, timeout=20, queued=20)
+
+    def radar_add(self, symbol, action, qty, limit, position, legs, wait=8.0):
+        """More shares in the radar's position: a marketable limit for the day the same way (what of it didn't fill in
+        `wait` seconds cancelled), then, once shares came in, the position's own stop and take-profit (legs: {order id:
+        extra fields, e.g. a trailing stop's starting price now}) resized to what they have filled plus the position now
+        (`position`, before the add, plus what the add filled). {"id", "filled", "avg", "resized", "failed", ...}."""
+        def go(ib):
+            from ib_async import LimitOrder, Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            if not getattr(c, "conId", 0):
+                raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
+            o = LimitOrder(action, qty, px(limit), tif="DAY")
+            o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
+            t = ib.placeOrder(c, o)
+            got = self.await_answer(ib, [t], ["ההוספה"])
+            filled, avg = self._await_fill(ib, t, qty, wait)
+            if filled < qty - 1e-9 and (getattr(t.orderStatus, "status", "") or "") not in self.DEAD + ("Filled",):
+                try:
+                    ib.cancelOrder(o)
+                except Exception:
+                    pass
+                filled = self._settle(ib, t)
+                avg = float(getattr(t.orderStatus, "avgFillPrice", 0) or 0) or avg
+            resized, failed = [], []
+            if filled:
+                for leg in self._radar_own(ib, symbol):
+                    if leg.order.orderId not in legs:
+                        continue
+                    done = float(getattr(leg.orderStatus, "filled", 0) or 0)
+                    ok, why = self._radar_modify_in(ib, symbol, leg.order.orderId, 3.0,
+                                                    dict(legs[leg.order.orderId] or {}, totalQuantity=done + position + filled))
+                    (resized.append(leg.order.orderId) if ok else failed.append((leg.order.orderId, why)))
+            return {"id": o.orderId, "filled": filled, "avg": avg, "resized": resized, "failed": failed, **got}
+        return self.call(go, timeout=60, queued=20)
+
+    def radar_close(self, symbol, action, qty, oca=None, restore=None, wait=8.0):
+        """The radar's position closed: the exact `qty` at the market for the day, in the position's OCA group (type 2:
+        as it fills IBKR takes as many shares off the stop and the target, so nothing can sell twice, and the stop rests
+        till then: a close not filled never leaves the position bare); then whatever of its stop and target still rests
+        is cancelled, and that confirmed. Should IBKR refuse the market order in the group (its OCA rules), the other way:
+        the stop and the target cancelled first and that confirmed, then the market order alone; refused too, the stop
+        placed again (restore: {"kind", "pct", "price"}). {"id", "filled", "avg", "cancelled", "left", "way", ...}."""
+        def go(ib):
+            from ib_async import MarketOrder, Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            if not getattr(c, "conId", 0):
+                raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
+            done_ = lambda x: (getattr(x.orderStatus, "status", "") or "") in self.DEAD + ("Filled",)
+
+            def cancel_legs(skip):
+                legs = [x for x in self._radar_own(ib, symbol) if x.order.orderId != skip]
+                for x in legs:
+                    try:
+                        ib.cancelOrder(x.order)
+                    except Exception:
+                        pass
+                for _ in range(16):
+                    if all(done_(x) for x in legs):
+                        break
+                    ib.sleep(0.25)
+                return ([x.order.orderId for x in legs if done_(x)], [x.order.orderId for x in legs if not done_(x)])
+
+            def market(in_oca):
+                o = MarketOrder(action, qty, tif="DAY")
+                o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
+                if in_oca and oca:
+                    o.ocaGroup, o.ocaType = oca, 2
+                t = ib.placeOrder(c, o)
+                return o, t, self.await_answer(ib, [t], ["הסגירה"])
+
+            way = "oca"
+            try:
+                o, t, got = market(True)
+            except OrderRefused as e:
+                if not oca:
+                    raise
+                way = "cancel-first"
+                cancelled, left = cancel_legs(None)
+                if left:
+                    raise OrderRefused(f"הסגירה בקבוצת ה-OCA נדחתה ({e}), וביטול הסטופ לא אושר: לא נשלחה סגירה")
+                try:
+                    o, t, got = market(False)
+                except OrderRefused as e2:
+                    warn = ""
+                    if restore:
+                        so, why = self._radar_lone_stop(ib, c, symbol, action, qty, restore["kind"], restore.get("pct"), restore["price"], oca)
+                        warn = " · הסטופ הוצב מחדש" if so is not None else f" · גם הצבת הסטופ מחדש נכשלה ({why}): הפוזיציה בלי סטופ"
+                    raise OrderRefused(f"הסגירה נדחתה: {e2}{warn}")
+            filled, avg = self._await_fill(ib, t, qty, wait)
+            cancelled, left = [], []
+            if filled >= qty - 1e-9:
+                cancelled, left = cancel_legs(o.orderId)
+            return {"id": o.orderId, "filled": filled, "avg": avg, "cancelled": cancelled, "left": left, "way": way, **got}
+        return self.call(go, timeout=60, queued=20)
+
+    def radar_place_leg(self, symbol, kind, action, qty, price, oca, stop_kind=None, stop_pct=None):
+        """A leg added to the radar's position (its take-profit, kind "tp", or its stop, kind "stop"), in its OCA group,
+        IBKR's answer checked. Its order id."""
+        def go(ib):
+            from ib_async import LimitOrder, Stock
+            c = Stock(ib_sym(symbol), "SMART", "USD")
+            ib.qualifyContracts(c)
+            if kind == "tp":
+                o = LimitOrder(action, qty, px(price), tif="GTC")
+                if oca:
+                    o.ocaGroup, o.ocaType = oca, 2
+            else:
+                o = radar_stop(action, qty, stop_kind, stop_pct, price, oca)
+            o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
+            self.await_answer(ib, [ib.placeOrder(c, o)], ["הטייק פרופיט" if kind == "tp" else "הסטופ"])
+            return o.orderId
+        return self.call(go, timeout=20, queued=20)
+
+    def radar_cancel(self, symbol, order_id):
+        """One of this connection's own radar orders cancelled, confirmed: True when IBKR took the cancel."""
+        def go(ib):
+            t = next((t for t in self._radar_own(ib, symbol) if t.order.orderId == order_id), None)
+            if t is None:
+                return False
+            ib.cancelOrder(t.order)
+            for _ in range(12):
+                if (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
+                    return True
+                ib.sleep(0.25)
+            return (getattr(t.orderStatus, "status", "") or "") in self.DEAD
+        return self.call(go, timeout=20)
+
     def _drop(self, ib, symbol):
         s = self._live.pop(symbol, None)
         if not s:
@@ -802,7 +1209,7 @@ class IbGateway:
         """Change a resting order (its lmtPrice / auxPrice); False when it no longer rests."""
         def go(ib):
             for t in ib.openTrades():
-                if t.order.orderId == order_id:
+                if t.order.orderId == order_id and getattr(t.order, "clientId", 0) in (self.client_id, 0, None):  # (1.570: not another client's, the radar's: ids are each client's own)
                     for k, v in fields.items():
                         setattr(t.order, k, round(v, 2) if isinstance(v, float) else v)
                     ib.placeOrder(t.contract, t.order)
@@ -815,7 +1222,7 @@ class IbGateway:
         on the order after it, not a 2xxx notice); the order is then as it was."""
         def go(ib):
             for t in ib.openTrades():
-                if t.order.orderId == order_id:
+                if t.order.orderId == order_id and getattr(t.order, "clientId", 0) in (self.client_id, 0, None):  # (1.570: not another client's, the radar's: ids are each client's own)
                     n0 = len(getattr(t, "log", None) or [])
                     for k, v in fields.items():
                         setattr(t.order, k, round(v, 2) if isinstance(v, float) else v)
@@ -834,7 +1241,7 @@ class IbGateway:
     def cancel(self, order_id):
         def go(ib):
             for t in ib.openTrades():
-                if t.order.orderId == order_id:
+                if t.order.orderId == order_id and getattr(t.order, "clientId", 0) in (self.client_id, 0, None):  # (1.570: not another client's, the radar's: ids are each client's own)
                     ib.cancelOrder(t.order)
                     return True
             return False

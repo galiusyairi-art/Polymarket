@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from .marketdays import close_hm, in_session, is_trading_day, next_trading_day, prev_trading_day
-from . import backfill, big4, deepreview, radar, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
+from . import backfill, big4, deepreview, radar, radar_trade, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
 
 log = logging.getLogger("polybot")
 NY = ZoneInfo("America/New_York")
@@ -166,8 +166,10 @@ class Atlas:
         self._lab_run_lock = threading.Lock()
         # (the four: TQQQ, BITX, SNDK, PLTR on one-minute bars, its own book and tab; the owner, 23.11.2026: big4.py)
         self.big4 = big4.Big4(self, os.path.join(os.path.dirname(os.path.abspath(self.store.path)), "atlas_big4"))
-        # (the floor & ceiling radar of the Big 4 tab: four live charts, decision support only, no orders; 11.12.2026)
+        # (the floor & ceiling radar of the Big 4 tab: its watchlist's live charts; 11.12.2026. Its trading mode (1.570):
+        #  the owner's own entries from a chart, on the radar's own IBKR connection, radar_trade.py)
         self.radar = radar.Radar(self)
+        self.radar.trade = radar_trade.RadarTrade(self, self.radar)
         self.backfill = backfill.Backfill(self)  # (years of IBKR's minute bars, at night: the owner, 09.11.2026)
         self._lab_busy = False
         self._streaks_busy = False
@@ -3401,7 +3403,9 @@ class Atlas:
         if any(o.get("strategy") == "mentor" and o.get("symbol") == sym and o.get("status") in ("sent", "open")
                and o.get("mode", "paper") == mode for o in orders.values()):
             return f"יש עסקה של המנטור ב-{sym} (נשלחה / פתוחה): ספר אחר לא נכנס לידה (אותו חשבון)"
-        return None
+        # (1.570: the radar's trading mode is a book too: nothing of Atlas' beside its open trade in the symbol)
+        rt = getattr(getattr(self, "radar", None), "trade", None)
+        return rt.holds(sym) if rt is not None else None
 
     def _live_guard(self, acc, orders, now):
         """Why real money takes no new trade at the next open (None: it can): the owner's open limit. (The daily loss is

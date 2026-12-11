@@ -1,8 +1,75 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.569. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.570. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.570 (11.12.2026): the radar's watchlist and its trading mode (the owner & advisor's letter #2)
+- The watchlist: 1 to 12 symbols. "+ הוסף מניה" searches IBKR (reqMatchingSymbols) and adds only a US stock that IBKR
+  knows by exactly that symbol. "ניהול מניות" removes one: its chart, its saved place and IBKR's lines for it (its minutes
+  and its quote) go. A position in it is never closed from there; with one open the owner confirms first. A symbol with
+  the trading mode's own trade open can't be removed until that trade is closed.
+- A new mark makes its card's frame flash blue for 9 seconds (the owner, 11.12). The radar's times are Vienna's; a
+  session's days are still New York's. The ticket's floating button is hidden on this tab.
+- Trading mode ("מצב מסחר" on each card): the chart full width with IBKR's live Bid/Ask, LIVE or PAPER, the position
+  banner (side, shares, average entry, unrealized $ and %), and the ticket: size in dollars or shares (½ / 1 / 2 units of
+  $5,000, or a custom amount with its equivalent), a trailing or static stop of 1/2/3/5%, a take-profit of none/1/2/3/5/10%.
+- The orders, all on the radar's own IBKR connection (client 9), each with orderRef "radar:SYM":
+  - entry: a marketable limit for the day (0.3% past the ask for a buy, under the bid for a sale, 2 cents at least),
+    never a market order: IBKR attaches a trailing stop only to a limit parent (Error 328, the mentor's lesson of 1.510).
+    Its stop (STP, or IBKR's native TRAIL by a percent) and its take-profit (LMT) are children in one OCA group of type 2,
+    good till cancelled. Whatever of the limit hasn't filled after 8 seconds is cancelled, and the legs are resized to
+    what filled. A stop refused after the entry filled is placed again alone, and the owner is told.
+  - add: a marketable limit the same way, then the position's own stop and take-profit (by their ids) resized.
+  - close: the exact shares at the market, in the position's OCA group, then what still rests of the stop and the target
+    is cancelled and confirmed. If IBKR refuses the market order in the group: the stop and the target are cancelled first
+    (confirmed), then a plain market order is sent; if that is refused too, the stop is placed again.
+  - the stop and take-profit lines are dragged on the chart (6px at least, and a confirmation always on LIVE): a static
+    stop's price (0.1% from the bid/ask at least), a trailing stop kept a trail (its percent from the price now, 0.1-25%,
+    wider than the spread, and its starting price), the take-profit's limit. Each change is sent with transmit on and, for
+    a trail, its percent only. If IBKR refuses it, the order stays as it was and the line goes back, with the reason.
+  - the stop is placed from the side it sells at (2% under the bid for a long, over the ask for a short), and must be
+    farther than the spread.
+- Never sent as an entry or an add: outside the regular session (with the early closes: 24.12 closes at 13:00); without
+  a live IBKR bid/ask, fresh and agreeing with the chart's price (within 0.3% of the mid, spread at most 1%); above the
+  order cap ($25,000, checked at the limit price); a short IBKR doesn't lend easily (shortable tick above 2.5); beside a
+  position in the account that wasn't opened here, another program's live orders in the symbol, or Atlas's / the
+  mentor's record sent or open in it; a second order while one is on its way; with the account not the kind Atlas is set
+  to. A confirmation dialog before each order (on by default; always on LIVE).
+- The exits (dragging a line, the target, the close) are never blocked by the entry checks (the trading mode turned off,
+  another program's orders, the symbol off the watchlist). They need only: the trade is the radar's, in the account logged
+  in now, with its shares there in its direction. The close also needs the regular session.
+- A trade belongs to its account: logged into another one (paper ↔ live), it isn't seen, touched or counted, and the
+  accounts are read again before every order.
+- An order whose answer never came (the gateway slow): the trade stays "sending". Nothing more is sent on the symbol for
+  90 seconds, and the owner is told the outcome isn't known. If nothing filled or rests after 2 minutes, the trade is
+  cancelled. An order that never started (the gateway busy for 20 seconds) never runs, and is "refused".
+- Shares that leave the account outside the radar (IBKR's app, another program), seen 3 checks running over 10 seconds:
+  - fewer shares: the trade is cut to the account's, and its legs are resized;
+  - none: the stop and the target are cancelled, and the trade is written "closed_outside".
+  - Orders a closed trade left resting are cancelled in the next minutes.
+  - "שחרור העסקה" (shown when a trade is blocked or has no stop) cancels the radar's orders on the symbol and lets the
+    trade go; the shares stay as they are.
+- The legs are resized only to what is left to fill of them (never the entry or a close), never above the account's
+  shares, and not while an entry, an add or a close is still working. A trailing stop resized starts from where it stands.
+  Each IBKR execution is counted once, its corrections too.
+- Atlas's books (Atlas, its buttons, the four, the live lab) and the mentor stay out of a symbol while the trading mode's
+  trade is open in it (mentor_holds extended; the mentor's own entry asks too).
+- A safety narrowing in Atlas's own order code (for the owner): Atlas's modify / modify_checked / cancel, and its count of
+  a trade's own sales, touch only orders of its own connection (client 7, or the app's 0), never the radar's (client 9);
+  order ids are each connection's own, so the same number could have named the radar's stop.
+- The reviews (11.12.2026, an IBKR expert and a chaos researcher) found the market parent (Error 328), a change held at
+  the gateway (transmit off), the timeout that wrote an entry refused, the ledger not tied to its account, shares closed
+  outside leaving the stops orphaned, and the mentor not asking: all fixed above, and tested with IBKR mocked.
+- To check on the PAPER account before real money (not tested against IBKR itself yet): a trailing stop under the limit
+  entry; dragging the stop with a take-profit present; an add's resize of a trailing stop that has moved; the close joining
+  the OCA group; cancelling the take-profit leaves the stop. For a $25k order, IBKR Gateway's "Bypass Order Precautions
+  for API Orders" may be needed (Error 383 otherwise).
+- The ledger: radar_trades in Atlas's store: each trade's entry, adds and exits with their fills (by IBKR's execution id,
+  each once), the stop and take-profit asked and moved, and the radar's floor or ceiling within the last 3 bars of the
+  chart looked at. Read only: `view=radar_trades`. `view=radar` now also has each symbol's bid, ask and the price check.
+- The screenshot's PLTR 628.77 / TQQQ 119.84 (1.567's report) were the synthetic demo data of the screenshot harness, not
+  IBKR's prices.
 
 ## 1.569 (11.12.2026): the radar's forming minute moves every few seconds; a mark locks on IBKR's final bar
 - Measured live after 1.568: IBKR's keepUpToDate 1-minute bars move only every ~25 seconds, which would have made the

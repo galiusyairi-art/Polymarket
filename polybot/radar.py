@@ -22,7 +22,7 @@ import time
 import urllib.request
 
 from . import floor_ceiling_detector as fcd
-from .marketdays import is_trading_day
+from .marketdays import close_hm, is_trading_day
 
 log = logging.getLogger("polybot")
 
@@ -46,6 +46,7 @@ STALE_AFTER = 30  # seconds without a move from IBKR, in the session: STALE
 OPEN_M, CLOSE_M = 570, 960  # 9:30 and 16:00 New York
 PRE_M, POST_M = 240, 1200  # 4:00 and 20:00
 SYM_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+MAX_SYMBOLS = 12  # (1.570: the watchlist's most)
 
 
 def ny(ts):
@@ -106,9 +107,11 @@ def session_state(now, ext=False):
     if d.weekday() >= 5 or not is_trading_day(d.date()):
         return "closed"
     m = d.hour * 60 + d.minute
-    if OPEN_M <= m < CLOSE_M:
+    h, mm = close_hm(d.date())  # (1.570: the early closes, 13:00 on 24.12 and the like)
+    end = min(CLOSE_M, h * 60 + mm)
+    if OPEN_M <= m < end:
         return "open"
-    if ext and (PRE_M <= m < OPEN_M or CLOSE_M <= m < POST_M):
+    if ext and (PRE_M <= m < OPEN_M or end <= m < POST_M):
         return "ext"
     return "closed"
 
@@ -150,6 +153,29 @@ def with_last(bars, last, at, ext=False):
     return bars
 
 
+PARITY_TOL = 0.003  # (1.570) how far outside the bid/ask the chart's last price may be (a share of the mid)
+MAX_SPREAD = 0.01  # the widest bid/ask (a share of the mid) an order is sent at
+
+
+def parity(price, bid, ask, tol=PARITY_TOL, max_spread=MAX_SPREAD):
+    """Whether the chart's price is the market IBKR quotes now (the owner & advisor, 11.12.2026: before any order, the
+    radar's price checked against IBKR's NBBO): {"ok", "why", "mid", "spread"}. The last trade may print a little
+    outside the quote (tol of the mid); a quote missing, crossed or wider than max_spread is not ok."""
+    if not bid or not ask:
+        return {"ok": False, "why": "אין Bid/Ask חי מ-IBKR", "mid": None, "spread": None}
+    if ask < bid:
+        return {"ok": False, "why": f"ציטוט הפוך (Bid {bid} > Ask {ask})", "mid": None, "spread": None}
+    mid = (bid + ask) / 2
+    spread = (ask - bid) / mid
+    if spread > max_spread:
+        return {"ok": False, "why": f"מרווח רחב מדי: {spread * 100:.2f}% (עד {max_spread * 100:.1f}%)", "mid": mid, "spread": spread}
+    if not price:
+        return {"ok": False, "why": "אין מחיר בגרף", "mid": mid, "spread": spread}
+    if price < bid - tol * mid or price > ask + tol * mid:
+        return {"ok": False, "why": f"מחיר הגרף {price} רחוק מה-Bid/Ask ({bid} / {ask})", "mid": mid, "spread": spread}
+    return {"ok": True, "why": None, "mid": mid, "spread": spread}
+
+
 def keep_sessions(bars, n):
     """The bars of the last n sessions (New York dates)."""
     days = sorted({ny(b[0]).date() for b in bars})[-n:]
@@ -174,32 +200,117 @@ class Radar:
         self._stream_at = 0.0
         self.error = None
         self._own = None  # the radar's own IbGateway (its own thread and client id)
+        self.trade = None  # (1.570) the trading mode (radar_trade.RadarTrade), set by Atlas
         self._connect_tried = 0.0
 
-    # ---------- settings ----------
+    # ---------- settings: the watchlist (1.570: 1 to MAX_SYMBOLS symbols, each one checked with IBKR when added) ----------
     def settings(self):
         S = dict(self.atlas._get("radar") or {})
-        syms = [s for s in (S.get("symbols") or []) if isinstance(s, str) and SYM_RE.match(s)]
-        S["symbols"] = (syms + [s for s in SYMBOLS if s not in syms])[:4] if len(syms) < 4 else syms[:4]
+        syms = []
+        for s in S.get("symbols") or []:
+            if isinstance(s, str) and SYM_RE.match(s) and s not in syms:
+                syms.append(s)
+        S["symbols"] = syms[:MAX_SYMBOLS] or list(SYMBOLS)
         S["ext"] = bool(S.get("ext"))
         return S
+
+    def _save(self, symbols, ext):
+        self.atlas._set("radar", {"symbols": list(symbols), "ext": bool(ext)})
 
     def set(self, symbols=None, ext=None):
         S = self.settings()
         if symbols is not None:
-            if not isinstance(symbols, list) or len(symbols) != 4:
-                raise ValueError("צריך בדיוק 4 סימולים")
+            if not isinstance(symbols, list) or not 1 <= len(symbols) <= MAX_SYMBOLS:
+                raise ValueError(f"בין 1 ל-{MAX_SYMBOLS} מניות")
             syms = [str(s).strip().upper() for s in symbols]
             bad = [s for s in syms if not SYM_RE.match(s)]
             if bad:
                 raise ValueError(f"סימול לא תקין: {bad[0]}")
-            if len(set(syms)) != 4:
+            if len(set(syms)) != len(syms):
                 raise ValueError("אותו סימול פעמיים")
+            held = [s for s in S["symbols"] if s not in syms and self.trade is not None and self.trade.open_row(s)]
+            if held:
+                raise ValueError(f"יש עסקה פתוחה של מצב המסחר ב-{held[0]}: סוגרים אותה לפני שמורידים את המניה")
             S["symbols"] = syms
         if ext is not None:
             S["ext"] = bool(ext)
-        self.atlas._set("radar", {"symbols": S["symbols"], "ext": S["ext"]})
+        self._save(S["symbols"], S["ext"])
         return self.settings()
+
+    def search(self, q, now=None):
+        """IBKR's US stocks matching what the owner typed (reqMatchingSymbols on the radar's own connection)."""
+        q = str(q or "").strip().upper()
+        if not q or len(q) > 20:
+            return []
+        gw = self._gw(now or self.clock())
+        if gw is None or not hasattr(gw, "match_symbols"):
+            raise ValueError("אין חיבור ל-IBKR: אי אפשר לאמת סימול כרגע")
+        return gw.match_symbols(q)[:15]
+
+    def add(self, sym, now=None):
+        """A stock into the watchlist, once IBKR knows it by exactly this symbol as a US stock; it is followed from the
+        next look like the others (its minutes, its marks, the alerts)."""
+        sym = str(sym or "").strip().upper()
+        if not SYM_RE.match(sym):
+            raise ValueError(f"סימול לא תקין: {sym or '(ריק)'}")
+        with self.lock:
+            S = self.settings()
+            if sym in S["symbols"]:
+                raise ValueError(f"{sym} כבר ברשימה")
+            if len(S["symbols"]) >= MAX_SYMBOLS:
+                raise ValueError(f"עד {MAX_SYMBOLS} מניות ברדאר: להסיר אחת קודם")
+        found = self.search(sym, now)
+        if not any(x["symbol"] == sym for x in found):
+            raise ValueError(f"אינטראקטיב לא מכירה מניה אמריקאית בסימול {sym}")
+        with self.lock:
+            S = self.settings()
+            if sym not in S["symbols"]:
+                self._save(S["symbols"] + [sym], S["ext"])
+            self.follow(now)  # (its lines asked of IBKR now, not at the next round)
+        return self.settings()
+
+    def held(self, sym, now=None):
+        """The account's position in a symbol ({"shares", "avg"}), or None (none, or no IBKR to ask)."""
+        gw = self._gw(now or self.clock())
+        if gw is None:
+            return None
+        try:
+            p = (gw.positions() or {}).get(sym)
+        except Exception:
+            return None
+        return {"shares": p[0], "avg": p[1]} if p and p[0] else None
+
+    def remove(self, sym, confirm=False, now=None):
+        """A stock out of the watchlist: its chart, its saved place, and IBKR's lines for it let go (the next follow()
+        cancels its minutes and its quote). A position in it stays as it is in the account (never closed from here);
+        with one open, the owner confirms first: {"confirm": the position} until then."""
+        sym = str(sym or "").strip().upper()
+        with self.lock:
+            S = self.settings()
+            if sym not in S["symbols"]:
+                raise ValueError(f"{sym} לא ברשימה")
+            if len(S["symbols"]) <= 1:
+                raise ValueError("צריך להשאיר לפחות מניה אחת")
+        rt = getattr(self, "trade", None)
+        if rt is not None and rt.open_row(sym):
+            # (the trading mode's own trade in it: its chart is where it is closed and its lines moved, and its quote is
+            #  the price check's; it stays till that trade is closed)
+            raise ValueError(f"יש עסקה פתוחה של מצב המסחר ב-{sym}: לסגור אותה קודם")
+        pos = self.held(sym, now)
+        if pos and not confirm:
+            return {"confirm": pos, "sym": sym}
+        with self.lock:
+            S = self.settings()
+            if sym in S["symbols"]:
+                self._save([s for s in S["symbols"] if s != sym], S["ext"])
+            for d in (self._hist, self._locked):
+                for k in [k for k in d if k[0] == sym]:
+                    del d[k]
+            for k in [k for k in self._ylive if k[0] == sym]:
+                del self._ylive[k]
+            self._stream.pop(sym, None)
+            self.follow(now)
+        return dict(self.settings(), removed=sym, position=pos)
 
     # ---------- the feed ----------
     CONNECT_RETRY = 60  # seconds between two tries to open the radar's own connection
@@ -470,7 +581,12 @@ class Radar:
         return {"now": now, "symbols": S["symbols"], "ext": S["ext"], "session": session_state(now, S["ext"]),
                 "followed": list(self._followed[0]) if self._followed else [], "error": self.error,
                 "stream": {k: {"bars": len(x.get("bars") or []), "age": round(now - (x.get("at") or 0), 1),
-                               "last": (x.get("bars") or [[None]])[-1][0], "error": x.get("error")} for k, x in self._stream.items()},
+                               "last": (x.get("bars") or [[None]])[-1][0], "error": x.get("error"),
+                               # (1.570, the price check: the chart's last trade against IBKR's NBBO now)
+                               "trade": x.get("last"), "bid": x.get("bid"), "ask": x.get("ask"),
+                               "close": (x.get("bars") or [[None] * 5])[-1][4],
+                               "parity": parity(x.get("last") or (x.get("bars") or [[None] * 5])[-1][4], x.get("bid"), x.get("ask"))}
+                           for k, x in self._stream.items()},
                 "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in self._hist.items()},
                 "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()}}
 
@@ -480,6 +596,8 @@ class Radar:
             try:
                 with self.lock:
                     self.follow()
+                if getattr(self, "trade", None) is not None:
+                    self.trade.tick()  # (the trading mode's open trades: their fills taken in, the page open or not)
             except Exception as e:
                 log.warning("Radar: %s", e)
             stop.wait(2)

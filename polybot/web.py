@@ -373,6 +373,21 @@ def make_handler(engine, password=None):
                     A = getattr(engine, "atlas", None)
                     self._send(200, A.radar.health()) if A else self._send(404, {"error": "atlas not running"})
                     return
+                if view == "radar_trades":
+                    # (1.570: the trading mode's ledger: entries, adds, exits, the stop and target asked, the mark near)
+                    import sqlite3
+                    db = sqlite3.connect(f"file:{engine.equities.store.path}?mode=ro", uri=True, timeout=5)
+                    try:
+                        has = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='radar_trades'").fetchone()
+                        cur = db.execute("SELECT * FROM radar_trades ORDER BY id DESC LIMIT 500") if has else None
+                        cols = [d[0] for d in cur.description] if cur else []
+                        rows = [dict(zip(cols, r)) for r in cur.fetchall()] if cur else []
+                    finally:
+                        db.close()
+                    for r in rows:
+                        r.pop("account", None)  # (never an account number out of here)
+                    self._send(200, {"trades": rows, "now": time.time()})
+                    return
                 if view == "perf":
                     # (1.544: every request's time and the CPU by thread: why a tab is slow)
                     self._send(200, perf_view())
@@ -708,6 +723,23 @@ def make_handler(engine, password=None):
                                                             (q.get("spring") or ["1"])[0] != "0", since))
                 except ValueError as e:
                     self._send(400, {"error": str(e)})
+            elif self.route in ("/api/atlas/radar/search", "/api/atlas/radar/trade", "/api/atlas/radar/ledger"):
+                # (1.570: the watchlist's search with IBKR, the trading mode's chart and position, its ledger)
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "").items()}
+                R = engine.atlas.radar
+                try:
+                    if self.route == "/api/atlas/radar/search":
+                        self._send(200, {"items": R.search(q.get("q", ""))})
+                    elif self.route == "/api/atlas/radar/ledger":
+                        self._send(200, {"trades": R.trade.ledger(int(q.get("limit") or 50))})
+                    else:
+                        since = int(q.get("since") or 0) if str(q.get("since") or "0").isdigit() else 0
+                        self._send(200, R.trade.state(q.get("sym", ""), q.get("tf", "1m"), q.get("preset", "balanced"),
+                                                      q.get("spring", "1") != "0", since))
+                except ValueError as e:
+                    self._send(400, {"error": str(e)})
+                except Exception as e:
+                    self._send(502, {"error": f"{type(e).__name__}: {e}"[:300]})
             elif self.route == "/api/atlas/big4/day":  # (a day of the four as candles: ?day=2026-11-24, or the session now)
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "")
                 self._send(200, engine.atlas.big4.day_view((q.get("day") or [None])[0]))
@@ -1203,6 +1235,44 @@ def make_handler(engine, password=None):
                     return
                 elif self.route == "/api/atlas/radar/set":
                     self._send(200, engine.atlas.radar.set(symbols=body.get("symbols"), ext=body.get("ext")))
+                    return
+                elif self.route.startswith("/api/atlas/radar/"):
+                    # (1.570: the watchlist's add and remove; the trading mode's orders, each checked in radar_trade.py.
+                    #  A refusal, the radar's own checks' or IBKR's, comes back as 400 with why: the button says it)
+                    R = engine.atlas.radar
+                    T = R.trade
+                    cs = dict(tf=str(body.get("tf") or "1m"), preset=str(body.get("preset") or "balanced"),
+                              spring=bool(body.get("spring", True)))
+                    sym = str(body.get("sym") or "")
+                    try:
+                        if self.route == "/api/atlas/radar/add":
+                            got = R.add(sym)
+                        elif self.route == "/api/atlas/radar/remove":
+                            got = R.remove(sym, confirm=bool(body.get("confirm")))
+                        elif self.route == "/api/atlas/radar/trade/enter":
+                            got = T.enter(sym, str(body.get("side") or ""), body.get("sizing") or {},
+                                          str(body.get("stop_kind") or "trail"), body.get("stop_pct") or 2, body.get("tp_pct"), **cs)
+                        elif self.route == "/api/atlas/radar/trade/add":
+                            got = T.add(sym, body.get("sizing") or {}, **cs)
+                        elif self.route == "/api/atlas/radar/trade/close":
+                            got = T.close(sym, **cs)
+                        elif self.route == "/api/atlas/radar/trade/move":
+                            got = T.move(sym, str(body.get("leg") or ""), body.get("price"))
+                        elif self.route == "/api/atlas/radar/trade/tp":
+                            got = T.add_tp(sym, body.get("pct"))
+                        elif self.route == "/api/atlas/radar/trade/tp_cancel":
+                            got = T.cancel_tp(sym)
+                        elif self.route == "/api/atlas/radar/trade/forget":
+                            got = T.forget(sym)
+                        elif self.route == "/api/atlas/radar/trade/settings":
+                            got = T.set(unit=body.get("unit"), cap=body.get("cap"), on=body.get("on"), confirm=body.get("confirm"))
+                        else:
+                            self._send(404, {"error": "not found"})
+                            return
+                        self._send(200, got)
+                    except Exception as e:
+                        log.warning("Radar %s %s: %s", self.route, sym, e)
+                        self._send(400, {"error": str(e)[:400]})
                     return
                 elif self.route == "/api/atlas/big4/set":
                     self._send(200, engine.atlas.big4.set(mode=body.get("mode"), size=body.get("size"), confirm=bool(body.get("confirm"))))

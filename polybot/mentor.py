@@ -2386,6 +2386,10 @@ class Mentor:
         k = -1 if short else 1
         if any((o.get("side") == "short") != short for o in mine):
             return {"status": "skipped", "why": f"יש לנו {'לונג' if short else 'שורט'} של המנטור ב-{sym}: קודם יוצאים ממנו"}
+        rt = getattr(getattr(a, "radar", None), "trade", None)  # (1.570: the radar's trading mode's trade in the symbol,
+        held_rt = rt.holds(sym) if rt is not None else None   # one account: its shares would be counted as ours)
+        if held_rt:
+            return {"status": "skipped", "why": held_rt}
         try:  # (the account's positions now, from IBKR, not the page's last reading: 1.496)
             held = gw.positions() or {}
         except Exception as e:

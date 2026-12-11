@@ -24998,12 +24998,13 @@ class RadarTest(unittest.TestCase):
         c = rd.chart("PLTR", "1m", now=sat)
         self.assertEqual((c["feed"]["badge"], c["forming"]), ("closed", None))
 
-    def test_the_four_symbols_are_the_owners_to_change(self):
+    def test_the_watchlist_is_the_owners_to_change(self):
         from polybot import radar as R
         rd = R.Radar(self._Atlas(), yahoo=lambda *a, **k: [])
         self.assertEqual(rd.settings()["symbols"], ["PLTR", "TQQQ", "SNDK", "INTC"])
         self.assertEqual(rd.set(symbols=["nvda", "TSLA", "BITX", "INTC"])["symbols"], ["NVDA", "TSLA", "BITX", "INTC"])
-        for bad in (["NVDA"], ["NVDA", "NVDA", "A", "B"], ["NV DA", "A", "B", "C"]):
+        self.assertEqual(rd.set(symbols=["NVDA"])["symbols"], ["NVDA"])  # (1.570: one to twelve)
+        for bad in ([], ["NVDA", "NVDA"], ["NV DA", "A"], [f"A{i}" for i in range(13)]):
             with self.assertRaises(ValueError):
                 rd.set(symbols=bad)
         self.assertTrue(rd.set(ext=True)["ext"])
@@ -25040,11 +25041,12 @@ class RadarTest(unittest.TestCase):
         import hashlib
         import inspect
         from polybot import floor_ceiling_detector, ibkr, radar
-        for mod in (radar, floor_ceiling_detector):
-            src = inspect.getsource(mod)
-            for word in ("placeOrder", "place_bracket", "send_live", "_live_in", "cancelOrder", "modify("):
+        for mod in (radar, floor_ceiling_detector):  # (the charts and the marks: never an order; 1.570's trading mode is
+            src = inspect.getsource(mod)               #  radar_trade.py, on the owner's buttons only)
+            for word in ("placeOrder", "place_bracket", "send_live", "_live_in", "cancelOrder", "modify(", "radar_enter"):
                 self.assertNotIn(word, src)
-        for fn in (ibkr.IbGateway.radar_follow, ibkr.IbGateway.radar_bars, ibkr.IbGateway.radar_history):
+        for fn in (ibkr.IbGateway.radar_follow, ibkr.IbGateway.radar_bars, ibkr.IbGateway.radar_history, ibkr.IbGateway.match_symbols,
+                   ibkr.IbGateway.radar_book):
             self.assertNotIn("placeOrder", inspect.getsource(fn))
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "polybot", "fairbot.py"), "rb") as f:  # (FairBot / Neon frozen at 1.554 until 18.12)
@@ -25062,6 +25064,745 @@ class RadarTest(unittest.TestCase):
             self.assertIn(piece, sec)
         self.assertIn('!($("b4-legacy") || {}).open) return;', html)  # (the old one asks nothing while folded)
         for piece in ("function rdTriangle(", '"MARKET CLOSED"', '"DELAYED · Yahoo"', "s ago (IBKR)", "STALE", "ctx.setLineDash([3, 2])",
-                      "/api/atlas/radar?tfs=", '"/api/atlas/radar/set"', "rdPing(", "data-rd-focus", "data-rd-edit"):
+                      "/api/atlas/radar?tfs=", '"/api/atlas/radar/set"', "rdPing(", "data-rd-focus"):
             self.assertIn(piece, html)
         self.assertNotIn("/api/atlas/radar/order", html)
+
+
+class RadarTradeTest(unittest.TestCase):
+    """1.570 (the owner & advisor's letter #2, 11.12.2026): the radar's watchlist and its trading mode, IBKR's orders
+    mocked: the OCA bracket, add, close, the dragged lines, the price check, every guard."""
+
+    @staticmethod
+    def _now(h=12, m=0, s=30, day=dt.date(2026, 12, 9)):
+        from zoneinfo import ZoneInfo
+        return dt.datetime(day.year, day.month, day.day, h, m, s, tzinfo=ZoneInfo("America/New_York")).timestamp()
+
+    class Store:
+        def __init__(self):
+            import sqlite3
+            self.db = sqlite3.connect(":memory:", check_same_thread=False)
+            self.lock = threading.Lock()
+
+        def _x(self, sql, args=()):
+            with self.lock:
+                rows = self.db.execute(sql, args).fetchall()
+                self.db.commit()
+                return rows
+
+    class Atlas:
+        def __init__(self, gw, mode="live"):
+            self.kv, self.ibkr, self.store, self.mode = {}, gw, RadarTradeTest.Store(), mode
+
+        def _get(self, k, default=None):
+            return self.kv.get(k, default)
+
+        def _set(self, k, v):
+            self.kv[k] = v
+
+        def settings(self):
+            return {"ibkr_mode": self.mode}
+
+    class Gw:
+        """IBKR as the trading mode sees it: the radar's stream, the account, this connection's orders and fills."""
+
+        def __init__(self, now, px=100.0, acct=("U1234567",)):
+            self.now, self.acct = now, list(acct)
+            self.px, self.bid, self.ask = px, px - 0.02, px + 0.02
+            self.pos = {}  # sym -> [shares, avg]
+            self.legs = {}  # sym -> [leg dicts]
+            self.fills = {}  # sym -> [fill dicts]
+            self.calls, self.n, self.others, self.followed = [], 100, 0, []
+            self.short_tick, self.known = 3.0, {"PLTR", "TQQQ", "SNDK", "INTC", "NVDA", "AMD"}
+            self.fill_entries = True
+            self.enter_error = None
+
+        def _id(self):
+            self.n += 1
+            return self.n
+
+        # (the stream)
+        def radar_follow(self, symbols, rth=True):
+            self.followed.append((tuple(symbols), rth))
+
+        def radar_bars(self):
+            t0 = int(self.now) - int(self.now) % 60
+            bars = [(t0 - 60 * k, self.px, self.px + 0.1, self.px - 0.1, self.px, 1000.0) for k in range(30, 0, -1)]
+            return {s: {"bars": bars, "at": self.now - 1, "since": self.now - 600, "error": None, "last": self.px,
+                        "last_at": self.now - 1, "bid": self.bid, "ask": self.ask, "quote_at": self.now - 1}
+                    for s in (self.followed[-1][0] if self.followed else ())}
+
+        def radar_history(self, symbols, duration, size):
+            return {}
+
+        def accounts(self):
+            return self.acct
+
+        def positions(self):
+            return {s: tuple(p) for s, p in self.pos.items() if p[0]}
+
+        def match_symbols(self, q):
+            return [{"symbol": q, "name": q + " Inc", "exchange": "NASDAQ"}] if q in self.known else []
+
+        def shortable(self, sym):
+            return {"tick": self.short_tick, "shares": 1e6}
+
+        # (the account and this connection's orders)
+        def radar_book(self, sym, others=False):
+            p = self.pos.get(sym, [0, None])
+            return {"shares": p[0], "avg": p[1] if p[0] else None, "legs": [dict(g) for g in self.legs.get(sym, []) if g["status"] == "Submitted"],
+                    "fills": list(self.fills.get(sym, [])), "others": self.others if others else None}
+
+        def _fill(self, sym, order, side, qty, price):
+            sgn = 1 if side == "BOT" else -1
+            sh, avg = self.pos.get(sym, [0, None])
+            new = sh + sgn * qty
+            if sh == 0 or (sh > 0) == (sgn > 0):
+                avg = ((avg or 0) * abs(sh) + price * qty) / abs(new)
+            self.pos[sym] = [new, avg if new else None]
+            self.fills.setdefault(sym, []).append({"exec": f"e{self._id()}", "order": order, "side": side, "shares": float(qty),
+                                                   "price": price, "time": self.now})
+
+        def radar_enter(self, sym, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price):
+            from polybot import ibkr
+            if self.enter_error is not None:
+                raise self.enter_error
+            parent, st, tp, oca = ibkr.radar_bracket(sym, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price, self._id)
+            self.calls.append(("enter", parent, st, tp, oca))
+            out = "SELL" if action == "BUY" else "BUY"
+            leg = lambda o: {"id": o.orderId, "type": o.orderType, "action": out, "qty": float(qty),
+                             "aux": o.auxPrice if o.orderType == "STP" else None, "lmt": o.lmtPrice if o.orderType == "LMT" else None,
+                             "trail_pct": o.trailingPercent if o.orderType == "TRAIL" else None,
+                             "trail_stop": o.trailStopPrice if o.orderType == "TRAIL" else None, "oca": oca, "parent": parent.orderId,
+                             "status": "Submitted", "filled": 0.0}
+            self.legs[sym] = [leg(st)] + ([leg(tp)] if tp else [])
+            fill = self.ask if action == "BUY" else self.bid
+            if self.fill_entries:
+                self._fill(sym, parent.orderId, "BOT" if action == "BUY" else "SLD", qty, fill)
+            return {"parent": parent.orderId, "stop": st.orderId, "target": tp.orderId if tp else None, "oca": oca,
+                    "filled": float(qty) if self.fill_entries else 0.0, "avg": fill, "status": "Filled", "confirmed": True,
+                    "note": "", "warn": None}
+
+        def radar_add(self, sym, action, qty, limit, position, legs):
+            oid = self._id()
+            self.calls.append(("add", action, qty, position + qty))
+            self.add_legs = dict(legs)
+            self._fill(sym, oid, "BOT" if action == "BUY" else "SLD", qty, self.ask if action == "BUY" else self.bid)
+            for g in self.legs.get(sym, []):
+                if g["id"] in legs:
+                    g["qty"] = float(g["filled"] + position + qty)
+            return {"id": oid, "filled": float(qty), "avg": self.ask, "resized": list(legs), "failed": [],
+                    "status": "Filled", "confirmed": True, "note": ""}
+
+        def radar_close(self, sym, action, qty, oca=None, restore=None):
+            oid = self._id()
+            self.calls.append(("close", action, qty, oca))
+            self._fill(sym, oid, "SLD" if action == "SELL" else "BOT", qty, self.bid if action == "SELL" else self.ask)
+            ids = [g["id"] for g in self.legs.get(sym, [])]
+            for g in self.legs.get(sym, []):
+                g["status"] = "Cancelled"
+            return {"id": oid, "filled": float(qty), "avg": self.bid, "cancelled": ids, "left": [], "status": "Filled",
+                    "confirmed": True, "note": ""}
+
+        def radar_modify(self, sym, order_id, seconds=3.0, **fields):
+            self.calls.append(("modify", order_id, fields))
+            for g in self.legs.get(sym, []):
+                if g["id"] == order_id:
+                    for k, v in fields.items():
+                        g[{"auxPrice": "aux", "lmtPrice": "lmt", "trailingPercent": "trail_pct", "trailStopPrice": "trail_stop",
+                           "totalQuantity": "qty"}[k]] = v
+                    return {"ok": True, "why": ""}
+            return {"ok": False, "why": "not resting"}
+
+        def radar_place_leg(self, sym, kind, action, qty, price, oca, stop_kind=None, stop_pct=None):
+            oid = self._id()
+            self.calls.append(("leg", kind, action, qty, price, oca))
+            self.legs.setdefault(sym, []).append({"id": oid, "type": "LMT", "action": action, "qty": float(qty), "aux": None,
+                                                  "lmt": price, "trail_pct": None, "trail_stop": None, "oca": oca, "parent": 0,
+                                                  "status": "Submitted", "filled": 0.0})
+            return oid
+
+        def radar_cancel(self, sym, order_id):
+            for g in self.legs.get(sym, []):
+                if g["id"] == order_id:
+                    g["status"] = "Cancelled"
+                    return True
+            return False
+
+    def _make(self, mode="live", acct=("U1234567",), px=100.0, h=12):
+        from polybot import radar as R, radar_trade as RT
+        now = self._now(h)
+        gw = self.Gw(now, px, acct)
+        a = self.Atlas(gw, mode)
+        rd = R.Radar(a, yahoo=lambda *x, **k: [], clock=lambda: gw.now)
+        rd.trade = RT.RadarTrade(a, rd, clock=lambda: gw.now)
+        a.radar = rd
+        return a, rd, rd.trade, gw
+
+    # ---------- the watchlist ----------
+    def test_the_watchlist_add_follows_and_remove_lets_go(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        self.assertEqual(gw.followed[-1], (("PLTR", "TQQQ", "SNDK", "INTC"), True))
+        with self.assertRaises(ValueError):  # (IBKR doesn't know it: refused)
+            rd.add("ZZZQ")
+        self.assertEqual(rd.add("nvda")["symbols"], ["PLTR", "TQQQ", "SNDK", "INTC", "NVDA"])
+        v = rd.view(["1m"] * 5)
+        self.assertEqual(gw.followed[-1][0], ("PLTR", "TQQQ", "SNDK", "INTC", "NVDA"))  # (subscribed: its minutes, its quote)
+        self.assertEqual([c["sym"] for c in v["charts"]], ["PLTR", "TQQQ", "SNDK", "INTC", "NVDA"])
+        self.assertEqual(v["charts"][-1]["feed"]["badge"], "live")
+        self.assertIn("signals", v["charts"][-1])
+        with self.assertRaises(ValueError):
+            rd.add("NVDA")  # (already in)
+        # (removed: its chart, its saved place, IBKR's lines for it)
+        r = rd.remove("TQQQ")
+        self.assertEqual(r["symbols"], ["PLTR", "SNDK", "INTC", "NVDA"])
+        self.assertNotIn("TQQQ", gw.followed[-1][0])
+        self.assertFalse([k for k in rd._hist if k[0] == "TQQQ"] + [k for k in rd._locked if k[0] == "TQQQ"])
+        self.assertNotIn("TQQQ", rd._stream)
+        # (a position in it: confirmed first, and never closed from here)
+        gw.pos["NVDA"] = [27, 185.2]
+        r = rd.remove("NVDA")
+        self.assertEqual(r["confirm"], {"shares": 27, "avg": 185.2})
+        self.assertIn("NVDA", rd.settings()["symbols"])
+        r = rd.remove("NVDA", confirm=True)
+        self.assertNotIn("NVDA", r["symbols"])
+        self.assertEqual(gw.pos["NVDA"], [27, 185.2])
+        self.assertFalse([c for c in gw.calls if c[0] in ("close", "enter")])
+        # (twelve at most)
+        rd.set(symbols=[f"S{i}" for i in range(12)])
+        gw.known.add("AMD")
+        with self.assertRaises(ValueError):
+            rd.add("AMD")
+
+    # ---------- the orders as IBKR gets them ----------
+    def test_the_bracket_is_a_marketable_limit_and_an_oca_stop_and_target(self):
+        from polybot import ibkr
+        ids = iter(range(500, 600))
+        lim = ibkr.radar_limit("BUY", 185.18, 185.22)
+        self.assertEqual((lim, ibkr.radar_limit("SELL", 185.18, 185.22), ibkr.radar_limit("BUY", 4.0, 4.01)), (185.78, 184.62, 4.03))
+        p, st, tp, oca = ibkr.radar_bracket("PLTR", "BUY", 27, lim, "trail", 2.0, 181.5, 190.75, lambda: next(ids))
+        # (a marketable limit, never a market parent: IBKR attaches a TRAIL only to a limit parent, Error 328)
+        self.assertEqual((p.orderType, p.action, p.totalQuantity, p.lmtPrice, p.tif, p.transmit), ("LMT", "BUY", 27, 185.78, "DAY", False))
+        self.assertEqual((st.orderType, st.action, st.totalQuantity, st.trailingPercent, st.trailStopPrice, st.tif),
+                         ("TRAIL", "SELL", 27, 2.0, 181.5, "GTC"))
+        self.assertGreater(st.auxPrice, 1e300)  # (a trailing percent, never a trailing amount too)
+        self.assertEqual((tp.orderType, tp.action, tp.lmtPrice, tp.tif), ("LMT", "SELL", 190.75, "GTC"))
+        for o in (st, tp):
+            self.assertEqual((o.parentId, o.ocaGroup, o.ocaType), (p.orderId, oca, 2))
+        self.assertEqual((st.transmit, tp.transmit), (False, True))  # (the last leg sends the three as one)
+        self.assertTrue(all(o.orderRef == "radar:PLTR" for o in (p, st, tp)))
+        # (a short's static stop, no target: the stop sends)
+        p, st, tp, oca = ibkr.radar_bracket("TQQQ", "SELL", 100, 46.0, "static", 3.0, 47.6, None, lambda: next(ids))
+        self.assertEqual((p.action, st.orderType, st.action, st.auxPrice, st.ocaGroup, st.transmit, tp),
+                         ("SELL", "STP", "BUY", 47.6, oca, True, None))
+        with self.assertRaises(ValueError):
+            ibkr.radar_bracket("X", "BUY", 0, 10.0, "trail", 2, 1, None, lambda: next(ids))
+        with self.assertRaises(ValueError):
+            ibkr.radar_bracket("X", "BUY", 5, None, "trail", 2, 1, None, lambda: next(ids))
+
+    class IB:
+        """ib_async's IB, as far as the radar's gateway calls go."""
+
+        def __init__(self, fill=True):
+            from types import SimpleNamespace as N
+            self.N, self.n, self.placed, self.cancelled, self.fill = N, 200, [], [], fill
+            self.modified, self.refuse_modify, self.refuse, self.partial = [], False, None, None
+            self.client = N(getReqId=self._id)
+            self._trades = []
+
+        def _id(self):
+            self.n += 1
+            return self.n
+
+        def qualifyContracts(self, c):
+            c.conId = 1
+
+        def placeOrder(self, c, o):
+            t = next((t for t in self._trades if o.orderId and t.order.orderId == o.orderId and t.order.clientId == 9), None)
+            if t is not None:  # (a change: IBKR's echo puts it in the order as it rests, unless refused)
+                self.modified.append(o)
+                if self.refuse_modify:
+                    t.log.append(self.N(errorCode=201, message="Order rejected - reason: test"))
+                else:
+                    for k, v in vars(o).items():
+                        setattr(t.order, k, v)
+                self.placed.append((o.orderId, o.orderType, o.action, o.totalQuantity, getattr(o, "ocaGroup", "")))
+                return t
+            o.clientId = 9
+            if self.refuse is not None and self.refuse(o):
+                t = self.N(order=o, contract=c, orderStatus=self.N(status="Inactive", filled=0.0, avgFillPrice=0.0),
+                           log=[self.N(errorCode=201, message="Order rejected - reason: OCA")])
+                self._trades.append(t)
+                self.placed.append((o.orderId, o.orderType, o.action, o.totalQuantity, getattr(o, "ocaGroup", "")))
+                return t
+            if t is None:
+                entry = o.orderType == "MKT" or (o.orderType == "LMT" and o.tif == "DAY")
+                part = self.partial if entry and o.orderType == "LMT" and self.partial is not None else None
+                st = ("Submitted" if part is not None else "Filled") if entry and self.fill else "Submitted"
+                t = self.N(order=o, contract=c, orderStatus=self.N(status=st, filled=float(o.totalQuantity) if st == "Filled" else float(part or 0),
+                                                                   avgFillPrice=100.0 if st == "Filled" or part else 0.0), log=[])
+                self._trades.append(t)
+            self.placed.append((o.orderId, o.orderType, o.action, o.totalQuantity, getattr(o, "ocaGroup", "")))
+            return t
+
+        def openTrades(self):
+            return [t for t in self._trades if t.orderStatus.status in ("Submitted", "PreSubmitted")]
+
+        def cancelOrder(self, o):
+            self.cancelled.append(o.orderId)
+            for t in self._trades:
+                if t.order is o:
+                    t.orderStatus.status = "Cancelled"
+
+        def sleep(self, s):
+            pass
+
+        def reqOpenOrders(self):
+            return []
+
+    def _gw(self, ib):
+        from polybot.ibkr import IbGateway
+        g = IbGateway("h", 1, client_id=9)
+        g.call = lambda fn, timeout=40, **k: fn(ib)
+        return g
+
+    def test_flat_to_long_add_and_close_at_ibkr(self):
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 185.78, "trail", 2.0, 181.5, 190.75)
+        self.assertEqual([x[1:4] for x in ib.placed], [("LMT", "BUY", 27), ("TRAIL", "SELL", 27), ("LMT", "SELL", 27)])
+        self.assertEqual((r["filled"], r["avg"], r["oca"]), (27.0, 100.0, f"radar-{r['parent']}"))
+        self.assertEqual({x[4] for x in ib.placed[1:]}, {r["oca"]})
+        # (an add: a marketable limit the same way, then the position's own stop and target to the new total)
+        ib.placed.clear()
+        a = g.radar_add("PLTR", "BUY", 10, 186.0, 27, {r["stop"]: {"trailStopPrice": 182.0}, r["target"]: {}})
+        self.assertEqual(ib.placed[0][1:4], ("LMT", "BUY", 10))
+        self.assertEqual(sorted((x[1], x[3]) for x in ib.placed[1:]), [("LMT", 37), ("TRAIL", 37)])
+        self.assertEqual((a["filled"], sorted(a["resized"]), a["failed"]), (10.0, sorted([r["stop"], r["target"]]), []))
+        # (the close: the exact shares at the market, in the group; then what rests of the stop and target cancelled)
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 37, r["oca"])
+        self.assertEqual(ib.placed, [(c["id"], "MKT", "SELL", 37, r["oca"])])
+        self.assertEqual(sorted(ib.cancelled), sorted([r["stop"], r["target"]]))
+        self.assertEqual((sorted(c["cancelled"]), c["left"]), (sorted([r["stop"], r["target"]]), []))
+        # (a short: SELL to open, the stop a BUY)
+        ib2 = self.IB()
+        self._gw(ib2).radar_enter("TQQQ", "SELL", 100, 46.0, "static", 3.0, 47.6, None)
+        self.assertEqual([x[1:4] for x in ib2.placed], [("LMT", "SELL", 100), ("STP", "BUY", 100)])
+
+    def test_a_close_not_filled_keeps_the_stop(self):
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib.fill = False  # (the close doesn't fill: nothing of the stop is cancelled)
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual((c["filled"], c["cancelled"], ib.cancelled), (0.0, [], []))
+
+    def test_only_this_connections_radar_orders_are_touched(self):
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        from ib_async import StopOrder
+        atlas = StopOrder("SELL", 5, 90.0, orderId=r["stop"])  # (Atlas' order, the same id on its own client)
+        atlas.clientId, atlas.orderRef = 7, "atlas:PLTR"
+        ib._trades.append(ib.N(order=atlas, contract=None, orderStatus=ib.N(status="Submitted", filled=0.0, avgFillPrice=0.0), log=[]))
+        self.assertTrue(g.radar_modify("PLTR", r["stop"], auxPrice=97.0)["ok"])
+        self.assertEqual(atlas.auxPrice, 90.0)
+        self.assertEqual(next(t.order for t in ib._trades if t.order.orderId == r["stop"] and t.order.clientId == 9).auxPrice, 97.0)
+        self.assertEqual(g.radar_modify("PLTR", 999, auxPrice=1.0), {"ok": False, "why": "ההוראה כבר לא ממתינה באינטראקטיב"})
+
+    # ---------- the trading mode's state machine ----------
+    def test_flat_long_add_close_written_in_the_ledger(self):
+        a, rd, T, gw = self._make()
+        st = T.state("PLTR")
+        self.assertEqual((st["mode"], st["blocked"], st["position"], st["parity"]["ok"]), ("live", None, None, True))
+        self.assertEqual((st["quote"]["bid"], st["quote"]["ask"], st["quote"]["last"]), (99.98, 100.02, 100.0))
+        r = T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        self.assertEqual(r["qty"], 49)  # (5000 / 100.02, down)
+        _, p, s, tp, oca = gw.calls[0]
+        # (the entry a limit just past the ask; the stop 2% under the bid, the side it sells at; the target 3% over the ask)
+        self.assertEqual((p.orderType, p.lmtPrice, s.orderType, s.trailingPercent, s.trailStopPrice, tp.lmtPrice),
+                         ("LMT", 100.32, "TRAIL", 2.0, 97.98, 103.02))
+        row = T.open_row("PLTR")
+        self.assertEqual((row["status"], row["qty"], row["avg"], row["side"], row["stop_kind"], row["tp_pct"]),
+                         ("open", 49, 100.02, "long", "trail", 3.0))
+        self.assertEqual(row["events"][0]["kind"], "entry")
+        self.assertIn("mark", row["events"][0])
+        st = T.state("PLTR")
+        self.assertEqual((st["position"]["shares"], st["position"]["own"]), (49, True))
+        self.assertEqual((st["legs"]["stop"]["kind"], st["legs"]["stop"]["pct"], st["legs"]["tp"]["price"]), ("trail", 2.0, 103.02))
+        self.assertIn("לא נכנס", a.mentor_holds("PLTR") if hasattr(a, "mentor_holds") else T.holds("PLTR"))
+        with self.assertRaises(ValueError):  # (a second entry on it)
+            T.enter("PLTR", "short", {"mode": "qty", "value": 5})
+        T.add("PLTR", {"mode": "qty", "value": 10})
+        self.assertEqual(gw.calls[-1], ("add", "BUY", 10, 59))
+        self.assertEqual(T.open_row("PLTR")["qty"], 59)
+        gw.bid = 101.0
+        gw.ask = 101.04
+        gw.px = 101.02
+        rd.follow()
+        T.close("PLTR")
+        self.assertEqual(gw.calls[-1], ("close", "SELL", 59, oca))
+        self.assertIsNone(T.open_row("PLTR"))
+        done = T.ledger()[0]
+        self.assertEqual((done["status"], done["qty"], done["exit_qty"]), ("closed", 0, 59))
+        self.assertAlmostEqual(done["pnl"], round((101.0 - (100.02 * 49 + 100.02 * 10) / 59) * 59, 2))
+        self.assertIsNone(T.holds("PLTR"))
+
+    def test_a_stop_filled_at_ibkr_closes_the_trade(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("TQQQ", "short", {"mode": "qty", "value": 100}, "static", 3, None)
+        self.assertEqual(gw.calls[0][2].action, "BUY")
+        stop = T.open_row("TQQQ")["ids"]["stop"]
+        gw.now += 60
+        gw._fill("TQQQ", stop, "BOT", 100, 103.0)
+        T.tick(gw.now)
+        row = T.ledger()[0]
+        self.assertEqual((row["status"], row["pnl"]), ("closed", round((99.98 - 103.0) * 100, 2)))
+        self.assertEqual(row["events"][-1]["of"], "stop")
+
+    def test_the_guards(self):
+        # (outside the regular session)
+        a, rd, T, gw = self._make(h=17)
+        with self.assertRaisesRegex(ValueError, "שעות המסחר"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (a position in the account that isn't the radar's: Atlas', the mentor's, the owner's)
+        a, rd, T, gw = self._make()
+        gw.pos["PLTR"] = [10, 90.0]
+        with self.assertRaisesRegex(ValueError, "לא נפתחה כאן"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (another program's live orders on it)
+        a, rd, T, gw = self._make()
+        gw.others = 2
+        with self.assertRaisesRegex(ValueError, "תוכנה אחרת"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (Atlas' record sent in it)
+        a, rd, T, gw = self._make()
+        a.kv["ibkr"] = {"orders": {"k": {"symbol": "PLTR", "status": "sent", "mode": "live", "strategy": "x"}}}
+        with self.assertRaisesRegex(ValueError, "אטלס"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (the cap, one order)
+        a, rd, T, gw = self._make()
+        with self.assertRaisesRegex(ValueError, "מעל התקרה"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 30000})
+        with self.assertRaisesRegex(ValueError, "פחות ממניה"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 50})
+        # (a short IBKR doesn't lend easily)
+        gw.short_tick = 2.0
+        with self.assertRaisesRegex(ValueError, "לא משאילה"):
+            T.enter("PLTR", "short", {"mode": "usd", "value": 5000})
+        # (the account isn't the kind Atlas is set to)
+        a, rd, T, gw = self._make(mode="live", acct=("DU999",))
+        with self.assertRaisesRegex(ValueError, "Paper"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        a, rd, T, gw = self._make(mode="paper", acct=("DU999",))
+        self.assertEqual(T.state("PLTR")["mode"], "paper")
+        # (the trading mode off)
+        T.set(on=False)
+        with self.assertRaisesRegex(ValueError, "כבוי"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (one order at a time)
+        a, rd, T, gw = self._make()
+        T._busy["PLTR"] = "כניסה"
+        with self.assertRaisesRegex(ValueError, "בדרך"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+
+    def test_the_price_check_against_ibkrs_bid_ask(self):
+        from polybot import radar as R
+        self.assertTrue(R.parity(100.0, 99.98, 100.02)["ok"])
+        self.assertTrue(R.parity(100.2, 99.98, 100.02)["ok"])  # (a print a little outside the quote)
+        for args in ((628.77, 180.10, 180.14), (100.0, None, 100.02), (100.0, 100.05, 99.95), (100.0, 99.0, 101.5)):
+            self.assertFalse(R.parity(*args)["ok"], args)
+        a, rd, T, gw = self._make()
+        gw.px = 628.77  # (the chart's price far from IBKR's quote: nothing sent)
+        rd.follow()
+        with self.assertRaisesRegex(ValueError, "בדיקת מחיר"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        self.assertFalse(gw.calls)
+        h = rd.health()
+        self.assertEqual((h["stream"]["PLTR"]["bid"], h["stream"]["PLTR"]["ask"], h["stream"]["PLTR"]["parity"]["ok"]), (99.98, 100.02, False))
+
+    # ---------- the dragged lines ----------
+    def test_a_dragged_trailing_stop_stays_a_trail(self):
+        from polybot import radar_trade as RT
+        self.assertEqual(RT.trail_from_drag("long", 185.20, 181.50), (2.0, 181.5))
+        self.assertEqual(RT.trail_from_drag("short", 46.23, 47.62), (3.01, 47.62))
+        self.assertEqual(RT.trail_from_drag("long", 100.0, 99.95), (0.1, 99.9))  # (held to 0.1%)
+        self.assertEqual(RT.trail_from_drag("long", 100.0, 60.0), (25.0, 75.0))  # (held to 25%)
+        for side, price in (("long", 101.0), ("long", 100.0), ("short", 99.0)):
+            with self.assertRaises(ValueError):
+                RT.trail_from_drag(side, 100.0, price)
+        with self.assertRaises(ValueError):
+            RT.check_stop("long", 100.0, 100.0, 99.98, 100.02)
+        with self.assertRaises(ValueError):
+            RT.check_tp("long", 99.0, 100.0, 99.98, 100.02)
+        with self.assertRaises(ValueError):
+            RT.check_tp("short", 101.0, 100.0, 99.98, 100.02)
+        self.assertEqual(RT.check_stop("short", 103.0, 100.0, 99.98, 100.02), 103.0)
+        # (at IBKR: the trail's percent and start changed, its kind kept; the static stop's price; the target's limit)
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        stop, tp = T.open_row("PLTR")["ids"]["stop"], T.open_row("PLTR")["ids"]["tp"]
+        r = T.move("PLTR", "stop", 97.0)
+        self.assertEqual((r["pct"], r["price"]), (3.0, 97.0))
+        self.assertEqual(gw.calls[-1], ("modify", stop, {"trailingPercent": 3.0, "trailStopPrice": 97.0}))
+        self.assertEqual(T.state("PLTR")["legs"]["stop"]["kind"], "trail")
+        with self.assertRaisesRegex(ValueError, "מתחת"):
+            T.move("PLTR", "stop", 100.5)
+        T.move("PLTR", "tp", 106.0)
+        self.assertEqual(gw.calls[-1], ("modify", tp, {"lmtPrice": 106.0}))
+        with self.assertRaises(ValueError):
+            T.move("PLTR", "tp", 99.0)
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "static", 2, None)
+        stop = T.open_row("PLTR")["ids"]["stop"]
+        T.move("PLTR", "stop", 98.5)
+        self.assertEqual(gw.calls[-1], ("modify", stop, {"auxPrice": 98.5}))
+        T.add_tp("PLTR", 5)
+        self.assertEqual(gw.calls[-1][:5], ("leg", "tp", "SELL", 49, 105.0))
+        self.assertTrue(T.cancel_tp("PLTR")["ok"])
+
+    def test_the_atlas_books_stay_out_of_the_radars_trade(self):
+        import inspect
+        from polybot import atlas
+        src = inspect.getsource(atlas.Atlas.mentor_holds)
+        self.assertIn("rt.holds(sym)", src)
+        a, rd, T, gw = self._make()
+        rd.follow()
+        self.assertIsNone(T.holds("PLTR"))
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        self.assertIn("מצב המסחר", T.holds("PLTR"))
+
+    def test_the_trading_mode_on_the_page(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "polybot", "static", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        sec = html[html.index('<section id="a-big4"'):html.index('<section id="a-dash"')]
+        for piece in ('id="rd-add-open"', 'id="rd-manage-open"', 'id="rd-trade"', 'id="rt-back"', "← חזרה לכל המניות", 'id="rd-cv-T"',
+                      'id="rt-ba"', 'id="rt-pos"', "רדאר רצפות ותקרות"):
+            self.assertIn(piece, sec)
+        for piece in ("מצב מסחר", "/api/atlas/radar/search?q=", '"/api/atlas/radar/add"', '"/api/atlas/radar/remove"',
+                      '"/api/atlas/radar/trade/"', '"/api/atlas/radar/trade/move"', "דולרים ($)", "מניות (Qty)", "חצי מנה", "מנה אחת",
+                      "מנה כפולה", "נגרר", "סטטי", "כניסה ללונג", "כניסה לשורט", "הוספה לפוזיציה", "סגירת פוזיציה", "שולח...",
+                      "SL נגרר", "SL סטטי", "TP @", "כניסה @", "ns-resize", 'RD_TZ = "Europe/Vienna"', "rdGlow(", ".rd-card.glow",
+                      "html.atlas-on.on-big4 .tk-fab { display: none; }", 'classList.toggle("on-big4"',
+                      "שחרור העסקה", '"/api/atlas/radar/trade/" + path', "d.blocked_close", "c.drag.moved", 'd.mode === "live" || (d.settings || {}).confirm !== false'):
+            self.assertIn(piece, html)
+
+    # ---------- the reviews' findings (the IBKR expert and the chaos researcher, 11.12.2026) ----------
+    def test_a_change_is_sent_live_and_a_refused_one_leaves_the_order_as_it_was(self):
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "trail", 2.0, 98.0, 103.0)
+        self.assertTrue(g.radar_modify("PLTR", r["stop"], trailingPercent=3.0, trailStopPrice=97.0)["ok"])
+        sent = ib.modified[-1]
+        # (transmit on: the bracket's stop was built with it off, and a change sent so would wait at the gateway)
+        self.assertTrue(sent.transmit)
+        self.assertGreater(sent.auxPrice, 1e300)  # (a trailing percent alone, never a stale amount beside it)
+        rest = next(t.order for t in ib._trades if t.order.orderId == r["stop"])
+        self.assertIsNot(sent, rest)  # (a copy: the order as it rests changes only with IBKR's echo)
+        self.assertEqual((rest.trailingPercent, rest.trailStopPrice), (3.0, 97.0))
+        ib.refuse_modify = True
+        out = g.radar_modify("PLTR", r["stop"], trailingPercent=5.0)
+        self.assertFalse(out["ok"])
+        self.assertIn("rejected", out["why"])
+        self.assertEqual(rest.trailingPercent, 3.0)
+
+    def test_an_entry_partly_filled_and_a_stop_refused_after_the_fill(self):
+        ib = self.IB()
+        ib.partial = 10.0  # (the limit fills 10 of 27 and stops there: the rest cancelled, the legs cover what filled later)
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        self.assertIn(r["parent"], ib.cancelled)
+        self.assertEqual(r["filled"], 10.0)
+        # (the stop refused right after the entry filled: placed again alone on the shares, and said)
+        ib2 = self.IB()
+        refused = []
+        ib2.refuse = lambda o: o.orderType == "STP" and not refused and not refused.append(o.orderId)
+        r = self._gw(ib2).radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        self.assertEqual(r["filled"], 27.0)
+        self.assertNotEqual(r["stop"], refused[0])
+        self.assertEqual([x[1:4] for x in ib2.placed][-1], ("STP", "SELL", 27.0))
+        self.assertIn("סטופ חדש הוצב", r["warn"])
+
+    def test_a_close_ibkr_refuses_in_the_oca_group_goes_the_other_way(self):
+        from polybot import ibkr
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib.refuse = lambda o: o.orderType == "MKT" and bool(o.ocaGroup)
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], {"kind": "static", "pct": 2.0, "price": 98.0})
+        self.assertEqual((c["way"], c["filled"]), ("cancel-first", 27.0))
+        self.assertIn(r["stop"], ib.cancelled)  # (the stop cancelled and confirmed before the plain market order)
+        # (refused that way too: the stop placed again, never a position left bare)
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib.refuse = lambda o: o.orderType == "MKT"
+        with self.assertRaisesRegex(ibkr.OrderRefused, "הסטופ הוצב מחדש"):
+            g.radar_close("PLTR", "SELL", 27, r["oca"], {"kind": "static", "pct": 2.0, "price": 98.0})
+        self.assertEqual(ib.placed[-1][1:4], ("STP", "SELL", 27))
+
+    def test_atlas_never_touches_the_radars_order_with_the_same_id(self):
+        ib = self.IB()
+        radar = self._gw(ib)
+        r = radar.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        from polybot.ibkr import IbGateway
+        atlas = IbGateway("h", 1, client_id=7)
+        atlas.call = lambda fn, timeout=40, **k: fn(ib)
+        self.assertFalse(atlas.modify(r["stop"], auxPrice=1.0))
+        self.assertFalse(atlas.modify_checked(r["stop"], auxPrice=1.0))
+        self.assertFalse(atlas.cancel(r["stop"]))
+        self.assertNotIn(r["stop"], ib.cancelled)
+
+    def test_an_answer_that_never_came_keeps_the_trade_and_holds_the_symbol(self):
+        from polybot import ibkr
+        a, rd, T, gw = self._make()
+        rd.follow()
+        gw.enter_error = TimeoutError("IB Gateway didn't answer")
+        with self.assertRaisesRegex(ValueError, "לא ידוע אם נשלחה"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        row = T.open_row("PLTR")
+        self.assertEqual(row["status"], "sending")  # (never "refused": IBKR may have taken it)
+        self.assertIsNotNone(T.holds("PLTR"))
+        gw.enter_error = None
+        with self.assertRaisesRegex(ValueError, "ממתין"):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        # (nothing rested or filled after two minutes: the trade never was)
+        gw.now += 130
+        T.tick(gw.now)
+        self.assertEqual(T.ledger()[0]["status"], "cancelled")
+        # (a call that never started: nothing reached IBKR, refused)
+        a, rd, T, gw = self._make()
+        rd.follow()
+        gw.enter_error = ibkr.NotSent("IB Gateway was busy")
+        with self.assertRaises(ValueError):
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        self.assertEqual((T.ledger()[0]["status"], T.open_row("PLTR")), ("refused", None))
+
+    def test_a_trade_belongs_to_the_account_it_was_opened_in(self):
+        a, rd, T, gw = self._make(mode="paper", acct=("DU999",))
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000})
+        self.assertIsNotNone(T.holds("PLTR"))
+        # (logged into the live account now, holding PLTR of the owner's own: the paper trade isn't seen or sold there)
+        gw.acct, a.mode = ["U1234567"], "live"
+        gw.pos["PLTR"] = [500, 90.0]
+        gw.now += 61
+        st = T.state("PLTR")
+        self.assertIsNone(st["trade"])
+        self.assertFalse(st["position"]["own"])
+        self.assertIsNone(T.holds("PLTR"))
+        with self.assertRaisesRegex(ValueError, "אין עסקה"):
+            T.close("PLTR")
+        self.assertFalse([c for c in gw.calls if c[0] == "close"])
+        self.assertEqual(T.ledger()[0]["status"], "open")  # (still open, in its own account)
+
+    def test_shares_gone_outside_the_radar_take_its_orders_with_them(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        ids = T.open_row("PLTR")["ids"]
+        # (19 sold in IBKR's app: the trade cut to 30, its stop and target resized to 30)
+        gw.pos["PLTR"] = [30, 100.02]
+        for _ in range(3):
+            gw.now += 6
+            T.tick(gw.now)
+        self.assertEqual(T.open_row("PLTR")["qty"], 30)
+        gw.now += 6
+        T.tick(gw.now)
+        sized = {c[1]: c[2]["totalQuantity"] for c in gw.calls if c[0] == "modify" and "totalQuantity" in c[2]}
+        self.assertEqual(sized, {ids["stop"]: 30, ids["tp"]: 30})
+        # (the rest sold there too: nothing left for its stop to sell, so the stop and the target are cancelled)
+        gw.pos["PLTR"] = [0, None]
+        gw.now += 6
+        T.tick(gw.now)
+        self.assertEqual(T.open_row("PLTR")["status"], "open")  # (once isn't enough: IBKR's fill can lag its position)
+        for _ in range(2):
+            gw.now += 6
+            T.tick(gw.now)
+        self.assertIsNone(T.open_row("PLTR"))
+        self.assertEqual(T.ledger()[0]["status"], "closed_outside")
+        self.assertEqual({g["status"] for g in gw.legs["PLTR"]}, {"Cancelled"})
+
+    def test_the_exits_are_never_blocked_by_the_entry_guards(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "static", 2, None)
+        T.set(on=False)  # (the natural panic move)
+        gw.others = 3  # (another program's orders on it)
+        rd.set(symbols=["PLTR", "TQQQ"])
+        self.assertTrue(T.move("PLTR", "stop", 98.5)["ok"])
+        self.assertTrue(T.add_tp("PLTR", 5)["ok"])
+        with self.assertRaisesRegex(ValueError, "כבוי"):  # (an add is an entry: every check)
+            T.add("PLTR", {"mode": "qty", "value": 5})
+        # (after the close: the stop moved, the close itself only in the session)
+        gw.now = self._now(17)
+        self.assertTrue(T.move("PLTR", "stop", 98.0)["ok"])
+        with self.assertRaisesRegex(ValueError, "שעות המסחר"):
+            T.close("PLTR")
+        with self.assertRaisesRegex(ValueError, "עסקה פתוחה"):  # (not dropped from the radar while it trades)
+            rd.set(symbols=["TQQQ"])
+
+    def test_the_stop_and_target_cover_what_is_left_and_only_theirs(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        ids = T.open_row("PLTR")["ids"]
+        tp = next(g for g in gw.legs["PLTR"] if g["id"] == ids["tp"])
+        tp["filled"] = 9.0  # (the target filled 9 of 49: 40 left of it, and 40 in the trade)
+        gw._fill("PLTR", ids["tp"], "SLD", 9, 103.02)
+        gw.now += 6
+        T.tick(gw.now)
+        self.assertEqual(T.open_row("PLTR")["qty"], 40)
+        mods = [c for c in gw.calls if c[0] == "modify"]
+        self.assertEqual([(c[1], c[2]["totalQuantity"]) for c in mods], [(ids["stop"], 40)])  # (the target as it is)
+        self.assertIn("trailStopPrice", mods[0][2])  # (a trailing stop resized starts from where it stands now)
+
+    def test_a_corrected_execution_is_one_fill(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("TQQQ", "short", {"mode": "qty", "value": 100}, "static", 3, None)
+        stop = T.open_row("TQQQ")["ids"]["stop"]
+        gw.now += 30
+        for e in ("0000e0d5.6576b3c5.01.01", "0000e0d5.6576b3c5.01.02"):
+            gw.fills["TQQQ"].append({"exec": e, "order": stop, "side": "BOT", "shares": 40.0, "price": 103.0, "time": gw.now})
+        gw.pos["TQQQ"] = [-60, 99.98]
+        T.tick(gw.now)
+        self.assertEqual(T.open_row("TQQQ")["qty"], 60)
+
+    def test_the_owner_lets_a_trade_go(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        self.assertEqual(T.forget("PLTR")["cancelled"], 2)
+        self.assertEqual(T.ledger()[0]["status"], "forgotten")
+        self.assertEqual({g["status"] for g in gw.legs["PLTR"]}, {"Cancelled"})
+        self.assertEqual(gw.pos["PLTR"][0], 49)  # (the shares stay in the account as they are)
+        self.assertIsNone(T.holds("PLTR"))
+
+    def test_the_mentor_and_the_early_close(self):
+        import inspect
+        from polybot import mentor, radar as R
+        self.assertIn("rt.holds(sym)", inspect.getsource(mentor.Mentor._enter))
+        self.assertEqual(R.session_state(self._now(12, 59, 0, dt.date(2026, 12, 24))), "open")
+        self.assertEqual(R.session_state(self._now(13, 30, 0, dt.date(2026, 12, 24))), "closed")
+
+    def test_a_limit_that_never_fills_is_no_trade(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        gw.fill_entries = False
+        r = T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        self.assertEqual(r["filled"], 0.0)
+        self.assertIn("לא נפתחה", r["warn"])
+        self.assertEqual((T.ledger()[0]["status"], T.open_row("PLTR")), ("cancelled", None))
+        # (its legs, should any rest: cancelled by the loop, never left to sell what isn't there)
+        gw.now += 31
+        T._recon_at = 0
+        T.tick(gw.now)
+        self.assertEqual({g["status"] for g in gw.legs["PLTR"]}, {"Cancelled"})
