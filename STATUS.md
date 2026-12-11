@@ -1,8 +1,13 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.559. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.560. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.560 (11.12.2026): each open real Deribit position shows its range (the owner's request, 11.12)
+- The owner asked for a small bar under each open position: zero in the middle, the most it can lose on the left (all that
+  was paid), the most it can win on the right (its shares less what was paid, since each share settles at $1 or $0), filled
+  up to where it stands now. The % beside the P&L is that P&L over what was paid (explained under the table). Display only.
 
 ## 1.559 (11.12.2026): the DNA scalp research's verdict: FAIL (no card)
 - The owner's 1m/5m floor/ceiling scalps (tweezer A, sweep B, ladder L0-L4, ATR exits), on PLTR, TQQQ, SNDK and INTC

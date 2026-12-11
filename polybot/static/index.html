@@ -63,6 +63,13 @@ a.btn { text-decoration: none; display: inline-block; }
 .kpi .label { color: var(--muted); font-size: 13px; }
 .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pos { color: var(--good); } .neg { color: var(--bad); } .muted { color: var(--muted); }
+/* (1.560) an open Deribit position's range: the most it can lose (left), zero (middle), the most it can win (right) */
+.drb-rng { direction: ltr; width: 160px; margin-top: 5px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.drb-rng .bar { position: relative; height: 6px; background: var(--line); border-radius: 3px; }
+.drb-rng .bar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
+.drb-rng .bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.drb-rng .bar i.pos { left: 50%; background: var(--good); } .drb-rng .bar i.neg { right: 50%; background: var(--bad); }
+.drb-rng .ends { display: flex; justify-content: space-between; margin-top: 2px; }
 /* (1.497; the owner, 01.12.2026: the mentor's tab shows only his orders, the ones about to go in and the ones in: none of
    Atlas' signals, its research, the market's page or the panel) */
 #a-dash.book-mentor #ad-quiet-card, #a-dash.book-mentor #ad-sigs-card, #a-dash.book-mentor #ad-lane-live-card,
@@ -8110,6 +8117,17 @@ function drbRender() {
   const OV = D.open_value || {};
   const tm = (ts) => ts ? new Date(ts * 1000).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–";
   const pct = (m, paid) => m && m.pnl != null && paid ? ` <small>(${m.pnl >= 0 ? "+" : ""}${Math.round(m.pnl / paid * 100)}%)</small>` : "";
+  // (1.560, the owner: "a progress bar whose middle is zero and whose ends are the most it can lose and win") at the decision
+  //  each share is worth $1 or $0: the most a position can win is its shares less what was paid, the most it can lose what was paid
+  const range = (m, r) => {
+    if (!m || m.pnl == null || !(r.paid > 0) || !(r.shares > 0)) return "";
+    const win = Math.max(0.01, r.shares - r.paid), loss = r.paid;
+    const w = Math.min(50, (m.pnl >= 0 ? m.pnl / win : -m.pnl / loss) * 50);
+    const of = m.pnl >= 0 ? `${Math.round(m.pnl / win * 100)}% מהרווח המקסימלי` : `${Math.round(-m.pnl / loss * 100)}% מההפסד המקסימלי`;
+    return `<div class="drb-rng" title="${of}: בהכרעה הטרייד יגמור ב-${signedUsd(-loss)} או ב-${signedUsd(win)}">
+      <div class="bar"><i class="${m.pnl >= 0 ? "pos" : "neg"}" style="width:${w.toFixed(1)}%"></i></div>
+      <div class="ends"><span>${signedUsd(-loss)}</span><span>0</span><span>${signedUsd(win)}</span></div></div>`;
+  };
   const verdict = (m) => !m || m.pnl == null ? '<span class="muted">אין מחיר כרגע</span>'
     : m.pnl > 0.005 ? `<b class="pos">🟢 ברווח ${signedUsd(m.pnl)}</b>` : m.pnl < -0.005 ? `<b class="neg">🔴 בהפסד ${signedUsd(m.pnl)}</b>` : "<b>⚪ מאוזן</b>";
   const open = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline">
@@ -8119,9 +8137,9 @@ function drbRender() {
     ${D.open.length ? tbl(["נכנסנו", "על מה", "שמנו", "קנינו ב-", "מחיר עכשיו", "שווה עכשיו", "רווח / הפסד", "מוכרע ב-", ""],
       D.open.map((r) => { const m = r.mark; return `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur} מעל ${usd(r.strike)} · <b>${side(r.side)}</b></td><td>${usd(r.paid)}</td><td>${c(r.price)}</td>
         <td>${m && m.price != null ? c(m.price) : "–"}${m && m.src === "last" ? ' <small class="muted">(עסקה אחרונה)</small>' : ""}</td><td>${m && m.value != null ? usd(m.value) : "–"}</td>
-        <td class="nowrap">${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}</td><td class="nowrap">${when(r.expiry)}</td>
+        <td class="nowrap">${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}${range(m, r)}</td><td class="nowrap">${when(r.expiry)}</td>
         <td>${m && m.sell_now != null ? `<button class="btn small ${m.sell_now >= 0 ? "" : "danger"}" data-drb-sell="${r.id}" data-amount="${m.sell_now}" data-what="${esc(`${r.cur} מעל ${usd(r.strike)} · ${side(r.side)}`)}">🔒 סגור עכשיו</button>` : '<span class="muted">–</span>'}</td></tr>`; }))
-      + '<p class="help" style="margin:8px 0 0">"מחיר עכשיו" הוא אמצע הספר בפולימרקט ברגע שפתחת את הטאב (מתעדכן כל 15 שניות). בהכרעה כל מניה שווה $1 אם צדקנו ו-$0 אם לא, כך שהרווח האמיתי נקבע רק אז.</p>'
+      + '<p class="help" style="margin:8px 0 0">"מחיר עכשיו" הוא אמצע הספר בפולימרקט ברגע שפתחת את הטאב (מתעדכן כל 15 שניות). בהכרעה כל מניה שווה $1 אם צדקנו ו-$0 אם לא, כך שהרווח האמיתי נקבע רק אז. האחוז שליד הרווח הוא הרווח או ההפסד מתוך מה ששמנו. הפס מתחת: באמצע אפס, משמאל ההפסד המקסימלי (כל מה ששמנו), מימין הרווח המקסימלי (מספר המניות פחות מה ששמנו), והצבע מראה כמה מהדרך כבר עברנו.</p>'
     : '<p class="muted" style="margin:8px 0 0">אין כרגע טריידים פתוחים.</p>'}</div>`;
   const stLbl = (r) => r.status === "filled" ? (r.pnl == null ? '<span class="chip">⏳ פתוח</span>' : `<b class="${cls(r.pnl)}">${signedUsd(r.pnl)}</b>${r.redeemed ? (r.redeem_error === "auto" ? ' · <span title="פולימרקט פדתה את הזכייה אוטומטית, והכסף חזר לארנק">נפדה אוטומטית</span>' : " · נפדה") : r.redeem_error ? ` · <span class="neg" title="${esc(r.redeem_error)}">פדיון נכשל</span>` : ""}`)
     : r.status === "rejected" ? `<span class="neg">לא התמלא</span> <small class="muted">${esc(/nothing filled/i.test(r.why || "") ? "לא נשאר מה לקנות במחיר הזה" : r.why || "")}</small>` : `<span class="muted">דולג: ${esc(r.why || "")}</span>`;
