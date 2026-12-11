@@ -8,6 +8,11 @@ portfolio value until then.
 - The owner asked for a small bar under each open position: zero in the middle, the most it can lose on the left (all that
   was paid), the most it can win on the right (its shares less what was paid, since each share settles at $1 or $0), filled
   up to where it stands now. The % beside the P&L is that P&L over what was paid (explained under the table). Display only.
+- The owner asked to hide the tabs no longer used: lab, simulation, live (real money) and market maker. Their buttons are
+  hidden; the tabs and everything behind them still exist (nothing stopped), and a direct link still opens one.
+- The owner & advisor accepted the DNA scalp FAIL: the mechanical 1m/5m scalper is archived (no card, no bot). Its script stays
+  on claude/atlas-research, unmerged; if that harness is reused, fix the placebo's entry costs and the split-adjusted
+  commissions first. Neon stays frozen at 1.554 until 18.12. Next: Atlas research shifts to the owner's multi-day swings.
 
 ## 1.559 (11.12.2026): the DNA scalp research's verdict: FAIL (no card)
 - The owner's 1m/5m floor/ceiling scalps (tweezer A, sweep B, ladder L0-L4, ATR exits), on PLTR, TQQQ, SNDK and INTC
@@ -20,8 +25,7 @@ portfolio value until then.
   the ZIP's README (the placebo's unequal entry costs, the $25k cap leaving about $53 of risk instead of $400,
   commissions on split-adjusted prices).
 - The ZIP `atlas-dna-scalp-20261211.zip` was sent to the owner.
-- The only open lead, if the owner wants it: a shadow card logging the owner's own discretionary calls in real time,
-  with its rules set beforehand. It waits on the owner's choice.
+- Archived by the owner & advisor (see 1.560).
 
 ## 1.558 (11.12.2026): a "close now" button by each open real Deribit position (the owner's request, 11.12)
 - The owner asked: "a button by each row that closes the trade and locks the profit". Each open row of the pilot's

@@ -1926,12 +1926,12 @@ html.atlas-on .tk-fab { display: block; }
   <div class="sticky-top">
   <nav class="tabs">
     <button class="tab on" data-tab="dash">דשבורד</button>
-    <button class="tab" data-tab="sim">סימולציה<span class="tab-count hidden" id="count-sim"></span></button>
-    <button class="tab" data-tab="live">חי (כסף אמיתי)<span class="tab-count hidden" id="count-live"></span></button>
-    <button class="tab" data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)</button>
+    <button class="tab hidden" data-tab="sim">סימולציה<span class="tab-count hidden" id="count-sim"></span></button>
+    <button class="tab hidden" data-tab="live">חי (כסף אמיתי)<span class="tab-count hidden" id="count-live"></span></button>
+    <button class="tab hidden" data-tab="maker" id="tabbtn-maker">מרקט מייקר (חי)</button>
     <button class="tab" data-tab="deribit" id="tabbtn-deribit">🐸 דרביט</button>
     <button class="tab" data-tab="neon" id="tabbtn-neon">💠 Neon</button>
-    <button class="tab" data-tab="lab">מעבדת ניסויים<span class="tab-count hidden" id="count-lab"></span></button>
+    <button class="tab hidden" data-tab="lab">מעבדת ניסויים<span class="tab-count hidden" id="count-lab"></span></button>
     <button class="tab" data-tab="control">מרכז בקרה</button>
     <button class="tab" data-tab="settings">⚙️ הגדרות</button>
   </nav>
@@ -3267,7 +3267,9 @@ function renderStrip(s) {
   setHtml($("strip"), tiles.join(""));
 }
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-try { const saved = localStorage.getItem("tab"); if (TABS.includes(saved)) showTab(saved); } catch (e) {}
+// (1.560, the owner, 11.12.2026: "hide the lab, simulation, live and market-maker tabs: we no longer use them") their buttons
+//  are hidden; the tabs stay, and a link that opens one directly still does. A page last left on one opens on the dashboard.
+try { const saved = localStorage.getItem("tab"); if (TABS.includes(saved) && !document.querySelector(`.tab.hidden[data-tab="${saved}"]`)) showTab(saved); } catch (e) {}
 if (location.hash === "#live") { try { localStorage.setItem("app", "polybot"); } catch (e) {} showTab("live"); }  // (the final strategy's mail)
 
 // Segmented chips (period, source): remembered per browser.

@@ -19355,8 +19355,14 @@ class RealTrialTest(unittest.TestCase):
                      "function mkChart", "data-mk-live", "data-mk-save", 'id="mk-markets"', 'id="mk-stake"', "בדרך עכשיו", "כבר בכיס",
                      'currentTab === "maker"', 'showTab("maker")', "data-mk-open"):
             self.assertIn(text, page)
-        # (the owner, the same day: "strange, I don't see the tab": it is always there, and with no trial yet opens one)
-        self.assertIn('<button class="tab" data-tab="maker" id="tabbtn-maker">', page)
+        # (the owner, the same day: "strange, I don't see the tab": it is always there, and with no trial yet opens one;
+        #  1.560, the owner, 11.12.2026: "hide it, we no longer use it": its button hidden, the tab itself kept)
+        self.assertIn('<button class="tab hidden" data-tab="maker" id="tabbtn-maker">', page)
+        for t in ("sim", "live", "lab"):
+            self.assertIn('<button class="tab hidden" data-tab="%s">' % t, page)
+        for t in ("dash", "deribit", "neon", "control", "settings"):
+            self.assertNotIn('class="tab hidden" data-tab="%s"' % t, page)
+        self.assertIn('!document.querySelector(`.tab.hidden[data-tab="${saved}"]`)', page)
         self.assertIn("בחר את המחקר שהניסוי יריץ", page)
         self.assertNotIn('btn.classList.toggle("hidden", !w)', page)
 
