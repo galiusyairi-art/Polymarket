@@ -19413,6 +19413,11 @@ class RealTrialTest(unittest.TestCase):
         self.assertNotIn("setTimeout(paperLoad, 2500);", page)
         self.assertIn('localStorage.setItem("drb-last", JSON.stringify(DRB))', page)
         self.assertIn("if (DRB && DRB._stale) { toast(", page)
+        # (1.563, the owner: the open table by expiry, the closest at the top; the days as blocks, the last day a ring)
+        self.assertIn("D.open.slice().sort((x, y) => x.expiry - y.expiry || x.id - y.id)", page)
+        for text in ("function drbClock(from, to)", "Date.now() / 1000 + clockOffset, left = to - now", "s < 60 ? `00:${p(s)}`",
+                     'class="drb-clk" data-from="${r.ts}" data-to="${r.expiry}"', 'document.querySelectorAll(".drb-clk")'):
+            self.assertIn(text, page)
         self.assertIn("בחר את המחקר שהניסוי יריץ", page)
         self.assertNotIn('btn.classList.toggle("hidden", !w)', page)
 

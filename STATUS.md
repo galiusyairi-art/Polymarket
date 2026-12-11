@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.562. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.563. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.563 (11.12.2026): the Deribit open table by expiry, and a clock to each one's hour (the owner's request, 11.12)
+- Sorted by expiry, the closest at the top.
+- Under each one's hour: a block a day from entry to expiry, the days passed filled. On the last day a ring with the time
+  left (HH:MM; in the last minute 00:SS), filling as the day runs out, ticking every second by the server's clock.
+- 1.562 checked live: the three that expired at 17:00 UTC on 11.12 judged by Binance's candle, all won (+$2.14, +$1.76, +$1.48).
 
 ## 1.562 (11.12.2026): a Deribit position past its hour shows its final result at once (the owner's request, 11.12)
 - The owner: "those already decided: mark them by the date and hour, not waiting for Polymarket, as a final success or

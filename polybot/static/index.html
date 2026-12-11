@@ -70,6 +70,12 @@ a.btn { text-decoration: none; display: inline-block; }
 .drb-rng .bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
 .drb-rng .bar i.pos { left: 50%; background: var(--good); } .drb-rng .bar i.neg { right: 50%; background: var(--bad); }
 .drb-rng .ends { display: flex; justify-content: space-between; margin-top: 2px; }
+/* (1.563) an open position's days to its hour: a block a day (passed: filled), its last day a ring with the time left */
+.drb-clk { margin-top: 5px; direction: ltr; display: flex; justify-content: flex-end; }
+.drb-days { display: flex; gap: 3px; } .drb-days i { width: 14px; height: 10px; border-radius: 2px; background: var(--line); }
+.drb-days i.on { background: var(--accent); }
+.drb-ring { position: relative; width: 50px; height: 50px; } .drb-ring svg { display: block; transform: rotate(-90deg); }
+.drb-ring b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 /* (1.497; the owner, 01.12.2026: the mentor's tab shows only his orders, the ones about to go in and the ones in: none of
    Atlas' signals, its research, the market's page or the panel) */
 #a-dash.book-mentor #ad-quiet-card, #a-dash.book-mentor #ad-sigs-card, #a-dash.book-mentor #ad-lane-live-card,
@@ -8088,6 +8094,27 @@ function drbRealBars(rows, months, since) {
       <span><i class="dot" style="background:var(--accent)"></i>הקו: הסך המצטבר</span>
       <span class="muted">כל חוזה נספר ביום שבו הוא נסגר · רק ימים שבהם נסגר חוזה</span></div>`;
 }
+// (1.563, the owner, 11.12.2026: "the expiry as a progress bar of blocks: the days passed since we entered full, the days left
+//  empty; on the last day the bar turns into a ring showing the time left, HH:MM, and in the last minute MM:SS; the ring
+//  fills by the time left; by an exact clock, not Polymarket's") the server's clock, as the page's other clocks
+function drbClock(from, to) {
+  const now = Date.now() / 1000 + clockOffset, left = to - now;
+  if (left <= 0) return '<b class="muted">הוכרע</b>';
+  if (left < 86400) {
+    const p = (n) => String(n).padStart(2, "0"), s = Math.floor(left);
+    const txt = s < 60 ? `00:${p(s)}` : `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}`;
+    const R = 21, C = 2 * Math.PI * R, done = 1 - left / 86400;
+    return `<div class="drb-ring" title="${s < 60 ? "שניות" : "שעות:דקות"} עד ההכרעה"><svg width="50" height="50" viewBox="0 0 50 50">
+      <circle cx="25" cy="25" r="${R}" fill="none" stroke="var(--line)" stroke-width="5"/>
+      <circle cx="25" cy="25" r="${R}" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C * done).toFixed(2)} ${C.toFixed(2)}"/></svg><b>${txt}</b></div>`;
+  }
+  const days = Math.max(1, Math.ceil((to - from) / 86400 - 1e-9)), passed = Math.min(days - 1, Math.max(0, Math.floor((now - from) / 86400)));
+  return `<div class="drb-days" title="${passed} מתוך ${days} ימים עברו · עוד ${Math.ceil(left / 86400)} ימים">${Array.from({ length: days }, (_, i) => `<i class="${i < passed ? "on" : ""}"></i>`).join("")}</div>`;
+}
+setInterval(() => {
+  if (currentTab !== "deribit" || document.hidden) return;
+  document.querySelectorAll(".drb-clk").forEach((el) => { el.innerHTML = drbClock(Number(el.dataset.from), Number(el.dataset.to)); });
+}, 1000);
 function drbRender() {
   const el = $("deribit-tab"); if (!el) return;
   if (el.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;  // (never under his fingers)
@@ -8156,9 +8183,10 @@ function drbRender() {
       ${D.open.length && OV.priced ? `<span class="chip">שמנו <b>${usd(OV.paid)}</b> · שווה עכשיו <b>${usd(OV.value)}</b> · <b class="${cls(OV.pnl)}">${signedUsd(OV.pnl)}</b></span>` : ""}
       <span class="muted" style="font-size:12.5px">מחירים נכון ל-${tm(OV.at || D.now)}</span></div>
     ${D.open.length ? tbl(["נכנסנו", "על מה", "שמנו", "קנינו ב-", "מחיר עכשיו", "שווה עכשיו", "רווח / הפסד", "מוכרע ב-", ""],
-      D.open.map((r) => { const m = r.mark; return `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur} מעל ${usd(r.strike)} · <b>${side(r.side)}</b></td><td>${usd(r.paid)}</td><td>${c(r.price)}</td>
+      // (1.563, the owner: "from top to bottom by expiry: the closest to its expiry at the top")
+      D.open.slice().sort((x, y) => x.expiry - y.expiry || x.id - y.id).map((r) => { const m = r.mark; return `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur} מעל ${usd(r.strike)} · <b>${side(r.side)}</b></td><td>${usd(r.paid)}</td><td>${c(r.price)}</td>
         <td>${m && m.price != null ? c(m.price) : "–"}${m && m.src === "last" ? ' <small class="muted">(עסקה אחרונה)</small>' : ""}</td><td>${m && m.value != null ? usd(m.value) : "–"}</td>
-        <td class="nowrap">${r.expiry <= D.now ? final(r) : `${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}${range(m, r)}`}</td><td class="nowrap">${when(r.expiry)}</td>
+        <td class="nowrap">${r.expiry <= D.now ? final(r) : `${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}${range(m, r)}`}</td><td class="nowrap">${when(r.expiry)}${r.expiry > D.now ? `<div class="drb-clk" data-from="${r.ts}" data-to="${r.expiry}">${drbClock(r.ts, r.expiry)}</div>` : ""}</td>
         <td>${r.expiry <= D.now ? '<span class="muted">הוכרע</span>' : m && m.sell_now != null ? `<button class="btn small ${m.sell_now >= 0 ? "" : "danger"}" data-drb-sell="${r.id}" data-amount="${m.sell_now}" data-what="${esc(`${r.cur} מעל ${usd(r.strike)} · ${side(r.side)}`)}">🔒 סגור עכשיו</button>` : '<span class="muted">–</span>'}</td></tr>`; }))
       + '<p class="help" style="margin:8px 0 0">"מחיר עכשיו" הוא אמצע הספר בפולימרקט ברגע שפתחת את הטאב (מתעדכן כל 15 שניות). בהכרעה כל מניה שווה $1 אם צדקנו ו-$0 אם לא, כך שהרווח האמיתי נקבע רק אז. האחוז שליד הרווח הוא הרווח או ההפסד מתוך מה ששמנו. הפס מתחת: באמצע אפס, משמאל ההפסד המקסימלי (כל מה ששמנו), מימין הרווח המקסימלי (מספר המניות פחות מה ששמנו), והצבע מראה כמה מהדרך כבר עברנו.</p>'
     : '<p class="muted" style="margin:8px 0 0">אין כרגע טריידים פתוחים.</p>'}</div>`;
