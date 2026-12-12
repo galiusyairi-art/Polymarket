@@ -9017,6 +9017,7 @@ function drbRender() {
       <label>סכום לכל אות ($)<br><input id="drb-stake" type="number" min="1" max="50" step="1" value="${St.stake}" style="width:90px"></label>
       <label>תקציב = ההפסד המקסימלי ($)<br><input id="drb-budget" type="number" min="5" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
       <label>לכל מטבע ומועד ($)<br><input id="drb-exp" type="number" min="1" max="500" step="1" value="${St.per_expiry}" style="width:90px"></label>
+      <label>לכל שעת הכרעה, שני המטבעות ($)<br><input id="drb-hour" type="number" min="1" max="1000" step="1" value="${St.per_hour}" style="width:110px"></label>
       <button class="btn" data-drb-save>💾 שמור</button>
       <span class="muted">בארנק: <b>${D.cash == null ? "–" : usd(D.cash)}</b> פנויים${D.wallet ? "" : " (הארנק לא מחובר)"}</span></div>
     <p class="help" style="margin:10px 0 0">בכל אות חדש: קנייה מיידית במחיר האות בלבד (לעולם לא יקר יותר), בסכום שבחרת או במה שיש בספר אם יש פחות.
@@ -9126,13 +9127,14 @@ document.addEventListener("click", async (e) => {
   if (!sv && !lv) return;
   e.preventDefault();
   const num = (id) => { const x = $(id); return x && x.value !== "" ? Number(x.value) : null; };
-  const body = { stake: num("drb-stake"), budget: num("drb-budget"), per_expiry: num("drb-exp") };
+  const body = { stake: num("drb-stake"), budget: num("drb-budget"), per_expiry: num("drb-exp"), per_hour: num("drb-hour") };
   if (lv) {
     const on = lv.dataset.drbLive === "1";
     if (on) {
       const ok = await confirmDialog("להדליק את דרביט בכסף אמיתי?", `<p>מעכשיו כל אות חדש נקנה בכסף אמיתי: עד <b>${usd(body.stake)}</b> לאות, במחיר האות בלבד.</p>
         <p>התקציב: <b>${usd(body.budget)}</b>. זה ההפסד המקסימלי, וזה הכסף הפנוי שצריך להיות בארנק בשבילה. עד ${usd(body.per_expiry)} על אותו מטבע ואותו מועד.</p>
-        <p class="muted">כשההפסד שמומש מגיע לתקציב, היא נעצרת לבד. אפשר לכבות בכל רגע; מה שכבר נקנה מחכה להכרעה.</p>`, { okText: "כן, להדליק", okClass: "danger" });
+        <p>עד ${usd(Math.max(body.per_hour || 0, body.per_expiry || 0))} על אותה שעת הכרעה, ביטקוין ואת'ריום יחד. איתות שבו המודל ככל הנראה טועה (פער מעל 0.10, או מודל 0/1) לא נקנה.</p>
+        <p class="muted">ירידה של 30% מהתקציב מהשיא (${usd(0.3 * (body.budget || 0))}) עוצרת אותה לבד, וכך גם הפסד שמומש שמגיע לתקציב. אפשר לכבות בכל רגע; מה שכבר נקנה מחכה להכרעה.</p>`, { okText: "כן, להדליק", okClass: "danger" });
       if (!ok) return;
       Object.assign(body, { live: true, confirm: true });
     } else body.live = false;

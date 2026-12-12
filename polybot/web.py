@@ -1117,7 +1117,7 @@ def make_handler(engine, password=None):
                     else:
                         num = lambda k: float(body[k]) if body.get(k) not in (None, "") else None
                         res = engine.papertests.deribit.set(live=body.get("live"), stake=num("stake"), budget=num("budget"),
-                                                            per_expiry=num("per_expiry"))
+                                                            per_expiry=num("per_expiry"), per_hour=num("per_hour"))
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/sell":
                     # (1.558: one open real position sold now, by the owner's click in its row; the click is the confirmation)

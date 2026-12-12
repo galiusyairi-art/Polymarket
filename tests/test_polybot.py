@@ -17883,9 +17883,14 @@ class PaperTestsTest(unittest.TestCase):
             T.trader.stopped = lambda: {"ts": now, "reason": "daily_loss"}
             self.assertIn("ההפסד היומי", T.deribit.view(now + 7 * 86400)["stopped"])
             T.trader.stopped = lambda: None
-            self.assertTrue(v["settings"]["live"])
+            # (1.572) the three ETH losses after the BTC wins: $15 under the best, over 30% of the $30 budget: off by itself
+            self.assertFalse(v["settings"]["live"])
+            self.assertIn("מהשיא", v["settings"]["off_why"])
             self.assertEqual({c["key"] for c in v["cards"]["cards"]}, {"cluster", "sides", "fillable", "depth", "live"})
             self.assertTrue(v["daily"] and v["monthly"])
+            self.assertTrue(T.deribit.set(live=True, now=now + 7 * 86400 + 60)["ok"])  # (on again: counted from then)
+            T.deribit.tick(now + 7 * 86400 + 120)
+            self.assertTrue(T.deribit.settings()["live"])
             # realised losses reaching the budget switch it off by itself
             T.db.execute("UPDATE drb_live SET pnl = -10 WHERE status='filled'")
             T.db.commit()
@@ -17894,6 +17899,67 @@ class PaperTestsTest(unittest.TestCase):
             self.assertFalse(s["live"])
             self.assertIn("נעצר לבד", s["off_why"])
             self.assertIn("error", T.deribit.set(live=True, now=now + 8 * 86400))
+
+    def test_the_deribit_pilots_safety_rules(self):
+        # (1.572; the owner, 12.12.2026, after the research: the model's errors not bought, Bitcoin and Ether at one hour
+        #  capped together, and a drawdown stop at 30% of the budget)
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp)
+            T.deribit._recheck_later = lambda sig: None
+            bought = []
+
+            class Trader:
+                _balance = None
+
+                def configured(self):
+                    return True
+
+                def stopped(self):
+                    return None
+
+                def balance(self):
+                    return 500.0
+
+                def buy_token(self, token, dollars, price, kind="FAK"):
+                    bought.append((token, dollars))
+                    return dollars / price, dollars, "o", None
+
+                def redeem(self, cid):
+                    pass
+            T.trader = Trader()
+            now = 1796500000.0
+            n = [0]
+
+            def sig(cur="BTC", exp=now + 86400, model=0.50, gap=0.06):
+                n[0] += 1
+                return {"id": n[0], "cid": "c%d" % n[0], "cur": cur, "strike": 50000, "expiry": exp, "side": "yes", "price": 0.44,
+                        "size": 1000.0, "model": model, "gap": gap, "fee": 0.0, "token": "t%d" % n[0]}
+            self.assertTrue(T.deribit.set(live=True, stake=20, budget=90, per_expiry=60, now=now)["ok"])
+            self.assertEqual(T.deribit.settings()["per_hour"], 60.0)  # (by default as much as one coin's)
+            for bad in (sig(gap=0.50), sig(model=1.0, gap=0.06), sig(model=0.0, gap=0.06), sig(model=None)):
+                self.assertIsNone(T.deribit.on_signal(bad, now))
+            self.assertEqual(bought, [])
+            self.assertIn("המודל ככל הנראה טועה", T.db.execute("SELECT why FROM drb_live ORDER BY id DESC").fetchone()[0])
+            # one hour, both coins: $60 together at most
+            T.deribit.on_signal(sig("BTC"), now)
+            T.deribit.on_signal(sig("BTC"), now)
+            T.deribit.on_signal(sig("ETH"), now)
+            T.deribit.on_signal(sig("ETH"), now)
+            self.assertEqual(len(bought), 3)
+            self.assertIn("ביטקוין ואת'ריום יחד", T.db.execute("SELECT why FROM drb_live ORDER BY id DESC").fetchone()[0])
+            T.deribit.set(per_hour=40, now=now)
+            self.assertEqual(T.deribit.settings()["per_hour"], 60.0)  # (never under one coin's)
+            # the drawdown stop: 30% of $90 = $27 under the best since it went on
+            self.assertEqual(T.deribit.drawdown(now), 0.0)
+            T.db.execute("UPDATE drb_live SET pnl = ?, settled = ? WHERE status='filled' AND id = (SELECT MIN(id) FROM drb_live WHERE status='filled')", (25.0, now + 10))
+            T.db.execute("UPDATE drb_live SET pnl = -20, settled = ? WHERE status='filled' AND pnl IS NULL", (now + 20,))
+            T.db.commit()
+            self.assertEqual(T.deribit.drawdown(now), 40.0)
+            self.assertEqual(T.deribit.drawdown(now + 15), 40.0)
+            T.deribit.tick(now + 30)
+            s = T.deribit.settings()
+            self.assertFalse(s["live"])
+            self.assertIn("30%", s["off_why"])
 
     def test_the_early_sales_shadow_watches_real_bids_and_replays_the_budget(self):
         """1.548 (the owner, 10.12.2026: "open the shadow card"): each new signal watched against the book's real bids; a

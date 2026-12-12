@@ -1,8 +1,21 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.571. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.572. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.572 (12.12.2026): the Deribit pilot's three safety rules (the owner's yes, after the research)
+- The research on the live data (an analyst and the chaos researcher, 12.12.2026): no edge shown at tradable size (all
+  signals at <= $5: -2.9%, 95% CI -18% to +12%; the model's Brier no better than Polymarket's price; November +9c a
+  share, December -5.8c); a bigger stake adds only deep books, where the market was right (replay: $50 a signal, $500
+  budget: -$281). Both advised against more money now; at most more positions at $5, staged behind set rules.
+- The owner approved the three safety rules, now in: a signal with a gap over 0.10 or the model outside 0.02-0.98 isn't
+  bought (the model's own errors: gaps of 0.50 / 0.85 at model 0 / 1, both lost); one expiry hour capped for Bitcoin and
+  Ether together (per_hour, at least the per-coin cap; a field in the tab); and a stop when the realised result falls 30%
+  of the budget under its best since the pilot was switched on.
+- The owner chose to increase anyway (12.12.2026: setting $20 a signal, $90 budget, $60 a coin and expiry in the tab).
+  Open: the staged rules for the next step (the researchers': +3c a share and t >= 2 out of sample, YES and NO both >= 0,
+  the model beating the price's Brier; check around 02.01).
 
 ## 1.571 (12.12.2026): the Deribit tab's "סגור עכשיו" sells again (Polymarket V2 positions)
 - The owner's three open trades were refused with "אין מניות שלו בארנק". The ladders' tokens are Polymarket protocol V2

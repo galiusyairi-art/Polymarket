@@ -37,6 +37,10 @@ log = logging.getLogger("polybot.deribit")
 STAKE = 5.0  # $ a signal (the panel's pilot)
 BUDGET = 30.0  # $: realised losses + the open cost, at most: the most it can lose
 PER_EXPIRY = 15.0  # $ open in one coin and expiry, at most
+PER_HOUR = 20.0  # (1.572) $ open in one expiry hour, Bitcoin and Ether together, at most: the two move together
+MAX_GAP = 0.10  # (1.572) a gap wider than this, or the model at 0 / 1, is the model's error, not the market's: not bought
+MODEL_RANGE = (0.02, 0.98)
+DRAWDOWN = 0.30  # (1.572) the realised result down this share of the budget from its best since the pilot went on: off
 MIN_BUY = 1.0  # Polymarket's least buy
 REDEEM_EVERY = 900
 AUTO_REDEEMED = "no balance to redeem"  # (Polymarket's answer when its own auto-redeem operator was first: nothing left, the cash back)
@@ -176,14 +180,15 @@ class Deribit:
         r = self._read("SELECT value FROM meta WHERE key='deribit'")
         s = (json.loads(r[0][0]) if r else None) or {}
         return {"live": bool(s.get("live")), "stake": float(s.get("stake") or STAKE), "budget": float(s.get("budget") or BUDGET),
-                "per_expiry": float(s.get("per_expiry") or PER_EXPIRY), "live_since": s.get("live_since"),
+                "per_expiry": float(s.get("per_expiry") or PER_EXPIRY), "per_hour": float(s.get("per_hour") or max(PER_HOUR, float(s.get("per_expiry") or PER_EXPIRY))),
+                "dd_since": s.get("dd_since"), "live_since": s.get("live_since"),
                 "first_live": s.get("first_live"), "off_why": s.get("off_why"), "off_at": s.get("off_at")}
 
     def _save(self, s):
         with self.lock:
             self.T.set_meta("deribit", s)
 
-    def set(self, live=None, stake=None, budget=None, per_expiry=None, now=None):
+    def set(self, live=None, stake=None, budget=None, per_expiry=None, per_hour=None, now=None):
         now = now or time.time()
         s = self.settings()
         if stake is not None:
@@ -193,6 +198,9 @@ class Deribit:
         if per_expiry is not None:
             s["per_expiry"] = max(MIN_BUY, min(500.0, float(per_expiry)))
         s["per_expiry"] = max(s["per_expiry"], s["stake"])
+        if per_hour is not None:
+            s["per_hour"] = max(MIN_BUY, min(1000.0, float(per_hour)))
+        s["per_hour"] = max(s["per_hour"], s["per_expiry"])
         if live is not None:
             t = self.T.trader
             if live:
@@ -204,6 +212,7 @@ class Deribit:
                 if have is not None and have < s["stake"]:
                     return {"error": f"צריך לפחות ${s['stake']:.0f} פנויים בארנק, ויש ${have:.2f}"}
                 s["live_since"] = now
+                s["dd_since"] = now  # (the drawdown counted from here: a stop isn't set off again by what stopped it)
                 s["first_live"] = s.get("first_live") or now
                 s["off_why"] = None
             else:
@@ -219,11 +228,26 @@ class Deribit:
             r = self.db.execute("SELECT COALESCE(SUM(pnl), 0) FROM drb_live WHERE status='filled' AND pnl IS NOT NULL").fetchone()
         return float(r[0] or 0.0)
 
+    def drawdown(self, since):
+        """(1.572) How far the realised result stands under its best since `since` (the positions settled from then, in
+        their order): $ >= 0."""
+        with self.lock:
+            rows = self.db.execute("SELECT pnl FROM drb_live WHERE status='filled' AND pnl IS NOT NULL AND settled >= ? "
+                                   "ORDER BY settled, id", (float(since or 0),)).fetchall()
+        run = peak = 0.0
+        for (p,) in rows:
+            run += p or 0.0
+            peak = max(peak, run)
+        return peak - run
+
     def open_cost(self, cur=None, expiry=None):
         q, a = "SELECT COALESCE(SUM(paid), 0) FROM drb_live WHERE status='filled' AND pnl IS NULL", []
         if cur is not None:
             q += " AND cur=? AND ABS(expiry - ?) < 1"
             a += [cur, expiry]
+        elif expiry is not None:  # (every coin at that hour)
+            q += " AND ABS(expiry - ?) < 1"
+            a += [expiry]
         with self.lock:
             return float(self.db.execute(q, a).fetchone()[0] or 0.0)
 
@@ -245,6 +269,11 @@ class Deribit:
             return None
         depth = (sig.get("size") or 0.0) * sig["price"]
         want = math.floor(min(s["stake"], depth) * 100) / 100
+        model = sig.get("model")
+        if (sig.get("gap") or 0.0) > MAX_GAP or model is None or not MODEL_RANGE[0] <= model <= MODEL_RANGE[1]:
+            # (1.572: the research, 12.12.2026: gaps of 0.50 and 0.85 with the model at exactly 0 or 1, both lost)
+            self._record(now, sig, depth, want, "skipped", f"המודל ככל הנראה טועה (פער {sig.get('gap') or 0:.2f}, מודל {model if model is not None else '?'}): לא נקנה")
+            return None
         if want < MIN_BUY:
             self._record(now, sig, depth, want, "skipped", f"בספר היו רק ${depth:.2f} במחיר הזה")
             return None
@@ -256,6 +285,10 @@ class Deribit:
         same = self.open_cost(sig["cur"], sig["expiry"])
         if same + want > s["per_expiry"] + 1e-9:
             self._record(now, sig, depth, want, "skipped", f"כבר ${same:.2f} על אותו מטבע ואותו מועד (עד ${s['per_expiry']:.0f})")
+            return None
+        hour = self.open_cost(None, sig["expiry"])
+        if hour + want > s["per_hour"] + 1e-9:
+            self._record(now, sig, depth, want, "skipped", f"כבר ${hour:.2f} על אותה שעת הכרעה, ביטקוין ואת'ריום יחד (עד ${s['per_hour']:.0f})")
             return None
         t = self.T.trader
         if not (t and t.configured()):
@@ -317,6 +350,15 @@ class Deribit:
             s.update(live=False, off_at=now, off_why=f"ההפסד שמומש הגיע לתקציב (${s['budget']:.0f}): נעצר לבד")
             self._save(s)
             log.warning("DERIBIT pilot off: the realised loss reached its budget")
+        elif s["live"]:
+            if not s.get("dd_since"):  # (1.572: the drawdown stop counts from when it was put in)
+                s["dd_since"] = now
+                self._save(s)
+            dd = self.drawdown(s["dd_since"])
+            if dd >= DRAWDOWN * s["budget"] - 1e-9:
+                s.update(live=False, off_at=now, off_why=f"ירידה של ${dd:.2f} מהשיא (בלם: {DRAWDOWN:.0%} מהתקציב ${s['budget']:.0f}): נעצר לבד")
+                self._save(s)
+                log.warning("DERIBIT pilot off: the realised drawdown %.2f reached %.0f%% of its budget", dd, DRAWDOWN * 100)
         if now - self._redeemed_at >= REDEEM_EVERY:
             self._redeemed_at = now
             self._redeem(now)
