@@ -98,6 +98,18 @@ def start_of_today(tz):
 _REST_LOCK = threading.Lock()  # (the list of resting orders is read, changed and written as one)
 
 
+
+def conditional_type(token):
+    """(1.571) How Polymarket's balance endpoint names an outcome token's kind: "CONDITIONAL-V2" for a protocol V2
+    position (the crypto ladders the Deribit tab buys, since 12.2026), "CONDITIONAL" for an older CTF token. Asked as the
+    older kind, a V2 position reads 0 shares: the owner's "סגור עכשיו" was refused with "no shares in the wallet"
+    (12.12.2026), and the early sale never found what to sell."""
+    try:
+        from polymarket._internal.protocol import is_v2_position_id
+        return "CONDITIONAL-V2" if is_v2_position_id(str(token)) else "CONDITIONAL"
+    except Exception:
+        return "CONDITIONAL"
+
 class LiveTrader:
     def __init__(self, cfg, store, env=None):
         env = os.environ if env is None else env
@@ -738,7 +750,7 @@ class LiveTrader:
         if hit and now - hit[0] < 60:
             return hit[1]
         try:
-            value = self._client().get_balance_allowance(asset_type="CONDITIONAL", token_id=token).balance / 1e6
+            value = self._client().get_balance_allowance(asset_type=conditional_type(token), token_id=token).balance / 1e6
         except Exception:
             return None
         cache[token] = (now, value)

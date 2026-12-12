@@ -25806,3 +25806,25 @@ class RadarTradeTest(unittest.TestCase):
         T._recon_at = 0
         T.tick(gw.now)
         self.assertEqual({g["status"] for g in gw.legs["PLTR"]}, {"Cancelled"})
+
+
+class PolymarketV2BalanceTest(unittest.TestCase):
+    """1.571 (the owner, 12.12.2026: "סגור עכשיו" refused with "no shares in the wallet" on three open Deribit trades):
+    the ladders' tokens are Polymarket V2 positions, and their balance is asked as such."""
+
+    def test_a_v2_position_is_asked_as_conditional_v2(self):
+        from polybot import live
+        v2 = "536239186916648453178024637905828925782507052506513708376048924493260783616"  # (the owner's ETH 1400 YES)
+        v1 = "21742633143463906290569050155826241533067272736897614950488156847949938836455"
+        self.assertEqual((live.conditional_type(v2), live.conditional_type(v1)), ("CONDITIONAL-V2", "CONDITIONAL"))
+        asked = []
+
+        class C:
+            def get_balance_allowance(self, asset_type, token_id):
+                asked.append(asset_type)
+                return types.SimpleNamespace(balance=6849314 if asset_type == "CONDITIONAL-V2" else 0)
+
+        t = live.LiveTrader.__new__(live.LiveTrader)
+        t._client = lambda: C()
+        self.assertAlmostEqual(t.token_balance(v2), 6.849314)
+        self.assertEqual(asked, ["CONDITIONAL-V2"])

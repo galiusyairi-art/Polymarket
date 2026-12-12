@@ -1,8 +1,13 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.570. The owner is in Vienna. Polymarket pays the
+Last updated 11.12.2026, at version 1.571. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.571 (12.12.2026): the Deribit tab's "סגור עכשיו" sells again (Polymarket V2 positions)
+- The owner's three open trades were refused with "אין מניות שלו בארנק". The ladders' tokens are Polymarket protocol V2
+  positions, and their balance was asked as an older CTF token ("CONDITIONAL"), which reads 0. It is now asked as
+  "CONDITIONAL-V2" (live.conditional_type). The early sale by rule (1.549) never sold for the same reason.
 
 ## 1.570 (11.12.2026): the radar's watchlist and its trading mode (the owner & advisor's letter #2)
 - The watchlist: 1 to 12 symbols. "+ הוסף מניה" searches IBKR (reqMatchingSymbols) and adds only a US stock that IBKR
