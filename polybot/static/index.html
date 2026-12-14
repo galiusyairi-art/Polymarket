@@ -2788,7 +2788,7 @@ html.atlas-on .tk-fab { display: block; }
     <div id="set-notify" class="hidden">
     <div class="card section" id="notify-card">
       <h2>📬 התראות במייל</h2>
-      <p class="lead">כל המיילים במקום אחד. נשלחים רק הסוגים שכאן. כל השאר (טריידים של פולימרקט, אטלס, המעבדה, הודעות וסרטונים של המנטור) כבר לא נשלחים.</p>
+      <p class="lead">כל המיילים במקום אחד. נשלחים רק הסוגים שכאן. כל השאר (טריידים של פולימרקט, טריידים וסיכומים של אטלס, המעבדה) כבר לא נשלחים.</p>
       <div class="fs">
         <h3>לאן</h3>
         <label class="field" style="max-width:420px">כתובת מייל<input type="email" id="n-email" dir="ltr" placeholder="you@example.com"></label>
@@ -2797,6 +2797,7 @@ html.atlas-on .tk-fab { display: block; }
         <h3>מה נשלח</h3>
         <div class="options">
           <label class="option"><input type="checkbox" data-mc="mentor_entry"><span><b>🎓 נכנסה עסקה של המנטור</b><small>מייל על כל כניסה של המנטור בחשבון האמיתי: כרטיס העסקה (מחיר, סטופ, יעד, גודל, סיכון, גרף) ומתחתיו ההודעה המלאה שלו.</small></span></label>
+          <label class="option"><input type="checkbox" data-mc="mentor_msgs"><span><b>🎬 הודעות וסרטונים של רז</b><small>כל הודעה שלו בדיסקורד, כמו שכתב אותה ומה המערכת עשתה איתה. על סרטון: מה כתב בדיסקורד, כמה משפטים על מה שהוא חושב על השוק, וטבלה של המניות והנכסים שהזכיר עם המחירים ונקודות הכניסה. סרטון שהתמליל שלו לא נקרא: מייל שאומר את זה, עם הקישור.</small></span></label>
           <label class="option"><input type="checkbox" data-mc="deribit_entry"><span><b>🐸 נכנסה פוזיציה בדרביט</b><small>מייל על כל פוזיציה שנקנתה: מה, כמה שילמנו, כמה נקבל אם ננצח, מתי מוכרע ומה הסיכוי לפי דרביט.</small></span></label>
           <label class="option"><input type="checkbox" data-mc="daily"><span><b>📊 סיכום יומי אחד</b><small>החשבון הידני שלך, המנטור, דרביט (פוזיציות, רווח מההתחלה, זמן שנשאר ורווח עכשיו לכל פוזיציה, מה עוד יכול להיכנס) ו-FairBot.</small></span></label>
         </div>
@@ -3792,7 +3793,7 @@ document.addEventListener("click", async (e) => {
 });
 
 let notifyFilled = false;
-const MC_NAMES = { mentor_entry: "מייל על כניסה של המנטור", deribit_entry: "מייל על פוזיציה בדרביט", daily: "סיכום יומי", daily_time: "שעת הסיכום", alerts: "התראות דחופות" };
+const MC_NAMES = { mentor_entry: "מייל על כניסה של המנטור", mentor_msgs: "הודעות וסרטונים של רז", deribit_entry: "מייל על פוזיציה בדרביט", daily: "סיכום יומי", daily_time: "שעת הסיכום", alerts: "התראות דחופות" };
 function renderNotify(s) {
   const N = s.notify; if (!N) return;
   const C = N.center || {};
@@ -3806,7 +3807,7 @@ function renderNotify(s) {
   if (!N.configured) status = "שרת המייל עוד לא מוגדר בשרת (SMTP_USER ו-SMTP_PASSWORD ב-Fly.io ← Secrets). אחרי ההגדרה, הכפתורים יפעלו.";
   else if (!N.email) status = `שרת המייל מוגדר (נשלח מ-${N.sender}). נשאר רק להכניס כתובת ולשמור.`;
   else status = `מיילים יישלחו ל-${N.email}.` + (N.last_sent ? ` המייל האחרון נשלח ב-${clock(N.last_sent)}.` : "");
-  const K = { mentor_entry: "המנטור", deribit_entry: "דרביט", daily: "סיכום יומי", alert: "התראה דחופה" };
+  const K = { mentor_entry: "המנטור", mentor_msgs: "הודעות וסרטונים", deribit_entry: "דרביט", daily: "סיכום יומי", alert: "התראה דחופה" };
   for (const [k, v] of Object.entries(C.last || {})) if (K[k]) status += ` ${K[k]}: ${clock(v.ts)}${v.ok ? "" : " (לא נשלח)"}.`;
   if (C.daily_day) status += ` סיכום אחרון: ${C.daily_day}.`;
   if (N.last_error) status += ` שגיאה אחרונה: ${N.last_error}`;

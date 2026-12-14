@@ -1,8 +1,20 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.573. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.574. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.574 (14.12.2026): the mentor's messages and videos are mailed again, as a summary (the owner's correction)
+- 1.573 had stopped them; the owner: "the mentor's messages and videos I do need, in the form I said": each message as
+  he wrote it (with what the system did); each video: his Discord words, 3-5 sentences of his market view, and a table
+  of the assets he named (side, price / entry, what must happen, until, the minute in the video). A message that only
+  links videos waits for the video's mail. A video whose transcript can't be read: a mail saying so, with the link.
+- Found: his videos of 13.12 15:08 (ekKXKA0NabI, IiNmnDwfhWo) were never summed up: YouTube blocks the Fly server's
+  transcript reads (status "blocked"), so no summary existed even before 1.573. Research (an expert + chaos, 14.12):
+  Supadata (hosted transcript API, YouTube's own captions, free tier ~40 videos a month, mode=native) first, Webshare
+  residential proxy second, Gemini not (public videos only, new videos fail). Proposed to the owner as a shadow card
+  (10 videos: >= 9 fetched, Hebrew, every price checked against the video); waiting for his answer and a key in a Fly
+  secret.
 
 ## 1.573 (14.12.2026): the mails reset: only the owner's four kinds (mail_center.py)
 - The owner: "a lot of what we once did is gone: reset the mails, the sending and the settings". Now only:

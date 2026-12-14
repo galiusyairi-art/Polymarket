@@ -25,7 +25,8 @@ log = logging.getLogger("polybot.mail_center")
 
 VIENNA = ZoneInfo("Europe/Vienna")
 KEY = "mail_center"
-DEFAULTS = {"mentor_entry": True, "deribit_entry": True, "daily": True, "daily_time": "22:15", "alerts": False}
+DEFAULTS = {"mentor_entry": True, "mentor_msgs": True, "deribit_entry": True, "daily": True, "daily_time": "22:15",
+            "alerts": False}
 LIVE_WAIT = 2 * 3600  # seconds the summary waits for a fresh reading of the IBKR account after its time
 RETRY_AFTER = 600  # seconds before a mail that failed is tried again
 COIN = {"BTC": "ביטקוין", "ETH": "את'ריום", "SOL": "סולנה"}
@@ -145,6 +146,101 @@ class MailCenter:
             self._retry[kind] = now + RETRY_AFTER
         return ok, why
 
+    # ---------- the mentor: his messages, his videos ----------
+    def _mentor_msgs(self, now, can, s, A, atlas):
+        """(1.574, the owner 14.12.2026: "the mentor's messages and videos I do need, as a summary") his messages, each as
+        he wrote it with what the system did (atlas_mail's own mail: a burst together; one that opened a position rides
+        the entry's mail); a message that only links videos waits for its video's mail, which carries its words."""
+        from .mentor_video import MAILS, video_ids
+        lock = getattr(atlas, "mentor_mail_lock", None) or threading.Lock()
+        with lock:
+            q = atlas._get("mentor_mails", []) or []
+            keep = [m for m in q if m.get("choices") or m.get("urgent") or m.get("relay") or not video_ids(m.get("text") or "")]
+            if len(keep) != len(q):
+                atlas._set("mentor_mails", keep)
+        on = s["mentor_msgs"]
+        sA = {**A.settings(), "quiet_live": False, "mentor_msgs": on, "open_live": s["mentor_entry"], "close_live": False}
+        door = "mentor_msgs" if on else ("alert" if s["alerts"] else None)
+        with self.n.allow(door):
+            A._tick_mentor(now, can, sA)
+        vq = atlas._get(MAILS) or []
+        if not vq:
+            return
+        atlas._set(MAILS, [])
+        if not (on and can):
+            return
+        failed = [v for v in vq if v.get("failed")]
+        for v in [v for v in vq if not v.get("failed")]:
+            ok, _ = self._send("mentor_msgs", "סרטון " + str(v.get("id")), lambda v=v: self.n.send(*self.video_mail(v)), now)
+            if not ok:
+                atlas._set(MAILS, (atlas._get(MAILS) or []) + [v])
+        if failed:
+            ok, _ = self._send("mentor_msgs", "סרטון שלא נקרא", lambda: self.n.send(*self.video_failed_mail(failed)), now)
+            if not ok:
+                atlas._set(MAILS, (atlas._get(MAILS) or []) + failed)
+
+    @staticmethod
+    def _his_words(note):
+        """His message's own words, without the links and the @everyone."""
+        t = re.sub(r"https?://\S+|@everyone|@here", "", note or "")
+        return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+    def video_mail(self, v):
+        """One video of his, summed up (the owner, 14.12.2026): a few sentences of what he thinks of the market, then the
+        assets he named in a table: the side, the price or entry point, what must happen, until when, and the minute in
+        the video. INFORMATION only: nothing of it reaches an order."""
+        from .mentor_video import NAMES
+        esc = html.escape
+        link = f"https://youtu.be/{v['id']}"
+        when = dt.datetime.fromtimestamp(v.get("ts") or time.time(), VIENNA).strftime("%d.%m %H:%M")
+        words = self._his_words(v.get("note"))
+        th = f'style="padding:6px 4px;font-size:11px;color:{MUTED};font-weight:600;text-align:right;border-bottom:1px solid {LINE}"'
+        td = f'style="padding:8px 4px;border-top:1px solid {LINE};vertical-align:top"'
+        DIR = {"long": ("⬆️ לונג", GOOD), "short": ("⬇️ שורט", BAD)}
+        rows = []
+        for it in v.get("items") or []:
+            d, col = DIR.get(it.get("direction"), ("–", MUTED))
+            lv = it.get("level")
+            price = "–" if lv is None else _ltr(f"{lv:,.10g}")
+            if lv is not None and it.get("flag") == "suspect":
+                price += f'<br><span style="font-size:11px;color:{BAD}">רחוק מהמחיר עכשיו: אולי נשמע לא נכון</span>'
+            t = int(it.get("t") or 0)
+            until = dt.datetime.fromtimestamp(it["until"], VIENNA).strftime("%d.%m") if it.get("until") else "–"
+            asset = it.get("asset") or ""
+            rows.append(f'<tr><td {td}><b>{esc(NAMES.get(asset, asset))}</b></td><td {td}><span style="color:{col};font-weight:700">{d}</span></td>'
+                        f'<td {td}>{price}</td><td {td}>{esc(it.get("condition") or "")}'
+                        f'<div style="font-size:11px;color:{MUTED};margin-top:3px">"{esc(it.get("quote") or "")}"</div></td>'
+                        f'<td {td}>{until}</td><td {td}><a href="{esc(link, quote=True)}&t={t}" style="color:{ACCENT}">▶ {t // 60}:{t % 60:02d}</a></td></tr>')
+        table = (f'<table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;border-collapse:collapse">'
+                 f'<tr><th {th}>נכס</th><th {th}>כיוון</th><th {th}>מחיר / כניסה</th><th {th}>מה צריך לקרות</th><th {th}>עד</th><th {th}>בסרטון</th></tr>'
+                 f'{"".join(rows)}</table>' if rows else
+                 f'<p style="color:{MUTED};font-size:14px">לא נמצאו בסרטון מחירים או תוכניות שאפשר לאמת מהמילים שלו.</p>')
+        body = (f'<div style="font-size:13px;color:{MUTED};margin-bottom:10px">{when} (שעון וינה) · <a href="{esc(link, quote=True)}" style="color:{ACCENT}">{esc(link)}</a></div>'
+                + (_box(f'<div style="font-size:13px;font-weight:700;margin-bottom:6px">💬 מה הוא כתב בדיסקורד</div>'
+                        f'<div dir="auto" style="white-space:pre-wrap;font-size:14px;line-height:1.6">{esc(words)}</div>') if words else "")
+                + _box(f'<div style="font-size:13px;font-weight:700;margin-bottom:6px">🧭 מה הוא חושב על השוק</div>'
+                       f'<div style="font-size:15px;line-height:1.7">{esc(v.get("summary") or "–")}</div>')
+                + f'<h2 style="font-size:16px;margin:18px 0 8px">📋 מניות ונכסים שהוא הזכיר</h2>' + table
+                + f'<p style="font-size:12px;color:{MUTED}">מידע בלבד: שום דבר מזה לא נכנס לפקודות. כל שורה נבדקה מול התמלול: הציטוט מופיע בו מילה במילה, '
+                  f'והמחיר הוא מספר שהוא אמר. מחיר שהוא רק הצביע עליו בגרף לא מופיע.</p>')
+        first = re.sub(r"\s+", " ", v.get("summary") or "")[:70]
+        return f"🎬 רז: סיכום הסרטון · {first}", shell("🎬 רז: סיכום הסרטון", body, self.n.url, first)
+
+    def video_failed_mail(self, vs):
+        """His video(s) whose transcript couldn't be read (YouTube refused the server, or no captions): his words and the
+        links, and how to have it summed up (the transcript pasted on the mentor's tab)."""
+        esc = html.escape
+        words = next((self._his_words(v.get("note")) for v in vs if self._his_words(v.get("note"))), "")
+        links = "".join(f'<li><a href="https://youtu.be/{esc(v["id"])}" style="color:{ACCENT}">https://youtu.be/{esc(v["id"])}</a>'
+                        f' · {esc(v.get("why") or "התמליל לא נקרא")}</li>' for v in vs)
+        body = ((_box(f'<div style="font-size:13px;font-weight:700;margin-bottom:6px">💬 מה הוא כתב בדיסקורד</div>'
+                      f'<div dir="auto" style="white-space:pre-wrap;font-size:14px;line-height:1.6">{esc(words)}</div>') if words else "")
+                + f'<ul style="font-size:14px;line-height:1.8">{links}</ul>'
+                + f'<p style="font-size:14px">אין עדיין סיכום: לא הצלחתי לקרוא את התמליל. כדי לקבל אותו, אפשר להעתיק את התמליל מיוטיוב '
+                  f'("הצגת תמליל" מתחת לסרטון) ולהדביק אותו באטלס ← המנטור ← הסרטונים. הסיכום יגיע במייל כמה דקות אחרי.</p>')
+        return (f"🎬 רז העלה {'סרטון' if len(vs) == 1 else f'{len(vs)} סרטונים'}: התמליל לא נקרא",
+                shell("🎬 רז העלה סרטון", body, self.n.url, "התמליל לא נקרא: אפשר להדביק אותו"))
+
     # ---------- Atlas: only the mentor's entries ----------
     def _atlas(self, now, can, s):
         A = self.n.atlas_mail
@@ -158,21 +254,7 @@ class MailCenter:
                 self._send("alert", "תקלה באינטראקטיב", lambda: A.mail_alerts(alerts), now)
         if atlas._get("cost_mails"):
             atlas._set("cost_mails", [])
-        from .mentor_video import MAILS
-        if atlas._get(MAILS):
-            atlas._set(MAILS, [])
-        lock = getattr(atlas, "mentor_mail_lock", None) or threading.Lock()
-        with lock:
-            msgs = atlas._get("mentor_mails", []) or []
-            if msgs:
-                atlas._set("mentor_mails", [])
-        urgent = [m for m in msgs if m.get("choices") or m.get("urgent") or m.get("relay")]
-        if urgent and s["alerts"] and can:
-            for m in [m for m in urgent if m.get("relay")]:
-                self._send("alert", "התראת הממסר", lambda m=m: self.n.send(*A.relay_mail(m)), now)
-            rest = [m for m in urgent if not m.get("relay")]
-            if rest:
-                self._send("alert", "הודעה של המנטור שמחכה לך", lambda: self.n.send(*A.mentor_mail(rest)), now)
+        self._mentor_msgs(now, can, s, A, atlas)
         if not self._due("mentor_entry", now):
             return
         q = atlas.peek_mails()

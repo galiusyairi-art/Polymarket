@@ -25974,7 +25974,7 @@ class MailCenterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             A, n, sent, engine = self._setup(tmp)
             self.assertIsNotNone(n.center)
-            self.assertEqual(n.center.settings(), {"mentor_entry": True, "deribit_entry": True, "daily": True,
+            self.assertEqual(n.center.settings(), {"mentor_entry": True, "mentor_msgs": True, "deribit_entry": True, "daily": True,
                                                    "daily_time": "22:15", "alerts": False})
             n.send("old mail", "<p>x</p>")  # (any mail outside the center: dropped)
             n.alert("🛑 Neon kill switch", "<p>x</p>")  # (an urgent alert: off by default)
@@ -25992,6 +25992,7 @@ class MailCenterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             A, n, sent, engine = self._setup(tmp)
             n.center._daily = lambda *a: None
+            n.center.update({"mentor_msgs": False})  # (his messages' own mails: their own test)
             now = time.time()
             other = dict(self._mentor_trade(), id="pullback:MSFT:1", strategy="pullback", symbol="MSFT", mentor_text=None)
             A.queue_mails("live", [self._mentor_trade(), other], [], now=now)
@@ -26088,4 +26089,43 @@ class MailCenterTest(unittest.TestCase):
                 self.assertIn(x, body, x)
             n.tick(at(22, 30))
             self.assertEqual(len(sent), 1)
+            engine.store.close()
+
+    def test_his_videos_are_summed_up_with_a_table_and_one_not_read_says_so(self):
+        from polybot.mentor_video import MAILS
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            n.center._daily = lambda *a: None
+            now = time.time()
+            note = "@everyone\nזהב נראה חזק השבוע\nhttps://youtu.be/ekKXKA0NabI"
+            # (the message that only links the video waits for the video's mail, which carries his words)
+            A._set("mentor_mails", [{"id": "v1", "ts": now - 60, "text": note, "status": "info"}])
+            A._set(MAILS, [{"id": "ekKXKA0NabI", "ts": now, "note": note, "summary": "הוא חושב שהשוק בתיקון. זהב חזק.",
+                            "items": [{"asset": "GOLD", "direction": "long", "level": 4200.0, "condition": "פריצה מעל",
+                                       "quote": "זהב מעל ארבעת אלפים מאתיים", "t": 125, "until": now + 5 * 86400},
+                                      {"asset": "NVDA", "direction": "none", "level": None, "condition": "לעקוב", "quote": "אנבידיה", "t": 300}]},
+                           {"id": "IiNmnDwfhWo", "ts": now, "note": note, "why": "יוטיוב חסם את השרת", "failed": True}])
+            n.tick(now)
+            self.assertEqual(len(sent), 2, [x[0] for x in sent])
+            subject, body = sent[0]
+            self.assertIn("🎬 רז: סיכום הסרטון", subject)
+            for x in ("מה הוא כתב בדיסקורד", "זהב נראה חזק השבוע", "מה הוא חושב על השוק", "השוק בתיקון", "מניות ונכסים",
+                      "זהב", "לונג", "4,200", "פריצה מעל", "2:05", "NVDA"):
+                self.assertIn(x, body, x)
+            self.assertNotIn("@everyone", body)
+            self.assertIn("התמליל לא נקרא", sent[1][0])
+            self.assertIn("IiNmnDwfhWo", sent[1][1])
+            self.assertEqual(A._get("mentor_mails"), [])
+            self.assertEqual(A._get(MAILS), [])
+            # a message of his without a video: its own mail, as he wrote it
+            A._set("mentor_mails", [{"id": "m2", "ts": now, "text": "נסדק שורט יש לממש הכל", "status": "info"}])
+            n.tick(now + 30)
+            self.assertEqual(len(sent), 3)
+            self.assertIn("נסדק שורט יש לממש הכל", sent[2][1])
+            # switched off: neither
+            n.center.update({"mentor_msgs": False})
+            A._set("mentor_mails", [{"id": "m3", "ts": now, "text": "זהב לונג", "status": "info"}])
+            A._set(MAILS, [{"id": "x", "ts": now, "note": "", "summary": "s", "items": []}])
+            n.tick(now + 60)
+            self.assertEqual(len(sent), 3)
             engine.store.close()

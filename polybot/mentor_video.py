@@ -166,7 +166,7 @@ PROMPT = """The video was published on {date} (New York). Its transcript, each l
 </transcript>
 
 List what he says he plans or watches, as JSON:
-{{"summary": "<2-3 sentences in Hebrew: his view and plan>",
+{{"summary": "<3-5 sentences in Hebrew: what he thinks of the market now, and his plan>",
   "items": [{{"asset": "<one of GOLD, SILVER, NASDAQ, SPX, DOW, RUSSELL, BTC, ETH, OIL, or a US stock ticker>",
              "kind": "<level | scenario | bias | event | watch>",
              "direction": "<long | short | none>",
@@ -295,7 +295,7 @@ class Videos:
     @staticmethod
     def _new(vid, now, msg_id, source, note=""):
         return {"id": vid, "ts": now, "msg": msg_id, "source": source, "status": "new", "tries": 0, "next": now,
-                "note": (note or "")[:300], "items": [], "checks": {}, "gen": 0}
+                "note": (note or "")[:2000], "items": [], "checks": {}, "gen": 0}
 
     # ---------- in ----------
     def queue(self, text, now=None, msg_id=None):
@@ -458,6 +458,11 @@ class Videos:
                 # (1.519, the owner 06.12.2026: "a mail with our summary of his videos", whichever way it was read)
                 q = self.a._get(MAILS) or []
                 q.append({k: cur.get(k) for k in ("id", "ts", "read", "summary", "items", "dropped", "tx_from", "note")})
+                self.a._set(MAILS, q[-10:])
+            elif kept and upd.get("status") in ("blocked", "no_captions", "failed", "error"):
+                # (1.574, the owner 14.12.2026: his video came and no mail said a word: one not read says so, with his words)
+                q = self.a._get(MAILS) or []
+                q.append({"id": vid, "ts": cur.get("ts"), "note": cur.get("note"), "why": upd.get("why"), "failed": True})
                 self.a._set(MAILS, q[-10:])
         return {"id": vid, **upd}
 
