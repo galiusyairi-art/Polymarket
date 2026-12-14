@@ -927,22 +927,26 @@ class RadarTrade:
             self._event(row, "close", qty=qty, bid=q["bid"], ask=q["ask"], last=q["last"], mark=mark, tf=tf)
             try:
                 r = gw.radar_close(sym, "SELL" if row["side"] == "long" else "BUY", qty, row.get("oca"),
-                                   restore if restore["price"] else None)
+                                   restore if restore["price"] else None,
+                                   applied=list(row.get("execs") or []), opened=row.get("opened"))
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
                 raise ValueError(str(e))
             except Exception as e:
                 raise self._unknown(sym, row, "סגירה", e)
             row = self.open_row(sym) or row
-            ids = dict(row.get("ids") or {})
-            ids["closes"] = list(ids.get("closes") or []) + [r["id"]]
-            self._update(row["id"], ids=ids)
+            if r.get("id") is not None:
+                ids = dict(row.get("ids") or {})
+                ids["closes"] = list(ids.get("closes") or []) + [r["id"]]
+                self._update(row["id"], ids=ids)
             self._apply(sym, gw.radar_book(sym), self.clock())
-            warn = None
-            if r.get("left"):
-                warn = f"הסגירה התמלאה, אבל {len(r['left'])} הוראות הגנה עוד לא אושרו כמבוטלות: לבדוק באינטראקטיב"
-            elif (r.get("filled") or 0) < qty:
-                warn = f"הסגירה עוד לא התמלאה ({r.get('filled') or 0:g}/{qty:g}); הסטופ נשאר עד שתתמלא"
-            return {"ok": True, "qty": qty, "filled": r.get("filled"), "avg": r.get("avg"), "warn": warn, "way": r.get("way")}
+            # (1.582: the stop and the target are cancelled before the close is sent, never beside it: allow_flip off)
+            warn = r.get("warn")
+            if r.get("way") == "flat":
+                warn = "הסטופ או היעד כבר סגרו את הפוזיציה באותו רגע: לא נשלחה סגירה"
+            elif not warn and (r.get("filled") or 0) < (r.get("qty") or qty):
+                warn = f"הסגירה עוד לא התמלאה ({r.get('filled') or 0:g}/{(r.get('qty') or qty):g})"
+            return {"ok": True, "qty": r.get("qty", qty), "filled": r.get("filled"), "avg": r.get("avg"), "warn": warn,
+                    "way": r.get("way")}
         finally:
             self._end(sym)
 

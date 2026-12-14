@@ -47,6 +47,11 @@ OPEN_M, CLOSE_M = 570, 960  # 9:30 and 16:00 New York
 PRE_M, POST_M = 240, 1200  # 4:00 and 20:00
 SYM_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 MAX_SYMBOLS = 12  # (1.570: the watchlist's most)
+# (1.582, the owner 14.12.2026: the CME real-time subscription in place) the futures followed, data only: the front
+# contract of each, found and rolled by itself (ibkr.front_month); orders on futures are refused (LIVE_FUTURES_ENABLED)
+FUT_ROOTS = (("MNQ", "CME"),)
+FUT_REFRESH = 3600  # seconds between asking IBKR again for the front contract (a roll)
+FUT_RETRY = 120  # seconds between tries while one is missing or refused
 
 
 def ny(ts):
@@ -202,6 +207,11 @@ class Radar:
         self._own = None  # the radar's own IbGateway (its own thread and client id)
         self.trade = None  # (1.570) the trading mode (radar_trade.RadarTrade), set by Atlas
         self._connect_tried = 0.0
+        # (1.582) the futures followed beside the stocks (MNQ's front contract), at all hours: data only
+        self._fut = {}  # root -> fut_bars()'s row, last read
+        self._fut_front = {}  # root -> fut_follow()'s answer
+        self._fut_asked = 0.0
+        self._fut_error = None
 
     # ---------- settings: the watchlist (1.570: 1 to MAX_SYMBOLS symbols, each one checked with IBKR when added) ----------
     def settings(self):
@@ -333,6 +343,7 @@ class Radar:
                 threading.Thread(target=g.close, daemon=True, name="ibkr-radar-close").start()
             g = self._own = (self.make_gw or ibkr.IbGateway)(main.host, main.port, client_id=ibkr.CLIENT_ID + 2)
             self._followed = None
+            self._fut_front, self._fut_asked = {}, 0.0
         if g.connected():
             return g
         if now - self._connect_tried < self.CONNECT_RETRY:
@@ -341,6 +352,7 @@ class Radar:
         try:
             g.connect()
             self._followed = None  # (a new connection streams nothing that was asked of the old one)
+            self._fut_front, self._fut_asked = {}, 0.0  # (1.582: the futures too)
             return g
         except Exception as e:
             self.error = f"IBKR (radar): {type(e).__name__}: {e}"[:200]
@@ -355,8 +367,9 @@ class Radar:
         want = (tuple(S["symbols"]), not S["ext"]) if state != "closed" else ((), True)
         gw = self._gw(now)
         if gw is None:
-            self._stream, self._followed = {}, None
+            self._stream, self._followed, self._fut = {}, None, {}
             return
+        self.follow_futures(gw, now)
         try:
             if want != self._followed:
                 gw.radar_follow(list(want[0]), rth=want[1])
@@ -367,6 +380,36 @@ class Radar:
         except Exception as e:
             self.error = f"IBKR: {type(e).__name__}: {e}"[:200]
             self._followed = None
+
+    def follow_futures(self, gw, now):
+        """(1.582) The futures' front contracts followed (asked again every FUT_REFRESH seconds: a roll, or a line IBKR
+        dropped), their bars and quotes read. Their own try: a problem here never stops the stocks'."""
+        if gw is None or not hasattr(gw, "fut_follow"):
+            self._fut = {}
+            return
+        try:
+            if now - self._fut_asked > FUT_REFRESH or not self._fut_front or any("error" in v for v in self._fut_front.values()):
+                if now - self._fut_asked > FUT_RETRY:
+                    self._fut_asked = now
+                    import datetime as _dt
+                    self._fut_front = gw.fut_follow(list(FUT_ROOTS), today=_dt.datetime.fromtimestamp(now, _dt.timezone.utc).date())
+            self._fut = gw.fut_bars()
+            self._fut_error = None
+        except Exception as e:
+            self._fut_error = f"IBKR futures: {type(e).__name__}: {e}"[:200]
+
+    def futures(self, now=None):
+        """(1.582) The futures followed, as the research view and the shadow read them."""
+        now = now or self.clock()
+        out = {}
+        for root, x in (self._fut or {}).items():
+            b = x.get("bars") or []
+            out[root] = {k: x.get(k) for k in ("local", "expiry", "conId", "exchange", "mult", "live", "mdt", "bid", "ask",
+                                               "last", "bid_size", "ask_size", "error")}
+            out[root].update(bars=len(b), last_bar=b[-1] if b else None, age=round(now - (x.get("at") or 0), 1),
+                             quote_age=round(now - x["quote_at"], 1) if x.get("quote_at") else None,
+                             error_age=round(now - x["error_at"], 1) if x.get("error_at") else None)
+        return {"roots": [r for r, _ in FUT_ROOTS], "front": self._fut_front, "error": self._fut_error, "feeds": out}
 
     def _live_ok(self, sym, now, state):
         """IBKR's today for this symbol, when it is live: (bars, row) or (None, why)."""
@@ -588,7 +631,8 @@ class Radar:
                                "parity": parity(x.get("last") or (x.get("bars") or [[None] * 5])[-1][4], x.get("bid"), x.get("ask"))}
                            for k, x in self._stream.items()},
                 "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in self._hist.items()},
-                "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()}}
+                "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()},
+                "futures": self.futures(now)}
 
     def loop(self, stop):
         """Every two seconds: IBKR's live minutes kept subscribed while the market is open, let go after."""

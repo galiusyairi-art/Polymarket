@@ -136,6 +136,48 @@ def reachable(host, port, timeout=3.0):
         return False
 
 
+# (1.582, the owner 14.12.2026) Futures run in shadow only: every order on a futures contract is refused on every
+# connection, whoever sends it, until the owner's explicit yes after the trial (a change of this line, reviewed).
+LIVE_FUTURES_ENABLED = False
+FUT_TYPES = ("FUT", "CONTFUT", "FOP")
+FUT_ROLL_DAYS = 8  # (CME's equity-index roll: the second Thursday before the third-Friday expiry, 8 days before it)
+
+
+def guard_futures(ib):
+    """(1.582) This connection's placeOrder refuses futures (FUT, CONTFUT, FOP) while LIVE_FUTURES_ENABLED is off: the one
+    door every order of ours goes through, whichever program asked."""
+    if getattr(ib, "_polybot_fut_guard", False):
+        return
+    orig = ib.placeOrder
+
+    def placeOrder(contract, order, _orig=orig):
+        if (getattr(contract, "secType", "") or "").upper() in FUT_TYPES and not LIVE_FUTURES_ENABLED:
+            log.warning("IBKR: an order on futures %s refused (shadow only)", getattr(contract, "localSymbol", "") or
+                        getattr(contract, "symbol", ""))
+            raise FuturesShadowOnly("חוזים עתידיים רצים בצל בלבד (LIVE_FUTURES_ENABLED כבוי): לא נשלחה הוראה")
+        return _orig(contract, order)
+    ib.placeOrder = placeOrder
+    ib._polybot_fut_guard = True
+
+
+def front_month(contracts, today, roll_days=FUT_ROLL_DAYS):
+    """(1.582) The futures contract to follow among IBKR's (their contract details, or contracts): the nearest whose last
+    trading day is more than roll_days ahead, so it rolls to the next one on CME's roll day (on 14.12.2026 MNQ's December
+    contract, last day 18.12, is past it: March 2027, MNQH7). None if none."""
+    import datetime as _dt
+    rows = []
+    for d in contracts or []:
+        c = getattr(d, "contract", None) or d
+        exp = str(getattr(c, "lastTradeDateOrContractMonth", "") or "")[:8]
+        if len(exp) != 8 or not exp.isdigit():
+            continue
+        e = _dt.date(int(exp[:4]), int(exp[4:6]), int(exp[6:8]))
+        if (e - today).days > roll_days:
+            rows.append((e, c))
+    rows.sort(key=lambda r: r[0])
+    return rows[0][1] if rows else None
+
+
 def ib_sym(symbol):
     """A stock's symbol as IBKR knows it: a class share's dash a space ("BRK-B" is "BRK B" there). Until 27.11.2026 every
     order on such a stock went to a symbol IBKR doesn't know and was refused, unseen."""
@@ -278,6 +320,10 @@ class OrderRefused(Exception):
     """IBKR refused an order just sent, or doesn't know the stock: its own reason, in the message."""
 
 
+class FuturesShadowOnly(OrderRefused):
+    """(1.582) An order on a futures contract while LIVE_FUTURES_ENABLED is off: never sent."""
+
+
 class IbGateway:
     """The calls to IB Gateway. Each returns plain values (no library objects leave this class)."""
     client_id = CLIENT_ID  # (each instance's own, set in __init__)
@@ -300,6 +346,7 @@ class IbGateway:
         from ib_async import IB
         self.ib = IB()
         self._hook_echo(self.ib)
+        guard_futures(self.ib)  # (1.582: futures in shadow only, on every connection)
         while True:
             try:
                 fn, box = self._q.get(timeout=0.5)
@@ -358,6 +405,7 @@ class IbGateway:
                 self._live = {}  # (the prices and the minutes streamed to the old connection: asked again when wanted)
                 self._follow = {}
                 self._radar = {}
+                self._fut = {}  # (1.582)
             return list(ib.managedAccounts())
         return self.call(go)
 
@@ -831,6 +879,98 @@ class IbGateway:
             return out
         return self.call(go, timeout=20)
 
+    def fut_follow(self, roots, today=None):
+        """(1.582) The front contract of each futures root ((symbol, exchange), e.g. ("MNQ", "CME")) followed on this
+        connection: its 1-minute bars kept up to date by IBKR at all hours, and its Level 1 quote (real time only). The
+        front is found again each time this is called (front_month: it rolls by itself on CME's roll day: the old
+        contract let go, the new one followed). Data only: nothing here can place an order. {root: {"local", "expiry",
+        "conId"} or {"error"}}."""
+        def go(ib):
+            from ib_async import Future, util
+            import datetime as _dt
+            import time as _t
+            F = self._fut = getattr(self, "_fut", {})
+            E = self._fut_said = getattr(self, "_fut_said", {})  # reqId -> IBKR's words (a refused request's why)
+            if not getattr(self, "_fut_hooked", False):
+                def said(reqId, code, msg, contract=None, *a):
+                    if code in (2104, 2106, 2158, 2107, 2108, 2119):
+                        return
+                    E[reqId] = f"{code}: {msg}"[:200]
+                    while len(E) > 50:
+                        E.pop(next(iter(E)))
+                    for x in list(getattr(self, "_fut", {}).values()):
+                        if getattr(x["bars"], "reqId", None) == reqId or (
+                                contract is not None and getattr(contract, "conId", None) == x["conId"]):
+                            x["error"], x["error_at"] = f"{code}: {msg}"[:200], _t.time()
+                ib.errorEvent += said
+                self._fut_hooked = True
+            day = today or _dt.datetime.now(_dt.timezone.utc).date()
+            out = {}
+            for sym, exch in roots:
+                try:
+                    found = util.run(asyncio.wait_for(ib.reqContractDetailsAsync(Future(sym, exchange=exch, currency="USD")), 10))
+                    c = front_month(found, day)
+                    if c is None:
+                        out[sym] = {"error": f"אינטראקטיב לא החזיר חוזה {sym} פעיל"}
+                        continue
+                    x = F.get(sym)
+                    if x is not None and x["conId"] != c.conId:  # (the roll: the old contract let go)
+                        try:
+                            ib.cancelHistoricalData(x["bars"])
+                            ib.cancelMktData(x["contract"])
+                        except Exception:
+                            pass
+                        log.info("IBKR futures: %s rolled %s -> %s", sym, x["local"], c.localSymbol)
+                        x = F.pop(sym)
+                        x = None
+                    if x is None:
+                        ib.reqMarketDataType(1)
+                        bars = ib.reqHistoricalData(c, "", "1 D", "1 min", "TRADES", False, 2, keepUpToDate=True, timeout=15)
+                        if not bars:  # (refused, or timed out: ib_async gives an empty list then; asked again later)
+                            try:
+                                ib.cancelHistoricalData(bars)
+                            except Exception:
+                                pass
+                            why = E.get(getattr(bars, "reqId", None)) or "אין נרות מאינטראקטיב (תם הזמן)"
+                            out[sym] = {"error": f"{c.localSymbol}: {why}", "local": c.localSymbol}
+                            continue
+                        x = F[sym] = {"bars": bars, "contract": c, "conId": c.conId, "local": c.localSymbol,
+                                      "expiry": str(c.lastTradeDateOrContractMonth)[:8], "exchange": exch,
+                                      "mult": getattr(c, "multiplier", None), "at": _t.time(), "since": _t.time(),
+                                      "error": None, "error_at": None, "ticker": None}
+                        bars.updateEvent += (lambda *a, x=x: x.update(at=_t.time()))
+                        x["ticker"] = ib.reqMktData(c, "", False, False)
+                    out[sym] = {"local": x["local"], "expiry": x["expiry"], "conId": x["conId"]}
+                except Exception as e:
+                    log.warning("IBKR futures %s: %s", sym, e)
+                    out[sym] = {"error": f"{type(e).__name__}: {e}"[:200]}
+            return out
+        return self.call(go, timeout=180)
+
+    def fut_bars(self, keep=400):
+        """(1.582) The followed futures: {root: {"local", "expiry", "conId", "bars": the last `keep` 1-minute bars
+        [(ts, o, h, l, c, v)] (the last one forming), "at": when the bars or the quote last moved, "bid", "ask", "last",
+        "bid_size", "ask_size", "quote_at", "live": True only when IBKR streams in real time, "error"}}."""
+        def go(ib):
+            import math
+            num = lambda v: float(v) if v is not None and not (isinstance(v, float) and math.isnan(v)) and v > 0 else None
+            out = {}
+            for k, x in getattr(self, "_fut", {}).items():
+                t = x.get("ticker")
+                live = t is not None and getattr(t, "marketDataType", None) == 1
+                g = (lambda f: num(getattr(t, f, None)) if live else None)
+                qt = t.time.timestamp() if live and getattr(t, "time", None) else None
+                bars = [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume or 0))
+                        for b in list(x["bars"])[-keep:] if hasattr(b.date, "timestamp")]
+                out[k] = {"local": x["local"], "expiry": x["expiry"], "conId": x["conId"], "exchange": x["exchange"],
+                          "mult": x["mult"], "bars": bars, "at": max(x["at"], qt or 0), "since": x["since"],
+                          "error": x["error"], "error_at": x["error_at"], "live": live,
+                          "mdt": getattr(t, "marketDataType", None) if t is not None else None,
+                          "bid": g("bid"), "ask": g("ask"), "last": g("last"), "bid_size": g("bidSize"),
+                          "ask_size": g("askSize"), "quote_at": qt}
+            return out
+        return self.call(go, timeout=20)
+
     def radar_history(self, symbols, duration, size, limit=4):
         """Past bars of these symbols, the regular session's: {symbol: [(ts, o, h, l, c, v)]}; a daily bar's ts is 9:30
         New York of its day. A symbol IBKR has nothing for is left out."""
@@ -1167,69 +1307,139 @@ class IbGateway:
             return {"id": o.orderId, "filled": filled, "avg": avg, "resized": resized, "failed": failed, **got}
         return self.call(go, timeout=60, queued=20)
 
-    def radar_close(self, symbol, action, qty, oca=None, restore=None, wait=8.0):
-        """The radar's position closed: the exact `qty` at the market for the day, in the position's OCA group (type 2:
-        as it fills IBKR takes as many shares off the stop and the target, so nothing can sell twice, and the stop rests
-        till then: a close not filled never leaves the position bare); then whatever of its stop and target still rests
-        is cancelled, and that confirmed. Should IBKR refuse the market order in the group (its OCA rules), the other way:
-        the stop and the target cancelled first and that confirmed, then the market order alone; refused too, the stop
-        placed again (restore: {"kind", "pct", "price"}). {"id", "filled", "avg", "cancelled", "left", "way", ...}."""
+    def radar_close(self, symbol, action, qty, oca=None, restore=None, wait=8.0, applied=None, opened=None):
+        """The radar's position closed, atomically and never past zero (1.582, the owner & advisor, 14.12.2026:
+        allow_flip off): (1) its stop and target cancelled first, and their end confirmed (each one cancelled, or filled in
+        that same second, and none still among IBKR's open orders); not confirmed, nothing is sent; (2) the shares that
+        closed meanwhile taken off `qty` (the larger of: the legs' fills during the cancel, and this connection's closing
+        fills on it that the ledger hasn't taken in, `applied` being the fills' keys it has since `opened`), and the bound
+        the account's position read again from IBKR (its own account; on the position's own side: another program's
+        shares are never sold); (3) a market order for exactly that, alone, or none if nothing is left. Not filled within
+        `wait` (or refused): that order cancelled and confirmed, the position read again and the stop placed back, alone,
+        on what is left (restore: {"kind", "pct", "price"}; the target is not), so a stop and a close never rest together.
+        {"id", "filled", "avg", "cancelled", "left", "way", "qty", "live", "legs_filled", "warn", ...}."""
         def go(ib):
-            from ib_async import MarketOrder, Stock
+            from ib_async import MarketOrder, Stock, util
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
             if not getattr(c, "conId", 0):
                 raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
             done_ = lambda x: (getattr(x.orderStatus, "status", "") or "") in self.DEAD + ("Filled",)
+            filled_ = lambda x: float(getattr(x.orderStatus, "filled", 0) or 0)
+            sign = 1 if action == "SELL" else -1  # (closing a long sells; closing a short buys)
+            ref = f"radar:{symbol}"
 
-            def cancel_legs(skip):
-                legs = [x for x in self._radar_own(ib, symbol) if x.order.orderId != skip]
-                for x in legs:
-                    try:
-                        ib.cancelOrder(x.order)
-                    except Exception:
-                        pass
-                for _ in range(16):
-                    if all(done_(x) for x in legs):
+            def bounded(coro_fn, seconds, fallback):
+                """(an ask of IBKR's that can't hang the close: ib_async waits forever by default)"""
+                try:
+                    return util.run(asyncio.wait_for(coro_fn(), seconds))
+                except Exception as e:
+                    log.warning("IBKR (radar close) %s: %s", getattr(coro_fn, "__name__", "ask"), e)
+                    return fallback()
+
+            legs = list(self._radar_own(ib, symbol))
+            acct = next((getattr(x.order, "account", "") for x in legs if getattr(x.order, "account", "")), "")
+
+            def live_qty():
+                """(the account's shares in it now, as IBKR answers, signed; its live copy when the ask fails)"""
+                pos = bounded(ib.reqPositionsAsync, 4, ib.positions)
+                return sum(float(p.position) for p in pos or []
+                           if (not acct or getattr(p, "account", acct) == acct)
+                           and (getattr(p.contract, "conId", None) == c.conId
+                                or yh(p.contract.symbol) == symbol and (getattr(p.contract, "secType", "STK") or "STK") == "STK"))
+
+            def unseen_closing():
+                """(this connection's closing fills on it the ledger hasn't taken in: a leg that filled just before)"""
+                key = lambda e: e.rsplit(".", 1)[0] if e.count(".") >= 2 else e
+                side, seen, n = ("SLD" if action == "SELL" else "BOT"), set(applied or ()), {}
+                for f in ib.fills():
+                    e = f.execution
+                    t_ = f.time.timestamp() if getattr(f, "time", None) else None
+                    if getattr(e, "orderRef", "") == ref and e.side == side and key(str(e.execId)) not in seen \
+                            and (opened is None or t_ is None or t_ >= opened - 5):
+                        n[key(str(e.execId))] = float(e.shares)
+                return sum(n.values())
+
+            def stop_back(n, why):
+                if n <= 0:
+                    return why
+                if not restore:
+                    return f"{why} · הפוזיציה בלי סטופ ({n:g})"
+                # (alone, never in the old group: IBKR could cancel or shrink a new member of a group a leg filled in)
+                so, w = self._radar_lone_stop(ib, c, symbol, action, n, restore["kind"], restore.get("pct"), restore["price"], None)
+                return (f"{why} · הסטופ הוצב מחדש על {n:g} (היעד לא)" if so is not None
+                        else f"{why} · גם הצבת הסטופ מחדש נכשלה ({w}): הפוזיציה בלי סטופ")
+
+            # (1) the stop and the target cancelled, their end confirmed
+            f0 = {x.order.orderId: filled_(x) for x in legs}
+            for x in legs:
+                try:
+                    ib.cancelOrder(x.order)
+                except Exception:
+                    pass
+            for _ in range(60):
+                if all(done_(x) for x in legs):
+                    break
+                ib.sleep(0.25)
+            if legs:  # (a local "cancelled" is not IBKR's word: none of them may still be among its open orders)
+                still = bounded(ib.reqOpenOrdersAsync, 4, lambda: None)
+                ids = {x.order.orderId for x in legs}
+                if still is None:
+                    left = sorted(ids)
+                else:
+                    left = sorted({x.order.orderId for x in still if x.order.orderId in ids
+                                   and getattr(x.order, "clientId", self.client_id) == self.client_id
+                                   and (getattr(x.orderStatus, "status", "") or "") not in self.DEAD + ("Filled",)}
+                                  | {x.order.orderId for x in legs if not done_(x)})
+            else:
+                left = []
+            cancelled = [x.order.orderId for x in legs if x.order.orderId not in left]
+            if left:
+                raise OrderRefused(f"ביטול הסטופ/היעד ({', '.join(f'#{i}' for i in left)}) לא אושר מול אינטראקטיב תוך 15 "
+                                   "שניות: לא נשלחה סגירה. ייתכן שהסטופ כבר בוטל: לבדוק באינטראקטיב")
+            legs_filled = sum(max(0.0, filled_(x) - f0.get(x.order.orderId, 0.0)) for x in legs)
+            # (2) what is left on the position's side
+            ib.sleep(0.3)
+            closed = max(legs_filled, unseen_closing())
+            live = live_qty()
+            n = float(int(max(0.0, min(float(qty) - closed, live * sign)) + 1e-9))  # (whole shares)
+            base = {"cancelled": cancelled, "left": [], "live": live, "legs_filled": closed}
+            short = (f"נסגרו רק {n:g} מתוך {float(qty) - closed:g}: הפוזיציה בחשבון קטנה יותר (תוכנית אחרת?)"
+                     if 0 < n < float(qty) - closed - 1e-9 else None)
+            if n <= 0:
+                return {"id": None, "filled": 0.0, "avg": None, "way": "flat", "qty": 0.0, "warn": None, **base}
+            # (3) exactly that, at the market, alone
+            o = MarketOrder(action, n, tif="DAY")
+            o.orderId, o.orderRef = ib.client.getReqId(), ref
+            try:
+                t = ib.placeOrder(c, o)
+                got = self.await_answer(ib, [t], ["הסגירה"])
+            except OrderRefused as e:
+                raise OrderRefused(stop_back(n, f"הסגירה נדחתה: {e}"))
+            filled, avg = self._await_fill(ib, t, n, wait)
+            if filled < n - 1e-9:
+                try:
+                    ib.cancelOrder(o)
+                except Exception:
+                    pass
+                for _ in range(60):
+                    if done_(t):
                         break
                     ib.sleep(0.25)
-                return ([x.order.orderId for x in legs if done_(x)], [x.order.orderId for x in legs if not done_(x)])
-
-            # (1.576: the group IBKR holds the stop and the target in, from its echo, not the name we gave them)
-            group, gtype = self._radar_group(ib, symbol, oca) if oca else (None, 2)
-
-            def market(in_oca):
-                o = MarketOrder(action, qty, tif="DAY")
-                o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
-                if in_oca and group:
-                    o.ocaGroup, o.ocaType = group, gtype
-                t = ib.placeOrder(c, o)
-                return o, t, self.await_answer(ib, [t], ["הסגירה"])
-
-            way = "oca"
-            try:
-                o, t, got = market(True)
-            except OrderRefused as e:
-                if not oca:
-                    raise
-                way = "cancel-first"
-                cancelled, left = cancel_legs(None)
-                if left:
-                    raise OrderRefused(f"הסגירה בקבוצת ה-OCA נדחתה ({e}), וביטול הסטופ לא אושר: לא נשלחה סגירה")
-                try:
-                    o, t, got = market(False)
-                except OrderRefused as e2:
-                    warn = ""
-                    if restore:
-                        so, why = self._radar_lone_stop(ib, c, symbol, action, qty, restore["kind"], restore.get("pct"), restore["price"], oca)
-                        warn = " · הסטופ הוצב מחדש" if so is not None else f" · גם הצבת הסטופ מחדש נכשלה ({why}): הפוזיציה בלי סטופ"
-                    raise OrderRefused(f"הסגירה נדחתה: {e2}{warn}")
-            filled, avg = self._await_fill(ib, t, qty, wait)
-            cancelled, left = [], []
-            if filled >= qty - 1e-9:
-                cancelled, left = cancel_legs(o.orderId)
-            return {"id": o.orderId, "filled": filled, "avg": avg, "cancelled": cancelled, "left": left, "way": way, **got}
-        return self.call(go, timeout=60, queued=20)
+                filled = filled_(t)
+                avg = (float(getattr(t.orderStatus, "avgFillPrice", 0) or 0) or None)
+                if not done_(t):
+                    # (the close still works at IBKR and its end isn't confirmed: no stop beside it, it could pass zero)
+                    return {"id": o.orderId, "filled": filled, "avg": avg, "way": "cancel-first", "qty": n,
+                            "warn": "הסגירה לא התמלאה וביטולה לא אושר: אין סטופ עד שתתמלא או תבוטל", **base, **got}
+                ib.sleep(0.3)
+                rest = float(int(max(0.0, min(n - filled, live_qty() * sign)) + 1e-9))
+                warn = stop_back(rest, f"הסגירה התמלאה {filled:g}/{n:g} ובוטלה") if rest > 0 else short
+                return {"id": o.orderId, "filled": filled, "avg": avg, "way": "cancel-first", "qty": n, "warn": warn,
+                        **base, **got}
+            return {"id": o.orderId, "filled": filled, "avg": avg, "way": "cancel-first", "qty": n, "warn": short,
+                    **base, **got}
+        return self.call(go, timeout=90, queued=20)
 
     def radar_place_leg(self, symbol, kind, action, qty, price, oca, stop_kind=None, stop_pct=None):
         """A leg added to the radar's position (its take-profit, kind "tp", or its stop, kind "stop"), in its OCA group,

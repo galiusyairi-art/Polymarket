@@ -1,8 +1,27 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.581. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.582. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.582 (14.12.2026): MNQ's feed (front contract, rolled by itself), futures in shadow only, a close that never flips
+- The owner (14.12): IBKR's United States Futures permission and the CME Real-Time (NP, L1) subscription are active.
+- The MNQ feed (radar.py FUT_ROOTS, ibkr.fut_follow / fut_bars): on the radar's own IBKR connection (client id +2, data
+  only), the front contract found by ibkr.front_month (the nearest with more than 8 days to its last trading day: CME's
+  roll, the Thursday 8 days before the third-Friday expiry). On 14.12.2026: March 2027, MNQH7 (December's last day is
+  18.12). Asked again every hour (a roll lets the old contract go and follows the next), every 2 minutes while refused.
+  1-minute bars at all hours (keepUpToDate) and the Level 1 quote (real time only); IBKR's refusal kept with its code.
+  Read only in the research view `?view=radar` -> "futures".
+- `LIVE_FUTURES_ENABLED = False` (ibkr.py): every connection's placeOrder refuses FUT / CONTFUT / FOP
+  (FuturesShadowOnly), whoever sends it, until the owner's explicit yes after the trial.
+- The radar's "close position" (allow_flip off, the owner & advisor's rule): the stop and the target cancelled first and
+  their end confirmed (each cancelled or filled, and none still among IBKR's open orders, up to 15 s; else nothing sent);
+  the shares that closed meanwhile taken off (the legs' fills in that window, or this connection's closing fills the
+  ledger hasn't taken in, whichever is larger); the account's position read again (bounded at 4 s), only its own side;
+  a market order for exactly what is left, alone, or none. Not filled within 8 s: cancelled, confirmed, the stop placed
+  back alone (the target not). "Enter short" unchanged. A chaos review found 8 points; 1-7 fixed before the push.
+- Not done yet: the gateway restart (only if the feed answers "not subscribed"), and the black box with the 3 shadow
+  arms (waiting on the spec the owner refers to).
 
 ## 1.581 (14.12.2026): the radar's recent marks say how long ago each came (the owner's ask)
 - The feed's last column showed the timeframe ("1m") on every row; now it shows the mark's age, counted from its bar's

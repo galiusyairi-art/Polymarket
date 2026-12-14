@@ -25422,7 +25422,7 @@ class RadarTradeTest(unittest.TestCase):
             return {"id": oid, "filled": float(qty), "avg": self.ask, "resized": list(legs), "failed": [],
                     "status": "Filled", "confirmed": True, "note": ""}
 
-        def radar_close(self, sym, action, qty, oca=None, restore=None):
+        def radar_close(self, sym, action, qty, oca=None, restore=None, **k):
             oid = self._id()
             self.calls.append(("close", action, qty, oca))
             self._fill(sym, oid, "SLD" if action == "SELL" else "BOT", qty, self.bid if action == "SELL" else self.ask)
@@ -25582,6 +25582,9 @@ class RadarTradeTest(unittest.TestCase):
             self.cancelled.append(o.orderId)
             for t in self._trades:
                 if t.order is o:
+                    # (1.582: on_cancel(t) may answer otherwise: filled that same second, or no answer at all)
+                    if getattr(self, "on_cancel", None) and self.on_cancel(t):
+                        continue
                     t.orderStatus.status = "Cancelled"
 
         def sleep(self, s):
@@ -25589,6 +25592,30 @@ class RadarTradeTest(unittest.TestCase):
 
         def reqOpenOrders(self):
             return []
+
+        def reqPositions(self):
+            """(1.582) The account's position by stock, from what filled (buys up, sells down), plus extra (another
+            program's shares)."""
+            net = {}
+            for t in self._trades:
+                f = float(getattr(t.orderStatus, "filled", 0) or 0)
+                if f:
+                    k = t.contract.symbol
+                    net[k] = net.get(k, 0.0) + (f if t.order.action == "BUY" else -f)
+            for k, v in (getattr(self, "extra", None) or {}).items():
+                net[k] = net.get(k, 0.0) + v
+            return [self.N(contract=self.N(conId=1, symbol=k, secType="STK"), position=v) for k, v in net.items() if v]
+
+        positions = reqPositions
+
+        async def reqPositionsAsync(self):
+            return self.reqPositions()
+
+        async def reqOpenOrdersAsync(self):
+            return [t for t in self._trades if t.orderStatus.status in ("Submitted", "PreSubmitted", "PendingCancel")]
+
+        def fills(self):
+            return list(getattr(self, "_fills", []))
 
     def _gw(self, ib):
         from polybot.ibkr import IbGateway
@@ -25609,24 +25636,243 @@ class RadarTradeTest(unittest.TestCase):
         self.assertEqual(ib.placed[0][1:4], ("LMT", "BUY", 10))
         self.assertEqual(sorted((x[1], x[3]) for x in ib.placed[1:]), [("LMT", 37), ("TRAIL", 37)])
         self.assertEqual((a["filled"], sorted(a["resized"]), a["failed"]), (10.0, sorted([r["stop"], r["target"]]), []))
-        # (the close: the exact shares at the market, in the group; then what rests of the stop and target cancelled)
+        # (the close, 1.582: the stop and target cancelled first and confirmed, then the exact shares at the market, alone)
         ib.placed.clear()
         c = g.radar_close("PLTR", "SELL", 37, r["oca"])
-        self.assertEqual(ib.placed, [(c["id"], "MKT", "SELL", 37, r["oca"])])
+        self.assertEqual(ib.placed, [(c["id"], "MKT", "SELL", 37, "")])
         self.assertEqual(sorted(ib.cancelled), sorted([r["stop"], r["target"]]))
-        self.assertEqual((sorted(c["cancelled"]), c["left"]), (sorted([r["stop"], r["target"]]), []))
+        self.assertEqual((sorted(c["cancelled"]), c["left"], c["way"], c["qty"], c["live"]),
+                         (sorted([r["stop"], r["target"]]), [], "cancel-first", 37.0, 37.0))
         # (a short: SELL to open, the stop a BUY)
         ib2 = self.IB()
         self._gw(ib2).radar_enter("TQQQ", "SELL", 100, 46.0, "static", 3.0, 47.6, None)
         self.assertEqual([x[1:4] for x in ib2.placed], [("LMT", "SELL", 100), ("STP", "BUY", 100)])
 
-    def test_a_close_not_filled_keeps_the_stop(self):
+    def test_a_close_not_filled_is_cancelled_and_the_stop_placed_back(self):
+        # (1.582: never a stop and a close resting together; a close that doesn't fill is taken back and the stop returns)
         ib = self.IB()
         g = self._gw(ib)
         r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
-        ib.fill = False  # (the close doesn't fill: nothing of the stop is cancelled)
+        ib.fill = False
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], {"kind": "static", "pct": 2.0, "price": 98.0}, wait=0.5)
+        self.assertEqual((c["filled"], c["way"]), (0.0, "cancel-first"))
+        self.assertEqual(ib.cancelled, [r["stop"], c["id"]])
+        self.assertEqual(ib.placed[-1][1:5], ("STP", "SELL", 27, ""))  # (alone, never back in the old group)
+        self.assertIn("הסטופ הוצב מחדש", c["warn"])
+        # (no stop to put back: said plainly)
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib.fill = False
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], None, wait=0.5)
+        self.assertIn("בלי סטופ", c["warn"])
+
+    def test_a_close_never_passes_zero(self):
+        """(1.582, the owner & advisor, 14.12.2026: allow_flip off) The stop or the target filling in the same second as
+        the close: the close sends only what is left, or nothing; never into a position the other way."""
+        from polybot import ibkr
+
+        def make():
+            ib = self.IB()
+            g = self._gw(ib)
+            return ib, g, g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, 103.0)
+
+        def fills(n):
+            def on_cancel(t):
+                if t.order.orderType == "STP":
+                    t.orderStatus.status = "Filled" if n == t.order.totalQuantity else "Cancelled"
+                    t.orderStatus.filled = float(n)
+                    return True
+            return on_cancel
+        # (the stop filled whole as it was cancelled: nothing sent)
+        ib, g, r = make()
+        ib.on_cancel = fills(27)
+        ib.placed.clear()
         c = g.radar_close("PLTR", "SELL", 27, r["oca"])
-        self.assertEqual((c["filled"], c["cancelled"], ib.cancelled), (0.0, [], []))
+        self.assertEqual((c["way"], c["id"], c["qty"], c["legs_filled"], ib.placed), ("flat", None, 0.0, 27.0, []))
+        # (10 of it filled: the close sells the 17 left)
+        ib, g, r = make()
+        ib.on_cancel = fills(10)
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual(ib.placed, [(c["id"], "MKT", "SELL", 17, "")])
+        # (IBKR's position lags the stop's fill: the shares the leg filled are taken off all the same)
+        ib, g, r = make()
+        ib.on_cancel = fills(10)
+        ib.extra = {"PLTR": 10}  # (the position as IBKR still shows it: 27)
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual(ib.placed[0][3], 17)
+        # (another program's 50 shares in the same stock: only the radar's 27 sold)
+        ib, g, r = make()
+        ib.extra = {"PLTR": 50}
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual(ib.placed, [(c["id"], "MKT", "SELL", 27, "")])
+        # (the position already gone the other way by someone else: nothing bought or sold past zero)
+        ib, g, r = make()
+        ib.extra = {"PLTR": -40}
+        ib.placed.clear()
+        self.assertEqual(g.radar_close("PLTR", "SELL", 27, r["oca"])["way"], "flat")
+        self.assertEqual(ib.placed, [])
+        # (the stop filled a moment before the close was pressed: the ledger hasn't taken it in, and IBKR's position still
+        #  shows the shares; its fill, not yet applied, is taken off: nothing sold past zero)
+        from datetime import datetime, timezone
+        ib, g, r = make()
+        st = next(t for t in ib._trades if t.order.orderType == "STP")
+        st.orderStatus.status, st.orderStatus.filled = "Filled", 27.0
+        ib.extra = {"PLTR": 27}  # (the position not yet updated)
+        ib._fills = [ib.N(execution=ib.N(orderRef="radar:PLTR", side="SLD", execId="0001.01.01", shares=27.0),
+                          time=datetime.fromtimestamp(1797278000, timezone.utc))]
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], applied=["0000.01"], opened=1797277000)
+        self.assertEqual((c["way"], ib.placed), ("flat", []))
+        # (the same fill already in the ledger: not taken off twice)
+        ib._fills[0].execution.execId = "0001.01.02"
+        ib.extra = {}
+        st.orderStatus.status, st.orderStatus.filled = "Cancelled", 0.0
+        t0 = next(t for t in ib._trades if t.order.orderType == "LMT" and t.order.action == "BUY")
+        self.assertEqual(t0.orderStatus.filled, 27.0)
+        ib, g, r = make()
+        ib._fills = [ib.N(execution=ib.N(orderRef="radar:PLTR", side="SLD", execId="0001.01.02", shares=10.0), time=None)]
+        ib.placed.clear()
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], applied=["0001.01"], opened=1797277000)
+        self.assertEqual(ib.placed[0][3], 27)
+        # (a cancel IBKR never confirms: no close at all)
+        ib, g, r = make()
+        ib.on_cancel = lambda t: True
+        ib.placed.clear()
+        with self.assertRaisesRegex(ibkr.OrderRefused, "לא אושר"):
+            g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual(ib.placed, [])
+        # (a short closes the same way: buys back no more than it is short)
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("TQQQ", "SELL", 100, 46.0, "static", 3.0, 47.6, None)
+        ib.on_cancel = fills(30)
+        ib.placed.clear()
+        c = g.radar_close("TQQQ", "BUY", 100, r["oca"])
+        self.assertEqual(ib.placed, [(c["id"], "MKT", "BUY", 70, "")])
+
+    def test_the_mnq_feed_follows_the_front_contract_and_rolls(self):
+        """(1.582) MNQ followed on the radar's own connection: its front contract (March 2027 on 14.12.2026), 1-minute
+        bars and the Level 1 quote; on the roll day the old contract let go and the next followed; IBKR's refusal (no
+        market-data permission) kept to be seen; never an order."""
+        import datetime as dt
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as N
+        from ib_async import Future
+        from polybot.ibkr import IbGateway
+
+        class Ev(list):
+            def __iadd__(self, f):
+                self.append(f)
+                return self
+
+        class FIB:
+            def __init__(s):
+                s.errorEvent, s.cancelled, s.asked, s.n = Ev(), [], [], 0
+                s.listed = [("20261218", 11), ("20270319", 22), ("20270618", 33)]
+
+            def reqContractDetails(s, c):
+                out = []
+                for d, cid in s.listed:
+                    f = Future(c.symbol, d, c.exchange)
+                    f.conId, f.localSymbol, f.multiplier = cid, "MNQ" + {"12": "Z6", "03": "H7", "06": "M7"}[d[4:6]], "2"
+                    out.append(N(contract=f))
+                return out
+
+            async def reqContractDetailsAsync(s, c):
+                return s.reqContractDetails(c)
+
+            def reqMarketDataType(s, t):
+                pass
+
+            def reqHistoricalData(s, c, *a, **k):
+                s.n += 1
+                s.asked.append(c.localSymbol)
+                b = Ev([N(date=datetime(2026, 12, 14, 20, m, tzinfo=timezone.utc), open=1.0, high=2.0, low=0.5, close=1.5,
+                          volume=10) for m in range(3)])
+                b.reqId, b.updateEvent = s.n, Ev()
+                return b
+
+            def reqMktData(s, c, *a):
+                return N(marketDataType=1, bid=25010.25, ask=25010.5, last=25010.5, bidSize=4.0, askSize=7.0,
+                         time=datetime(2026, 12, 14, 20, 3, tzinfo=timezone.utc))
+
+            def cancelHistoricalData(s, b):
+                s.cancelled.append(("bars", b.reqId))
+
+            def cancelMktData(s, c):
+                s.cancelled.append(("quote", c.localSymbol))
+
+        ib = FIB()
+        g = IbGateway("h", 1, client_id=9)
+        g.call = lambda fn, timeout=40, **k: fn(ib)
+        self.assertEqual(g.fut_follow([("MNQ", "CME")], today=dt.date(2026, 12, 14)),
+                         {"MNQ": {"local": "MNQH7", "expiry": "20270319", "conId": 22}})
+        g.fut_follow([("MNQ", "CME")], today=dt.date(2026, 12, 14))  # (the same front: nothing asked again)
+        self.assertEqual(ib.asked, ["MNQH7"])
+        x = g.fut_bars()["MNQ"]
+        self.assertEqual((x["local"], x["live"], x["bid"], x["ask"], x["bid_size"], len(x["bars"])), ("MNQH7", True, 25010.25, 25010.5, 4.0, 3))
+        # (refused before any bar: not kept as healthy, IBKR's words said, asked again later)
+        g2 = IbGateway("h", 1, client_id=9)
+        ib2 = FIB()
+        g2.call = lambda fn, timeout=40, **k: fn(ib2)
+        g2.fut_follow([("MNQ", "CME")], today=dt.date(2026, 12, 14))  # (hooks IBKR's words)
+        g2._fut = {}
+        real = ib2.reqHistoricalData
+
+        def refused(c, *a, **k):
+            b = real(c, *a, **k)
+            ib2.errorEvent[0](b.reqId, 354, "Requested market data is not subscribed", None)
+            b.clear()
+            return b
+        ib2.reqHistoricalData = refused
+        got = g2.fut_follow([("MNQ", "CME")], today=dt.date(2026, 12, 14))["MNQ"]
+        self.assertIn("354", got["error"])
+        self.assertEqual(g2.fut_bars(), {})
+        # (IBKR's refusal of the data, said with its code)
+        ib.errorEvent[0](1, 354, "Requested market data is not subscribed", None)
+        self.assertEqual(g.fut_bars()["MNQ"]["error"][:4], "354:")
+        # (the roll: on 10.03.2027 June is next; March's lines let go)
+        self.assertEqual(g.fut_follow([("MNQ", "CME")], today=dt.date(2027, 3, 11))["MNQ"]["local"], "MNQM7")
+        self.assertEqual(ib.cancelled, [("bars", 1), ("quote", "MNQH7")])
+        self.assertEqual(g.fut_bars()["MNQ"]["error"], None)
+        # (the radar follows it beside the stocks and shows it in its health; a failing futures read never stops them)
+        rd = self._make()[1]
+        rd.follow_futures(g, 1797278000.0)
+        h = rd.health(1797278010.0)["futures"]
+        self.assertEqual((h["feeds"]["MNQ"]["local"], h["feeds"]["MNQ"]["bars"], h["error"]), ("MNQH7", 3, None))  # (its 14.12)
+        bad = IbGateway("h", 1, client_id=9)
+        bad.call = lambda fn, timeout=40, **k: (_ for _ in ()).throw(TimeoutError("busy"))
+        rd.follow_futures(bad, 1797278000.0 + 4000)
+        self.assertIn("busy", rd.health()["futures"]["error"])
+
+    def test_futures_orders_shadow_only_and_the_front_month(self):
+        """(1.582) LIVE_FUTURES_ENABLED off: an order on futures is refused at the connection's one door, whoever sends
+        it; stocks go through. MNQ's contract to follow: the nearest past CME's roll day (on 14.12.2026 March 2027)."""
+        import datetime as dt
+        from ib_async import Future, Stock, MarketOrder
+        from polybot import ibkr
+        self.assertFalse(ibkr.LIVE_FUTURES_ENABLED)
+        ib = self.IB()
+        ibkr.guard_futures(ib)
+        ibkr.guard_futures(ib)  # (once only)
+        with self.assertRaises(ibkr.FuturesShadowOnly):
+            ib.placeOrder(Future("MNQ", "20270319", "CME"), MarketOrder("BUY", 1))
+        self.assertTrue(issubclass(ibkr.FuturesShadowOnly, ibkr.OrderRefused))
+        self.assertEqual(ib.placed, [])
+        o = MarketOrder("BUY", 1)
+        o.orderId = 1
+        ib.placeOrder(Stock("PLTR", "SMART", "USD"), o)
+        self.assertEqual(len(ib.placed), 1)
+        cs = [Future("MNQ", d, "CME") for d in ("20270618", "20261218", "20270319", "202709")]
+        f = lambda day: ibkr.front_month(cs, day).lastTradeDateOrContractMonth
+        self.assertEqual(f(dt.date(2026, 12, 14)), "20270319")
+        self.assertEqual(f(dt.date(2026, 12, 9)), "20261218")  # (9 days before its last day: still December)
+        self.assertEqual(f(dt.date(2026, 12, 10)), "20270319")  # (the roll day)
+        self.assertIsNone(ibkr.front_month([], dt.date(2026, 12, 14)))
 
     def test_only_this_connections_radar_orders_are_touched(self):
         ib = self.IB()
@@ -25859,9 +26105,9 @@ class RadarTradeTest(unittest.TestCase):
             sent = ib.modified[-1]
             self.assertEqual((sent.ocaGroup, sent.ocaType, sent.parentId), ("1797260463", 1, r["parent"]))
         self.assertTrue(g.radar_modify("PLTR", r["target"], lmtPrice=186.0)["ok"])
-        # (the close and a leg added later join the group IBKR holds them in, not our name)
+        # (a leg added later joins the group IBKR holds them in, not our name; the close, 1.582, goes alone after the legs)
         c = g.radar_close("PLTR", "SELL", 27, r["oca"])
-        self.assertEqual(next(x for x in ib.placed if x[0] == c["id"])[4], "1797260463")
+        self.assertEqual(next(x for x in ib.placed if x[0] == c["id"])[4], "")  # (1.582: the close alone, after the legs)
 
     def test_a_change_ibkr_calls_a_group_revision_goes_again_without_its_parent(self):
         ib = self.IB()
