@@ -1,8 +1,11 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.574. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.575. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.575 (14.12.2026): the radar's recent signals, a heading line between the days (the owner's ask)
+- "היום", "אתמול", then the weekday and the date (Vienna); the rows under it show the hour only. Display only.
 
 ## 1.574 (14.12.2026): the mentor's messages and videos are mailed again, as a summary (the owner's correction)
 - 1.573 had stopped them; the owner: "the mentor's messages and videos I do need, in the form I said": each message as

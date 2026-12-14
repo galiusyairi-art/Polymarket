@@ -1778,6 +1778,8 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
 .rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .rd-row { display: grid; grid-template-columns: 96px 58px 1fr 30px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
+.rd-day { position: sticky; top: 0; z-index: 1; direction: rtl; font-weight: 700; font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--panel); padding: 8px 6px 4px; border-top: 2px solid var(--line); border-bottom: 1px solid var(--line); }
+.rd-day:first-child { border-top: 0; padding-top: 2px; }
 .rd-row:hover { background: var(--chip); } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
 @keyframes rdnew { from { background: color-mix(in srgb, var(--text) 22%, transparent); } to { background: transparent; } }
 /* (1.570) the watchlist's buttons, its dialogs, a new mark's blue glow, the trading mode */
@@ -5517,9 +5519,17 @@ function rdFeed(fresh) {
   const isNew = new Set(fresh.map((f) => `${f.sym}:${f.s.ts}:${f.s.side}`));
   const today = new Date().toLocaleDateString("en-GB", { timeZone: RD_TZ });
   const dayV = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { timeZone: RD_TZ });
-  setHtml($("rd-feed"), rows.length ? rows.slice(0, 40).map((r) => `<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}" data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
-      <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : dayV(r.s.ts) !== today ? rdNy(r.s.ts, true) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
-      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted">${r.tf}</span></div>`).join("")
+  // (1.575, the owner: a heading line between the days: today, yesterday, then the date with its weekday)
+  const yest = new Date(Date.now() - 86400000).toLocaleDateString("en-GB", { timeZone: RD_TZ });
+  const dayName = (ts) => { const d = dayV(ts); if (d === today) return "היום"; if (d === yest) return "אתמול";
+    return new Date(ts * 1000).toLocaleDateString("he-IL", { timeZone: RD_TZ, weekday: "long", day: "numeric", month: "numeric" }); };
+  let lastDay = null;
+  setHtml($("rd-feed"), rows.length ? rows.slice(0, 40).map((r) => {
+    const d = dayV(r.s.ts), head = d !== lastDay ? `<div class="rd-day">${esc(dayName(r.s.ts))}</div>` : "";
+    lastDay = d;
+    return `${head}<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}" data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
+      <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
+      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted">${r.tf}</span></div>`; }).join("")
     : '<p class="muted">אין עדיין סימונים בטווח שעל המסך.</p>');
 }
 // ---- one chart on a canvas: the candles, the volume, the marks, a crosshair; drag to pan, the wheel or a pinch to zoom.
