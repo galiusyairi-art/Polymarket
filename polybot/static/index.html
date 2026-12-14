@@ -5347,9 +5347,12 @@ const rdPref = (() => { let p = {}; try { p = JSON.parse(localStorage.getItem("r
 const rdSave = () => { try { localStorage.setItem("rd-pref", JSON.stringify(rdPref)); } catch (e) {} };
 const rdTfOf = (i) => rdPref.sync ? rdPref.tf : (rdPref.tfm[RD.syms[i]] || rdPref.tf || "1m");
 const rdC = (k) => k === "T" ? RD.T : RD.charts[k];
-const rdNy = (ts, withDate) => new Date(ts * 1000).toLocaleString("en-GB", Object.assign({ timeZone: RD_TZ, hour: "2-digit", minute: "2-digit", hour12: false },
-  withDate ? { day: "2-digit", month: "2-digit" } : {}));
-const rdDay = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { timeZone: "America/New_York", day: "2-digit", month: "2-digit", year: "2-digit" });
+// (1.576: the formatters made once: one made at each call cost ~70 µs, thousands a chart, the page freezing every poll)
+const RD_FNY = new Intl.DateTimeFormat("en-GB", { timeZone: RD_TZ, hour: "2-digit", minute: "2-digit", hour12: false });
+const RD_FNYD = new Intl.DateTimeFormat("en-GB", { timeZone: RD_TZ, hour: "2-digit", minute: "2-digit", hour12: false, day: "2-digit", month: "2-digit" });
+const RD_FDAY = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", day: "2-digit", month: "2-digit", year: "2-digit" });
+const rdNy = (ts, withDate) => (withDate ? RD_FNYD : RD_FNY).format(ts * 1000);
+const rdDay = (ts) => RD_FDAY.format(ts * 1000);
 const rdPx = (x) => x == null ? "–" : (Math.abs(x) >= 1000 ? x.toFixed(1) : x.toFixed(2));
 const rdUsd = (x, d) => x == null ? "–" : (x < 0 ? "-" : "") + "$" + Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 });
 // The two marks, one path each: the floor a solid triangle pointing up, the ceiling a triangle pointing down, its left
@@ -5449,7 +5452,8 @@ function rdMerge(c, x) {
 }
 function rdChange(c) {
   const all = rdAll(c), lastB = all[all.length - 1];
-  const prevDay = all.length && c.tf !== "1d" ? all.filter((b) => rdDay(b[0]) !== rdDay(lastB[0])).pop() : all[all.length - 2];
+  let prevDay = all[all.length - 2];  // (1.576: from the end back to the day before, not every bar of the chart)
+  if (all.length && c.tf !== "1d") { const d0 = rdDay(lastB[0]); prevDay = undefined; for (let q = all.length - 1; q >= 0; q--) if (rdDay(all[q][0]) !== d0) { prevDay = all[q]; break; } }
   return { px: lastB ? lastB[4] : null, chg: lastB && prevDay ? lastB[4] / prevDay[4] - 1 : null };
 }
 const rdChgHtml = (chg) => chg == null ? "" : `<span class="${chg >= 0 ? "pos" : "neg"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span>`;
@@ -5696,7 +5700,7 @@ function rdBind(k) {
     else if (drag) { c.right = Math.max(0, Math.round(drag.right + (p.x - drag.x) / drag.bw)); }
     c._hover = e.pointerType === "mouse" || !drag ? p : null;
     cv.style.cursor = near(c, p) ? "ns-resize" : "crosshair";
-    rdDraw(k); rdTip(k);
+    if (!c._raf) c._raf = requestAnimationFrame(() => { c._raf = 0; rdDraw(k); rdTip(k); });  // (1.576: once a frame; a line dragged draws at once, above)
   });
   const up = (e) => {
     const c = rdC(k);

@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.576. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.577. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.577 (14.12.2026): the page slow on the "big 4" tab and in trade mode (the owner's ask)
+- Measured on a copy with the live radar's shape (4 symbols, ~1,620 one-minute bars each), by Chrome's profiler: nearly
+  all the time was date formatting. Each call built a new formatter (~70 µs), thousands per chart per poll: a 1 s freeze
+  every 3 s on the grid, 0.25-0.45 s every 1.5 s in trade mode, 85% busy with the mouse over the chart.
+- Fixes (display only): the formatters made once (same output, checked on 25,000 times); the day before found from the
+  end back; hover redraws once a frame (a stop or TP line dragged still draws at once). Measured: grid 966 → 10 ms a
+  poll, trade mode 235 → 5 ms, hover 40 → 2 ms a draw. No leaks found.
+- Not done: slowing Atlas's 1 s loop while the radar is open (untested, the header may depend on it).
 
 ## 1.576 (14.12.2026): the radar's stop could not be moved (Error 10326), and its fills counted again and again
 - The PLTR trade (16:01, 27 shares, a 2% trailing stop): all 5 stop drags were refused by IBKR, "OCA group revision is
@@ -19,7 +28,6 @@ portfolio value until then.
 - Open: "stop at the floor / ceiling". The team (an expert and a chaos researcher) approved it with changes: the floor's
   level is the wick low of the pair; the expert's stop is level minus the mark's tolerance (a stop exactly at the low is
   hit by the usual retest). Waiting on the owner: exactly at the low, or with the tolerance.
-- Open: the browser slow on the "big 4" tab and in trade mode. The server answers fast; the page is being profiled.
 
 ## 1.575 (14.12.2026): the radar's recent signals, a heading line between the days (the owner's ask)
 - "היום", "אתמול", then the weekday and the date (Vienna); the rows under it show the hour only. Display only.
