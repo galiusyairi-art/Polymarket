@@ -475,7 +475,9 @@ class RadarTrade:
         row = self.open_row(sym)
         if not row:
             return None
-        seen = {self._exec_key(e) for e in (row.get("execs") or [])}
+        # (1.576: what's kept is already each fill's key: taken as it is. Keyed again it lost one more part, and IBKR's
+        #  fill "….01.01" was counted anew at every look: the PLTR trade of 14.12.2026 wrote its 27 shares 97 times)
+        seen = set(row.get("execs") or [])
         ids = dict(row.get("ids") or {})
         f = {}
         new, keys = [], set()

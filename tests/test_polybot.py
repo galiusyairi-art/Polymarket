@@ -25419,8 +25419,9 @@ class RadarTradeTest(unittest.TestCase):
             t = next((t for t in self._trades if o.orderId and t.order.orderId == o.orderId and t.order.clientId == 9), None)
             if t is not None:  # (a change: IBKR's echo puts it in the order as it rests, unless refused)
                 self.modified.append(o)
-                if self.refuse_modify:
-                    t.log.append(self.N(errorCode=201, message="Order rejected - reason: test"))
+                code = self.refuse_modify(o) if callable(self.refuse_modify) else (201 if self.refuse_modify else None)
+                if code:
+                    t.log.append(self.N(errorCode=code, message=f"Error {code}: Order rejected - reason: test"))
                 else:
                     for k, v in vars(o).items():
                         setattr(t.order, k, v)
@@ -25710,6 +25711,65 @@ class RadarTradeTest(unittest.TestCase):
         self.assertIn("rejected", out["why"])
         self.assertEqual(rest.trailingPercent, 3.0)
 
+    def test_a_stop_changed_again_and_again_carries_ibkrs_own_oca_group(self):
+        # (1.576; the owner, 14.12.2026: the PLTR stop dragged, "OCA group revision is not allowed", Error 10326, every
+        #  time: IBKR puts a bracket's children in a group of its own, and a change carrying our name was refused)
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 180.27, "trail", 2.0, 175.88, 185.12)
+        held = {"ocaGroup": "1797260463", "ocaType": 1, "parentId": r["parent"]}
+        ib.refuse_modify = lambda o: 10326 if o.ocaGroup != held["ocaGroup"] else (10327 if o.ocaType != held["ocaType"] else None)
+        self.assertFalse(g.radar_modify("PLTR", r["stop"], trailingPercent=0.75, trailStopPrice=178.61)["ok"])  # (no echo yet)
+        for t in ib._trades:  # (the refused change left it resting as it was)
+            t.orderStatus.status = "Submitted" if t.order.orderId in (r["stop"], r["target"]) else t.orderStatus.status
+        g._echo = {(9, r["stop"]): dict(held), (9, r["target"]): dict(held)}
+        for pct, start in ((0.75, 178.61), (0.36, 179.13), (0.3, 179.13), (1.27, 177.17)):
+            self.assertTrue(g.radar_modify("PLTR", r["stop"], trailingPercent=pct, trailStopPrice=start)["ok"])
+            sent = ib.modified[-1]
+            self.assertEqual((sent.ocaGroup, sent.ocaType, sent.parentId), ("1797260463", 1, r["parent"]))
+        self.assertTrue(g.radar_modify("PLTR", r["target"], lmtPrice=186.0)["ok"])
+        # (the close and a leg added later join the group IBKR holds them in, not our name)
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"])
+        self.assertEqual(next(x for x in ib.placed if x[0] == c["id"])[4], "1797260463")
+
+    def test_a_change_ibkr_calls_a_group_revision_goes_again_without_its_parent(self):
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        g._echo = {(9, r["stop"]): {"ocaGroup": "777", "ocaType": 1, "parentId": r["parent"]}}
+        ib.refuse_modify = lambda o: 10326 if o.parentId else None
+        sent = []
+        orig = ib.placeOrder
+
+        def place(c, o):
+            t = orig(c, o)
+            if o.orderId == r["stop"]:
+                sent.append(o.parentId)
+                t.orderStatus.status = "Submitted"  # (IBKR's list read again: it rests as it was)
+            return t
+        ib.placeOrder = place
+        out = g.radar_modify("PLTR", r["stop"], auxPrice=97.5)
+        self.assertEqual(out, {"ok": True, "why": ""})
+        self.assertEqual(sent, [r["parent"], 0])
+        # (another refusal is said as it is, never retried)
+        ib.refuse_modify = lambda o: 201
+        sent.clear()
+        self.assertFalse(g.radar_modify("PLTR", r["stop"], auxPrice=97.4)["ok"])
+        self.assertEqual(sent, [r["parent"]])
+
+    def test_ibkrs_echo_of_each_order_is_kept(self):
+        from types import SimpleNamespace as N
+        from polybot.ibkr import IbGateway
+        heard = []
+        w = N(openOrder=lambda *a: heard.append(a))
+        g = IbGateway("h", 1, client_id=9)
+        g._hook_echo(N(wrapper=w))
+        g._hook_echo(N(wrapper=w))  # (once only)
+        w.openOrder(5, None, N(clientId=9, orderId=5, ocaGroup="123", ocaType=1, parentId=4, whatIf=False), None)
+        w.openOrder(6, None, N(clientId=9, orderId=6, ocaGroup="", ocaType=0, parentId=0, whatIf=True), None)
+        self.assertEqual(g._echo, {(9, 5): {"ocaGroup": "123", "ocaType": 1, "parentId": 4}})
+        self.assertEqual(len(heard), 2)  # (ib_async hears it all as before)
+
     def test_an_entry_partly_filled_and_a_stop_refused_after_the_fill(self):
         ib = self.IB()
         ib.partial = 10.0  # (the limit fills 10 of 27 and stops there: the rest cancelled, the legs cover what filled later)
@@ -25872,6 +25932,13 @@ class RadarTradeTest(unittest.TestCase):
         gw.pos["TQQQ"] = [-60, 99.98]
         T.tick(gw.now)
         self.assertEqual(T.open_row("TQQQ")["qty"], 60)
+        # (1.576: looked at again and again, the same fills are never counted anew: the PLTR trade's 27 shares were 97 times)
+        for _ in range(5):
+            gw.now += 5
+            T.tick(gw.now)
+        row = T.open_row("TQQQ")
+        self.assertEqual((row["qty"], row["entry_qty"], row["exit_qty"]), (60, 100, 40))
+        self.assertEqual(sum(1 for e in row["events"] if e["kind"] == "fill"), 2)
 
     def test_the_owner_lets_a_trade_go(self):
         a, rd, T, gw = self._make()

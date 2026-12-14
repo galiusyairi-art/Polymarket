@@ -299,6 +299,7 @@ class IbGateway:
         asyncio.set_event_loop(asyncio.new_event_loop())
         from ib_async import IB
         self.ib = IB()
+        self._hook_echo(self.ib)
         while True:
             try:
                 fn, box = self._q.get(timeout=0.5)
@@ -965,7 +966,10 @@ class IbGateway:
     def _radar_lone_stop(self, ib, c, symbol, action, qty, kind, pct, price, oca):
         """(ib's thread) A stop placed alone on shares that came in without theirs: (its order, None) or (None, why)."""
         try:
-            o = radar_stop(action, qty, kind, pct, price, oca)
+            group, gtype = self._radar_group(ib, symbol, oca) if oca else (None, 2)  # (1.576: IBKR's group, its echo)
+            o = radar_stop(action, qty, kind, pct, price, group)
+            if group:
+                o.ocaType = gtype
             o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
             self.await_answer(ib, [ib.placeOrder(c, o)], ["הסטופ"])
             return o, None
@@ -1021,6 +1025,55 @@ class IbGateway:
                     "warn": warn, **got}
         return self.call(go, timeout=60, queued=20)
 
+    def _hook_echo(self, ib):
+        """(1.576) IBKR's own copy of each of this connection's orders, its OCA group, OCA type and parent as IBKR holds
+        them, kept from its echo (openOrder). ib_async keeps our order as we sent it, but IBKR puts a bracket's children
+        into a group of its own (ignoring the name we gave), so a change sent with our name was "a revision of the OCA
+        group", refused (Error 10326, the PLTR stop on 14.12.2026)."""
+        self._echo = getattr(self, "_echo", None) or {}
+        w = getattr(ib, "wrapper", None)
+        if w is None or getattr(w, "_polybot_echo", False):
+            return
+        orig = w.openOrder
+
+        def openOrder(orderId, contract, order, orderState, _orig=orig):
+            try:
+                if not getattr(order, "whatIf", False):
+                    self._echo[(getattr(order, "clientId", None), getattr(order, "orderId", None) or orderId)] = {
+                        "ocaGroup": getattr(order, "ocaGroup", "") or "", "ocaType": getattr(order, "ocaType", 0) or 0,
+                        "parentId": getattr(order, "parentId", 0) or 0}
+            except Exception:
+                pass
+            return _orig(orderId, contract, order, orderState)
+        w.openOrder = openOrder
+        w._polybot_echo = True
+
+    def _ibkr_order(self, ib, order_id, ask=True):
+        """(1.576) IBKR's own OCA group, type and parent of this connection's order, from its echo; asked once more of
+        IBKR when not heard yet. None when IBKR never said."""
+        echo = getattr(self, "_echo", None) or {}
+        got = echo.get((self.client_id, order_id))
+        if got is None and ask:
+            try:
+                ib.reqOpenOrders()
+            except Exception:
+                pass
+            got = (getattr(self, "_echo", None) or {}).get((self.client_id, order_id))
+        return got
+
+    def _radar_group(self, ib, symbol, fallback):
+        """(1.576) The OCA group IBKR holds the radar's stop and take-profit in now (its echo of them), so a close or a
+        leg added later joins the same group as they are in; `fallback` (the name we gave) when IBKR never said."""
+        for t in self._radar_own(ib, symbol):
+            got = self._ibkr_order(ib, t.order.orderId, ask=False)
+            if got and got.get("ocaGroup"):
+                return got["ocaGroup"], got.get("ocaType") or 2
+        for t in self._radar_own(ib, symbol)[:1]:
+            got = self._ibkr_order(ib, t.order.orderId)
+            if got and got.get("ocaGroup"):
+                return got["ocaGroup"], got.get("ocaType") or 2
+        return fallback, 2
+
     def _radar_modify_in(self, ib, symbol, order_id, seconds, fields):
         """(ib's thread) One of this connection's own radar orders changed, then IBKR's answer: (True, "") or (False, why).
         Sent with transmit on (a bracket's stop was built with it off: a change sent so would wait at the gateway, never
@@ -1037,6 +1090,23 @@ class IbGateway:
         if o.orderType == "TRAIL" and getattr(o, "trailingPercent", None):
             from ib_async.util import UNSET_DOUBLE
             o.auxPrice = UNSET_DOUBLE
+        # (1.576: the OCA group, its type and the parent exactly as IBKR holds them, never the name we gave: IBKR puts a
+        #  bracket's children in a group of its own, and a change carrying another group is refused, Error 10326)
+        echo = self._ibkr_order(ib, order_id)
+        if echo is not None:
+            o.ocaGroup, o.ocaType, o.parentId = echo["ocaGroup"], echo["ocaType"], echo["parentId"]
+        ok, why, code = self._radar_send_change(ib, t, o, n0, seconds)
+        if (not ok and code in (10326, 10327) and getattr(o, "parentId", 0)
+                and (getattr(t.orderStatus, "status", "") or "") in self.LIVE_ST):
+            # (the entry filled long ago: the change sent once more without its parent, as IBKR asks of a child whose
+            #  parent is done; refused again, the order rests as it was)
+            o2 = copy.copy(o)
+            o2.parentId = 0
+            ok, why, _ = self._radar_send_change(ib, t, o2, len(getattr(t, "log", None) or []), seconds)
+        return ok, why
+
+    def _radar_send_change(self, ib, t, o, n0, seconds):
+        """(ib's thread) A change sent and IBKR's answer: (ok, why, IBKR's error code or None)."""
         ib.placeOrder(t.contract, o)
         for _ in range(int(seconds / 0.5)):
             ib.sleep(0.5)
@@ -1049,8 +1119,10 @@ class IbGateway:
                     ib.reqOpenOrders()
                 except Exception:
                     pass
-                return False, (getattr(bad[-1], "message", "") or f"Error {bad[-1].errorCode}") if bad else "אינטראקטיב לא אישרה את השינוי"
-        return True, ""
+                if bad:
+                    return False, (getattr(bad[-1], "message", "") or f"Error {bad[-1].errorCode}"), bad[-1].errorCode
+                return False, "אינטראקטיב לא אישרה את השינוי", None
+        return True, "", None
 
     def radar_modify(self, symbol, order_id, seconds=3.0, **fields):
         """A resting radar order of this connection changed (a stop's auxPrice, a trailing stop's trailingPercent and
@@ -1123,11 +1195,14 @@ class IbGateway:
                     ib.sleep(0.25)
                 return ([x.order.orderId for x in legs if done_(x)], [x.order.orderId for x in legs if not done_(x)])
 
+            # (1.576: the group IBKR holds the stop and the target in, from its echo, not the name we gave them)
+            group, gtype = self._radar_group(ib, symbol, oca) if oca else (None, 2)
+
             def market(in_oca):
                 o = MarketOrder(action, qty, tif="DAY")
                 o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
-                if in_oca and oca:
-                    o.ocaGroup, o.ocaType = oca, 2
+                if in_oca and group:
+                    o.ocaGroup, o.ocaType = group, gtype
                 t = ib.placeOrder(c, o)
                 return o, t, self.await_answer(ib, [t], ["הסגירה"])
 
@@ -1163,12 +1238,17 @@ class IbGateway:
             from ib_async import LimitOrder, Stock
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
+            # (1.576: into the group IBKR holds the position's other leg in, from its echo: a bracket's children are in a
+            #  group of IBKR's own, and a leg put in the name we gave would not cancel with them)
+            group, gtype = self._radar_group(ib, symbol, oca) if oca else (None, 2)
             if kind == "tp":
                 o = LimitOrder(action, qty, px(price), tif="GTC")
-                if oca:
-                    o.ocaGroup, o.ocaType = oca, 2
+                if group:
+                    o.ocaGroup, o.ocaType = group, gtype
             else:
-                o = radar_stop(action, qty, stop_kind, stop_pct, price, oca)
+                o = radar_stop(action, qty, stop_kind, stop_pct, price, group)
+                if group:
+                    o.ocaType = gtype
             o.orderId, o.orderRef = ib.client.getReqId(), f"radar:{symbol}"
             self.await_answer(ib, [ib.placeOrder(c, o)], ["הטייק פרופיט" if kind == "tp" else "הסטופ"])
             return o.orderId

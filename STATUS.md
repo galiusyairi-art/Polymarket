@@ -1,8 +1,25 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.575. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.576. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.576 (14.12.2026): the radar's stop could not be moved (Error 10326), and its fills counted again and again
+- The PLTR trade (16:01, 27 shares, a 2% trailing stop): all 5 stop drags were refused by IBKR, "OCA group revision is
+  not allowed". IBKR puts a bracket's children into an OCA group of its own and ignores the name we give ("radar-N");
+  every change we sent carried our name, which IBKR reads as changing the group. The stop itself stayed at IBKR unchanged.
+- Fix: IBKR's own copy of each order (its openOrder echo) is kept; a change carries IBKR's group, type and parent. If IBKR
+  still calls it a group revision (10326/10327) while the order is live, it is sent once more without the parent (the
+  forum's fix for a child whose entry already filled). A close and a leg added later join IBKR's group too, so they still
+  cancel with the stop and the target. Sources: the twsapi forum and the nautilus_trader issue #2978.
+- Fill counting: a stored fill key was keyed again at each look, so IBKR's fill "….01.01" counted anew each time (97 times,
+  2619 shares in the ledger). The stop and target were never resized above the account's shares (capped by the position).
+  Fixed, with a test that looks again and again.
+- The trade then closed "outside the radar" at 16:08 (IBKR showed 0 PLTR shares); its stop and TP were cancelled then.
+- Open: "stop at the floor / ceiling". The team (an expert and a chaos researcher) approved it with changes: the floor's
+  level is the wick low of the pair; the expert's stop is level minus the mark's tolerance (a stop exactly at the low is
+  hit by the usual retest). Waiting on the owner: exactly at the low, or with the tolerance.
+- Open: the browser slow on the "big 4" tab and in trade mode. The server answers fast; the page is being profiled.
 
 ## 1.575 (14.12.2026): the radar's recent signals, a heading line between the days (the owner's ask)
 - "היום", "אתמול", then the weekday and the date (Vienna); the rows under it show the hour only. Display only.
