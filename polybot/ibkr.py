@@ -973,10 +973,11 @@ class IbGateway:
         return self.call(go, timeout=20)
 
     # ---------- (1.584) the black box's feed: its own connection, data only ----------
-    def disc_follow(self, specs, today=None):
+    def disc_follow(self, specs, today=None, renew=()):
         """The black box's instruments (discovery.py), [(key, "STK" | "FUT", symbol, exchange)]: each one's IBKR 5-second
         bars (TRADES, all hours) and its Level 1 quote; a future's front contract (front_month: asked again each call,
-        so a roll lets the old one go). Data only. {key: {"local", "conId"} or {"error"}}."""
+        so a roll lets the old one go). renew: keys whose lines are asked again even on the same contract (silent, or
+        refused). Data only. {key: {"local", "conId"} or {"error"}}."""
         def go(ib):
             from ib_async import Future, Stock, util
             import datetime as _dt
@@ -1006,7 +1007,7 @@ class IbGateway:
                         out[key] = {"error": f"אינטראקטיב לא מצא {sym}"}
                         continue
                     x = D.get(key)
-                    if x is not None and x["conId"] == c.conId:
+                    if x is not None and x["conId"] == c.conId and key not in renew:
                         out[key] = {"local": x["local"], "conId": x["conId"]}
                         continue
                     if x is not None:
@@ -1018,7 +1019,7 @@ class IbGateway:
                     ib.reqMarketDataType(1)
                     rt = ib.reqRealTimeBars(c, 5, "TRADES", False)
                     D[key] = {"contract": c, "conId": c.conId, "local": getattr(c, "localSymbol", "") or sym, "rt": rt,
-                              "ticker": ib.reqMktData(c, "", False, False), "sent": 0, "error": None}
+                              "ticker": ib.reqMktData(c, "", False, False), "sent": x["sent"] if x else 0, "error": None}
                     out[key] = {"local": D[key]["local"], "conId": c.conId}
                 except Exception as e:
                     log.warning("IBKR discovery %s: %s", key, e)

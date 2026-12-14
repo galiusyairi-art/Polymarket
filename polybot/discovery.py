@@ -25,6 +25,7 @@ import io
 import json
 import logging
 import math
+import os
 import random
 import statistics
 import threading
@@ -80,6 +81,10 @@ SCHEMA = (
     day INTEGER, feats TEXT, fwd TEXT, fwd_done INTEGER DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS radar_shadow (id TEXT PRIMARY KEY, book TEXT, symbol TEXT, side TEXT, day INTEGER,
     status TEXT, opened REAL, closed REAL, net REAL, gross REAL, cost REAL, pnl_2x REAL, data TEXT)""",
+    "CREATE INDEX IF NOT EXISTS radar_discovery_close ON radar_discovery (bar_close_ts)",
+    "CREATE INDEX IF NOT EXISTS radar_discovery_fwd ON radar_discovery (fwd_done)",
+    "CREATE INDEX IF NOT EXISTS radar_shadow_book ON radar_shadow (book, status)",
+    "CREATE TABLE IF NOT EXISTS radar_discovery_meta (k TEXT PRIMARY KEY, v TEXT)",
 )
 
 
@@ -113,8 +118,17 @@ def close_m(ts):
         return 960
 
 
+def trading_day(ts):
+    """A New York stock-market trading day (CME trades MNQ on some holidays: the black box doesn't)."""
+    try:
+        from .marketdays import is_trading_day
+        return is_trading_day(et(ts).date())
+    except Exception:
+        return et(ts).weekday() < 5
+
+
 def rth_minute(ts):
-    return OPEN_M <= minute_et(ts) < close_m(ts)
+    return OPEN_M <= minute_et(ts) < close_m(ts) and trading_day(ts)
 
 
 # ---------- the arithmetic of bars (pure) ----------
@@ -306,7 +320,7 @@ def forward(side, entry, level, tol, close_ts, after):
     out = {}
     for n in FWD_N:
         win = [b for b in after if b[0] < close_ts + n * 60]
-        if not win:
+        if len(win) < n:  # (a window the session's end or a gap cut short: unknown, never a short one passed as whole)
             out[f"mfe_{n}m"] = out[f"mae_{n}m"] = None
             continue
         hi, lo = max(b[2] for b in win), min(b[3] for b in win)
@@ -329,23 +343,24 @@ def forward(side, entry, level, tol, close_ts, after):
     out["hit_10_before_stop"] = first(entry * (1 + s * 0.010), stop) if stop is not None else None
     for n in (15, 30):
         w = [b for b in after if b[0] < close_ts + n * 60]
-        if stop is None or not w:
-            out[f"level_held_{n}m"] = None
-        else:
-            out[f"level_held_{n}m"] = all((b[3] >= stop) if s > 0 else (b[2] <= stop) for b in w)
+        broke = any((b[3] < stop) if s > 0 else (b[2] > stop) for b in w) if stop is not None else None
+        # (broken is known at once; held only over the whole window)
+        out[f"level_held_{n}m"] = None if stop is None else False if broke else (True if len(w) >= n else None)
     out["fwd_minutes"] = len(win)
+    out["fwd_complete"] = len(win) >= HIT_WINDOW
     return out
 
 
 # ---------- the shadow books (pure: fed bars, quotes and marks; they never send anything) ----------
-QUOTE_FRESH = 30.0  # seconds: an entry needs IBKR's quote from no longer ago
+QUOTE_FRESH = 10.0  # seconds: an entry needs IBKR's quote from no longer ago
+QUOTE_LIVE = 5.0  # seconds: a row's bid/ask are IBKR's quote at the lock only if no older than this (else blank)
 
 
 def fresh(quote, now):
     """A live two-sided quote, not crossed, its last tick at most QUOTE_FRESH seconds before now."""
     q = quote or {}
     bid, ask, at = q.get("bid"), q.get("ask"), q.get("at")
-    return bool(bid and ask and ask >= bid and (at is None or now - at <= QUOTE_FRESH))
+    return bool(bid and ask and ask >= bid and at is not None and now - at <= QUOTE_FRESH)
 
 
 def trade_costs(t):
@@ -385,7 +400,7 @@ class Books:
 
     def can_enter(self, book, sym, now):
         m = minute_et(now)
-        if book in self.stopped:
+        if book in self.stopped or not trading_day(now):
             return False
         if not (ENTRY_FROM_M <= m < min(ENTRY_TO_M, close_m(now) - 30)):
             return False
@@ -447,12 +462,7 @@ class Books:
                     made.append(self._keep(t))
             # arm3: a limit resting a little over the level for two 5-minute bars
             if rec.get("above_vwap") is True and self.can_enter("arm3", sym, now):
-                lim = round(level + A3["limit_tol"] * tol, 2)
-                if level - tol < lim:
-                    t = self._new("arm3", sym, "long", now, signal_id=rec.get("signal_id"), level=level, tol=tol,
-                                  stop=level - tol, hold=A3["hold"] * 60, limit=lim, limit_until=now + A3["valid"],
-                                  status="pending")
-                    made.append(self._keep(t))
+                made.append(self._limit("arm3", sym, level, tol, bid, ask, mid, now, rec.get("signal_id")))
         ld = rec.get("lock_delay_sec")
         if tf == "1m" and sym == FUT and sig.get(self.a2_preset) and ld is not None and ld < LOCK_MAX:
             long_ = rec["side"] == "floor" and rec.get("above_vwap") is True and rec.get("above_ema20_5m") is True
@@ -463,6 +473,25 @@ class Books:
                 if abs(entry - level) <= A2["chase_pts"]:
                     made.append(self._mnq(("arm2"), side, entry, mid, level, tol, now, rec.get("signal_id")))
         return [t for t in made if t]
+
+    def _limit(self, book, sym, level, tol, bid, ask, mid, now, signal_id):
+        """arm3's (and ctrl3's) passive buy limit at level + 0.25 tol for two 5-minute bars. Already at or over the ask:
+        no passive order at all, it would fill at once: entered at the ask (a market order, its spread and cent)."""
+        lim = round(level + A3["limit_tol"] * tol, 2)
+        if not level - tol < lim:
+            return None
+        if ask <= lim:
+            if level - tol >= bid:
+                return None
+            t = self._new(book, sym, "long", now, signal_id=signal_id, level=level, tol=tol, stop=level - tol,
+                          hold=A3["hold"] * 60, limit=lim, marketable=True)
+            if not self._enter(t, ask, mid, now, True):
+                return None
+            t["target"] = ask * (1 + A3["tp_pct"] / 100)
+            return self._keep(t)
+        t = self._new(book, sym, "long", now, signal_id=signal_id, level=level, tol=tol, stop=level - tol,
+                      hold=A3["hold"] * 60, limit=lim, limit_until=now + A3["valid"], status="pending")
+        return self._keep(t)
 
     def _mnq(self, book, side, entry, mid, level, tol, now, signal_id):
         s = 1 if side == "long" else -1
@@ -492,10 +521,7 @@ class Books:
                         t["target"] = ask * (1 + A1["tp_pct"] / 100)
                         made.append(self._keep(t))
                 if self.rng.random() < CTRL_P["ctrl3"] and self.can_enter("ctrl3", sym, now):
-                    lim = round(level + A3["limit_tol"] * tol, 2)
-                    t = self._new("ctrl3", sym, "long", now, level=level, tol=tol, stop=level - tol, hold=A3["hold"] * 60,
-                                  limit=lim, limit_until=now + A3["valid"], status="pending")
-                    made.append(self._keep(t))
+                    made.append(self._limit("ctrl3", sym, level, tol, bid, ask, mid, now, None))
         if tf == "1m" and sym == FUT:
             b = upto(b1, close_ts)
             if len(b) >= 16 and self.rng.random() < CTRL_P["ctrl2"] and self.can_enter("ctrl2", sym, now):
@@ -517,8 +543,8 @@ class Books:
         the time exits taken (at the live bid for a long, the ask for a short)."""
         out = []
         for t in list(self.trades.values()):
-            if t["symbol"] != sym or bar[0] + 5 <= t["created"]:
-                continue  # (a bar over before the trade began never touches it)
+            if t["symbol"] != sym or bar[0] < (t.get("opened") or t["created"]):
+                continue  # (only bars wholly after the entry (the order) count: none of their prices came before it)
             if t["status"] == "pending":
                 if bar[0] >= t["limit_until"]:
                     t["status"] = "unfilled"
@@ -526,7 +552,7 @@ class Books:
                     self._done(t, keep_open=True)
                     out.append(t)
                     continue
-                if bar[3] <= t["limit"]:  # (the price came down to the limit: filled at it)
+                if bar[3] < t["limit"] - STK_TICK / 2:  # (traded through by a tick: a touch alone may leave it unfilled)
                     t["status"] = "open"
                     self._enter(t, t["limit"], t["limit"], bar[0] + 5, False)
                     t["target"] = t["limit"] * (1 + A3["tp_pct"] / 100)
@@ -538,26 +564,39 @@ class Books:
             s = 1 if t["side"] == "long" else -1
             tick = MNQ_TICK if t["fut"] else STK_TICK
             hit_stop = (bar[3] <= t["stop"]) if s > 0 else (bar[2] >= t["stop"])
-            hit_tp = (bar[2] >= t["target"] + tick) if s > 0 else (bar[3] <= t["target"] - tick)
+            hit_tp = (bar[2] > t["target"] + tick / 2) if s > 0 else (bar[3] < t["target"] - tick / 2)
             if hit_stop:
-                px = min(t["stop"], bar[1]) if s > 0 else max(t["stop"], bar[1])
-                out.append(self._close(t, px, px, now, "stop", True))
+                # (a stop is a market order: filled at the stop (or the bar's open past it) less half the live spread)
+                mid = min(t["stop"], bar[1]) if s > 0 else max(t["stop"], bar[1])
+                q = quote or {}
+                half = (q["ask"] - q["bid"]) / 2 if q.get("bid") and q.get("ask") and q["ask"] >= q["bid"] else 0.0
+                out.append(self._close(t, mid - s * half, mid, now, "stop", True))
             elif hit_tp:
                 out.append(self._close(t, t["target"], t["target"], now, "target", False))
             elif now - t["opened"] >= t["hold"]:
                 out.append(self._at_market(t, quote, bar, now, "time"))
         return out
 
-    def flat_all(self, quotes, now, why="flat"):
-        """The session's end (15:55): every open trade out at the live price; every pending limit expired."""
+    def flat_all(self, quotes, now, why="flat", lasts=None, only=None):
+        """The session's end (15:55): every open trade out at the live price (no live quote: the last minute's close,
+        `lasts`); every pending limit expired. only: just these trades (an earlier day's, found open)."""
         out = []
-        for t in list(self.trades.values()):
+        for t in list(only if only is not None else self.trades.values()):
             if t["status"] == "pending":
                 t["status"], t["closed"] = "unfilled", now
                 self._done(t, keep_open=True)
                 out.append(t)
             elif t["status"] == "open":
-                out.append(self._at_market(t, (quotes or {}).get(t["symbol"]), None, now, why))
+                q = (quotes or {}).get(t["symbol"])
+                last = (lasts or {}).get(t["symbol"])
+                if not fresh(q, now):
+                    q = None
+                if q is None and last is None:
+                    t.update(status="void", closed=now, note="no price at the session's end")
+                    self._done(t)
+                    out.append(t)
+                    continue
+                out.append(self._at_market(t, q, (0, 0, 0, 0, last) if last is not None else None, now, why))
         return out
 
     def _at_market(self, t, quote, bar, now, why):
@@ -751,9 +790,8 @@ class Discovery:
         self.lock = threading.RLock()
         store = getattr(atlas, "store", None)
         self._x = store._x if store is not None else None
-        if self._x:
-            for s in SCHEMA:
-                self._x(s)
+        self.path = getattr(store, "path", None)
+        self.error = None
         self.b1 = {k: [] for k in self.KEYS}  # regular-session 1-minute bars, oldest first
         self.cur = {}  # key -> the minute being built [start, o, h, l, c, v, partial]
         self.quote = {}  # key -> IBKR's live quote
@@ -765,13 +803,27 @@ class Discovery:
         self.delays = []  # (key, lock delay) of the minutes locked
         self.pending = {}  # signal_id -> what the forward measure needs
         self.unfilled = {}  # trade id -> an arm3 limit that never filled, waiting for its 30 minutes
-        self._own, self._connect_tried, self._followed_at, self.error = None, 0.0, 0.0, None
+        self._own, self._connect_tried, self._followed_at = None, 0.0, 0.0
         self.flat_day = None
         self.books = Books(rng=self.rng, save=self._save_trade)
-        self._load()
+        self.last_rt = {}  # key -> when its last 5-second bar came (a silent subscription is asked again)
+        self.renewed = {}  # key -> when it was asked again
+        self.poll_err = {}
+        self._cache = (0.0, None)
+        self.broken = None
+        try:  # (never in the way of the rest of the program: a failure here leaves the black box off, said)
+            if self._x:
+                for q in SCHEMA:
+                    self._x(q)
+            self._load()
+        except Exception as e:
+            self.broken = f"{type(e).__name__}: {e}"[:200]
+            log.exception("Discovery: start")
 
     # ---- settings ----
     def on(self):
+        if self.broken:
+            return False
         S = (getattr(self.atlas, "_get", lambda k: None)("discovery") or {})
         return S.get("on", True) is not False
 
@@ -799,7 +851,7 @@ class Discovery:
             self._followed_at, self.seeded, self.cur, self.reseed = 0.0, {}, {}, {}
             return g
         except Exception as e:
-            self.error = f"IBKR (discovery): {type(e).__name__}: {e}"[:200]
+            self.error = clean(f"IBKR (discovery): {type(e).__name__}: {e}")
             return None
 
     def specs(self):
@@ -814,7 +866,7 @@ class Discovery:
                     with self.lock:
                         busy = self.tick()
             except Exception as e:
-                self.error = f"{type(e).__name__}: {e}"[:200]
+                self.error = clean(f"{type(e).__name__}: {e}")
                 log.warning("Discovery: %s", e)
             stop.wait(0.5 if busy else 5)
 
@@ -823,13 +875,23 @@ class Discovery:
         trades managed. True while there is something to watch (the session), else the loop looks less often."""
         now = now or self.clock()
         d = et(now)
-        session = d.weekday() < 5 and OPEN_M - 10 <= d.hour * 60 + d.minute < close_m(now) + 5
+        session = trading_day(now) and OPEN_M - 10 <= d.hour * 60 + d.minute < close_m(now) + 5
+        self._overdue(now)  # (before anything that needs IBKR: the session's end is kept even with it down)
         gw = self._gw(now)
         if gw is None:
             return session
-        if now - self._followed_at > self.FOLLOW_EVERY:
-            self._followed_at = now
-            got = gw.disc_follow(self.specs(), today=d.date())
+        silent = [k for k in self.local if session and rth_minute(now) and now - self.last_rt.get(k, now) > 30
+                  and now - self.renewed.get(k, 0) > 120] + [k for k, e in self.poll_err.items()
+                                                             if e and now - self.renewed.get(k, 0) > 120]
+        if now - self._followed_at > self.FOLLOW_EVERY or silent:
+            if silent:
+                log.warning("Discovery: asking IBKR again for %s (silent or refused)", ",".join(sorted(set(silent))))
+                for k in silent:
+                    self.renewed[k] = now
+                    self.last_rt[k] = now
+            else:
+                self._followed_at = now
+            got = gw.disc_follow(self.specs(), today=d.date(), renew=tuple(sorted(set(silent))))
             for k, v in (got or {}).items():
                 if v.get("local"):
                     if self.local.get(k) and self.local[k] != v["local"]:
@@ -846,6 +908,11 @@ class Discovery:
         for k, x in got.items():
             if x.get("q"):
                 self.quote[k] = x["q"]
+            self.poll_err[k] = x.get("error")
+            if x.get("rt"):
+                self.last_rt[k] = now
+            elif k not in self.last_rt:
+                self.last_rt[k] = now
             for bar in x.get("rt") or []:
                 closed += [(k,) + c for c in self._add5(k, bar, now)]
                 if k in RECORD:
@@ -858,16 +925,28 @@ class Discovery:
         closed.sort(key=lambda c: (c[0] in RECORD, c[1][0]))  # (QQQ and SPY first: the context of the others' locks)
         for k, bar, lock_ts in closed:
             self._on_minute(k, bar, lock_ts, now)
-        if minute_et(now) >= close_m(now) - FLAT_BEFORE and self.flat_day != day_of(now) and d.weekday() < 5:
-            self.flat_day = day_of(now)
-            self.books.flat_all(self.quote, now)
         self._forward(now)
         self._calibrate(gw, now)
         return session
 
+    def _overdue(self, now):
+        """The session's end, kept whatever IBKR does: at close-5 every open trade out (the live quote, else the last
+        minute's close); a trade of an earlier day still open (IBKR down at its end) out at that day's last minute by
+        close-5, or void."""
+        today = day_of(now)
+        old = [t for t in self.books.trades.values() if t["day"] != today]
+        for t in old:
+            end = close_m(t.get("opened") or t["created"]) - FLAT_BEFORE
+            bars = [b for b in self.b1.get(t["symbol"]) or [] if day_of(b[0]) == t["day"] and minute_et(b[0]) < end]
+            self.books.flat_all(None, now, "flat_late", {t["symbol"]: bars[-1][4]} if bars else {}, only=[t])
+        if (minute_et(now) >= close_m(now) - FLAT_BEFORE and self.flat_day != today and trading_day(now)):
+            self.flat_day = today
+            lasts = {k: v[-1][4] for k, v in self.b1.items() if v and day_of(v[-1][0]) == today}
+            self.books.flat_all(self.quote, now, "flat", lasts)
+
     def _seed(self, gw, k, now):
         try:
-            bars = gw.disc_history(k, "5 D")
+            bars = gw.disc_history(k, "5 D" if self.seeded.get(k) != day_of(now) else "1800 S")
         except Exception as e:
             log.warning("Discovery history %s: %s", k, e)
             self.seeded[k] = day_of(now)
@@ -948,6 +1027,8 @@ class Discovery:
             r = statistics.median(h / m for h, m in pairs)
             scale = 10 ** round(math.log10(r)) if r > 0 else 1.0
             self.vscale[k] = scale
+            if self._x:
+                self._x("INSERT OR REPLACE INTO radar_discovery_meta (k, v) VALUES (?, ?)", (f"vscale:{k}", json.dumps(scale)))
             self.b1[k] = [(b[0], b[1], b[2], b[3], b[4], b[5] * scale) if b[0] in self.built[k] else b for b in self.b1[k]]
             log.info("Discovery: %s volume unit x%g (median ratio %.3f over %d minutes)", k, scale, r, len(pairs))
             return
@@ -962,6 +1043,8 @@ class Discovery:
             return
         if now - close_ts > 30:
             return  # (an old minute caught up with: never judged with the quote of now)
+        if not self.vscale.get(k):
+            return  # (the volume's unit not known yet: the minutes built here and IBKR's history not comparable)
         b1 = self.b1[k]
         quote = self.quote.get(k)
         if getattr(self, "_ctx_at", None) != close_ts:  # (QQQ and SPY: once a minute, for every symbol)
@@ -992,7 +1075,8 @@ class Discovery:
             self.books.on_bar_close(k, tf, b1, close_ts, quote, now)
 
     def _record(self, kind, k, tf, side, level, tol, close_ts, lock_ts, quote, ctx, preset, strict, pattern):
-        rec = snapshot(k, tf, self.b1[k], close_ts, side, level, tol, quote, ctx, lock_ts)
+        live = quote if quote and quote.get("at") is not None and lock_ts - quote["at"] <= QUOTE_LIVE else None
+        rec = snapshot(k, tf, self.b1[k], close_ts, side, level, tol, live, ctx, lock_ts)
         sid = f"{k}-{tf}-{side}-{int(close_ts)}-{'r' if kind == 'radar' else 'c'}"
         rec.update(signal_id=sid, record_type=kind, preset=preset, is_strict=strict, pattern=pattern,
                    contract=self.local.get(k, k), vol_unit=self.vscale.get(k), day=day_of(close_ts - 60),
@@ -1013,6 +1097,8 @@ class Discovery:
             return
         self._fwd_min = int(now) // 60
         for sid, p in list(self.pending.items()):
+            if self.seeded.get(p["k"]) != day_of(now):
+                continue  # (its history not read yet after a start: never measured from nothing)
             b = self.b1.get(p["k"]) or []
             last = b[-1][0] + 60 if b else 0
             over = day_of(now) != day_of(p["close_ts"] - 60) or minute_et(now) >= close_m(now)
@@ -1025,7 +1111,7 @@ class Discovery:
             if self._x:
                 self._x("UPDATE radar_discovery SET fwd = ?, fwd_done = 1 WHERE signal_id = ?", (json.dumps(fwd), sid))
         for tid, t in list(self.unfilled.items()):
-            if now < t["created"] + 1800 and day_of(now) == t["day"]:
+            if (now < t["created"] + 1800 and day_of(now) == t["day"]) or self.seeded.get(t["symbol"]) != day_of(now):
                 continue
             b = [x for x in self.b1.get(t["symbol"]) or [] if t["created"] <= x[0] + 60 and x[0] < t["created"] + 1800]
             t["unfilled_mfe_30m"] = round((max(x[2] for x in b) - t["limit"]) / t["limit"] * 100, 4) if b else None
@@ -1036,13 +1122,13 @@ class Discovery:
     def _save_trade(self, t, final=False):
         if t.get("status") == "unfilled" and "unfilled_mfe_30m" not in t and not final:
             self.unfilled[t["id"]] = t
-        if t.get("status") == "closed":
-            self._early(t["book"])
         if self._x:
             self._x("INSERT OR REPLACE INTO radar_shadow (id, book, symbol, side, day, status, opened, closed, net, gross,"
                     " cost, pnl_2x, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (t["id"], t["book"], t["symbol"], t["side"], t["day"], t["status"], t.get("opened"), t.get("closed"),
                      t.get("net"), t.get("gross"), t.get("cost"), t.get("pnl_2x"), json.dumps(t, default=str)))
+        if t.get("status") == "closed":
+            self._early(t["book"])  # (after the row: the trade just closed counted)
 
     def _early(self, book):
         if not self._x or not book.startswith("arm"):
@@ -1055,6 +1141,8 @@ class Discovery:
         void); the rows still waiting for their forward measure; the day's results (the daily stop); the early stops."""
         if not self._x:
             return
+        for k, v in self._x("SELECT k, v FROM radar_discovery_meta WHERE k LIKE 'vscale:%'"):
+            self.vscale[k[7:]] = json.loads(v)
         today = day_of(self.clock())
         for (data,) in self._x("SELECT data FROM radar_shadow WHERE status IN ('open', 'pending')"):
             t = json.loads(data)
@@ -1078,55 +1166,92 @@ class Discovery:
             self.pending[f["signal_id"]] = {"k": f["symbol"], "side": side, "entry": f["ask"] if side == "floor" else f["bid"],
                                             "level": f["level_px"], "tol": f["tol"], "close_ts": f["bar_close_ts"]}
 
-    # ---- the views ----
+    # ---- the views (from the web's thread: a read-only connection of their own, never the stocks area's lock) ----
+    def _ro(self, sql, args=()):
+        if self.path and self.path != ":memory:" and os.path.exists(self.path):
+            import sqlite3
+            db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=10)
+            try:
+                return db.execute(sql, args).fetchall()
+            except sqlite3.OperationalError as e:
+                if "no such table" in str(e):
+                    return []
+                raise
+            finally:
+                db.close()
+        return self._x(sql, args) if self._x else []
+
     def trades(self):
-        if not self._x:
-            return []
-        return [json.loads(r[0]) for r in self._x("SELECT data FROM radar_shadow ORDER BY opened")]
+        return [json.loads(r[0]) for r in self._ro("SELECT data FROM radar_shadow ORDER BY opened")]
 
     def signals(self):
         out = []
-        if not self._x:
-            return out
-        for f, w in self._x("SELECT feats, fwd FROM radar_discovery ORDER BY bar_close_ts"):
+        for f, w in self._ro("SELECT feats, fwd FROM radar_discovery ORDER BY bar_close_ts"):
             r = json.loads(f)
             r.update({k: v for k, v in (json.loads(w) if w else {}).items()})
             out.append(r)
         return out
 
     def lock_stats(self):
-        ds = sorted(d for _, d, _ in self.delays)
+        ds = sorted(d for _, d, _ in (_copy(lambda: list(self.delays)) or []))
         if not ds:
             return {"n": 0}
         q = lambda p: ds[min(len(ds) - 1, int(p * len(ds)))]
         return {"n": len(ds), "p50": q(0.5), "p95": q(0.95), "max": ds[-1], "under_3s": round(sum(1 for d in ds if d < 3) / len(ds), 4)}
 
-    def summary(self):
+    def summary(self, fresh_for=60.0):
+        """The verdicts (kept fresh_for seconds: the page asks every 15 s)."""
+        at, kept = self._cache
+        if kept is not None and self.clock() - at < fresh_for:
+            return kept
         tr = self.trades()
-        return {"generated": self.clock(), "verdicts": {b: verdict(tr, b) for b in ("arm1", "arm2", "arm3")},
-                "stopped": dict(self.books.stopped), "lock_delay": self.lock_stats(),
-                "rows": (self._x("SELECT record_type, tf, COUNT(*) FROM radar_discovery GROUP BY record_type, tf")
-                         if self._x else []),
-                "unfilled": sum(1 for t in tr if t["status"] == "unfilled"),
-                "live_futures_enabled": _live_futures()}
+        out = {"generated": self.clock(), "verdicts": {b: verdict(tr, b) for b in ("arm1", "arm2", "arm3")},
+               "stopped": dict(_copy(lambda: dict(self.books.stopped)) or {}), "lock_delay": self.lock_stats(),
+               "rows": self._ro("SELECT record_type, tf, COUNT(*) FROM radar_discovery GROUP BY record_type, tf"),
+               "unfilled": sum(1 for t in tr if t["status"] == "unfilled"),
+               "live_futures_enabled": _live_futures()}
+        self._cache = (self.clock(), out)
+        return out
 
     def health(self, now=None):
         now = now or self.clock()
-        return {"now": now, "on": self.on(), "error": self.error, "contracts": self.local, "vol_unit": self.vscale,
-                "bars": {k: len(v) for k, v in self.b1.items()},
-                "last_minute": {k: (v[-1][0] if v else None) for k, v in self.b1.items()},
+        b1 = _copy(lambda: {k: list(v[-1:]) + [len(v)] for k, v in list(self.b1.items())}) or {}
+        quotes = _copy(lambda: dict(self.quote)) or {}
+        trades = _copy(lambda: list(self.books.trades.values())) or []
+        return {"now": now, "on": self.on(), "error": self.error, "broken": self.broken,
+                "contracts": _copy(lambda: dict(self.local)), "vol_unit": _copy(lambda: dict(self.vscale)),
+                "feed_errors": {k: clean(e) for k, e in (_copy(lambda: dict(self.poll_err)) or {}).items() if e},
+                "bars": {k: v[-1] for k, v in b1.items()},
+                "last_minute": {k: (v[0][0] if len(v) > 1 else None) for k, v in b1.items()},
                 "quotes": {k: {"bid": q.get("bid"), "ask": q.get("ask"), "bid_size": q.get("bid_size"),
                                "ask_size": q.get("ask_size"), "age": round(now - q["at"], 1) if q.get("at") else None}
-                           for k, q in self.quote.items()},
-                "lock_delay": self.lock_stats(), "recent_locks": self.delays[-12:],
+                           for k, q in quotes.items()},
+                "lock_delay": self.lock_stats(), "recent_locks": (_copy(lambda: list(self.delays[-12:])) or []),
                 "open": [{k: t.get(k) for k in ("book", "symbol", "side", "status", "entry", "stop", "target", "limit", "opened")}
-                         for t in self.books.trades.values()],
-                "pending_forward": len(self.pending), "stopped": dict(self.books.stopped),
+                         for t in trades],
+                "pending_forward": len(self.pending), "stopped": _copy(lambda: dict(self.books.stopped)),
                 "live_futures_enabled": _live_futures()}
 
     def export(self):
         day = et(self.clock()).strftime("%Y%m%d")
         return f"radar-discovery-{day}.zip", export_zip(self.signals(), self.trades(), self.summary(), day)
+
+
+def clean(msg):
+    """An error's words without a host or port (they go out on the research view)."""
+    import re
+    return re.sub(r"\d{1,3}(\.\d{1,3}){3}(:\d+)?|\[?[0-9a-f:]{6,}\]?:\d+|(?<=port )\d+|[\w.-]+\.internal(:\d+)?", "…",
+                  str(msg))[:200]
+
+
+def _copy(f):
+    """A copy of a structure the loop's thread changes, taken from the web's (tried again if it changed meanwhile)."""
+    for _ in range(5):
+        try:
+            return f()
+        except RuntimeError:
+            continue
+    return None
 
 
 def _live_futures():

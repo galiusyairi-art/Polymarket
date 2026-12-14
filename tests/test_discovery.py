@@ -66,8 +66,8 @@ class FakeGw:
     def connected(self):
         return True
 
-    def disc_follow(self, specs, today=None):
-        self.asked.append(("follow", today))
+    def disc_follow(self, specs, today=None, renew=()):
+        self.asked.append(("follow", today, tuple(renew)))
         return {k: {"local": "MNQH7" if k == "MNQ" else k, "conId": 1} for k, *_ in specs}
 
     def disc_history(self, k, duration):
@@ -282,10 +282,10 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual((x["exit_kind"], x["exit"], x["net"], x["commission"], x["slippage"]), ("target", 19962.5, 73.76, 1.24, 0.0))
         self.assertEqual(x["gross"], 75.25)  # (mid to mid: the entry's mid 20000.125)
         self.assertEqual(x["pnl_2x"], round(75.25 - 2 * (75.25 - 73.76), 2))
-        # the stop: a market order: one tick more ($0.50), the commissions
+        # the stop: a market order: half the live spread under the stop, one tick more ($0.50), the commissions
         t = bk._mnq("arm2", "long", 20000.0, 19999.875, 19995.0, 2.0, now, "s5")
         x = bk.on_5s("MNQ", (now + 5, 19995, 19996, 19989.0, 19990.0, 1), {"bid": 19989.75, "ask": 19990.0}, now + 10)[0]
-        self.assertEqual((x["exit_kind"], x["exit"], x["net"], x["slippage"]), ("stop", 19990.0, -21.74, 0.5))
+        self.assertEqual((x["exit_kind"], x["exit"], x["exit_mid"], x["net"], x["slippage"]), ("stop", 19989.875, 19990.0, -21.99, 0.5))
         # a stop and a target in the same 5 seconds: the stop
         t = bk._mnq("arm2", "long", 20000.0, 19999.875, 19995.0, 2.0, now, "s6")
         x = bk.on_5s("MNQ", (now + 5, 20000, 20040, 19985.0, 20030.0, 1), None, now + 10)[0]
@@ -333,6 +333,56 @@ class TestDiscovery(unittest.TestCase):
             self.assertNotIn(word, src)
         self.assertLessEqual(set(re.findall(r"\bgw\.(\w+)", src)), {"disc_follow", "disc_poll", "disc_history", "connected"})
         self.assertFalse(D.Discovery(N(store=Store(), ibkr=None, _get=lambda k: None)).summary()["live_futures_enabled"])
+
+    # ---------- the review's points (1.584, before the deploy) ----------
+    def test_the_reviews_points(self):
+        now = open_ts(DAYS[2]) + 60 * 60
+        # a forward window the session cut short is unknown, never passed as whole
+        after = [(now + 60 * i, 100, 100.5, 99.9, 100.2, 1) for i in range(5)]
+        f = D.forward("floor", 100.0, 99.5, 0.1, now, after)
+        self.assertIsNotNone(f["mfe_5m"])
+        self.assertIsNone(f["mfe_30m"])
+        self.assertIsNone(f["level_held_15m"])
+        self.assertFalse(f["fwd_complete"])
+        self.assertFalse(D.forward("floor", 100.0, 99.95, 0.01, now, after)["level_held_30m"])  # (broken: known at once)
+        # a stock-market holiday: no row, no entry (CME trades MNQ that day)
+        mlk = int(datetime(2027, 1, 18, 10, 0, tzinfo=D.ET).timestamp())
+        self.assertFalse(D.rth_minute(mlk))
+        self.assertFalse(D.Books().can_enter("arm2", "MNQ", mlk))
+        # arm3: a limit already at the ask is a market entry; a resting one fills only traded through by a tick
+        bk = D.Books()
+        t = bk._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now, "x")
+        self.assertEqual((t["status"], t["entry"], t["entry_market"]), ("open", 100.02, True))
+        bk.trades.clear()
+        t = bk._limit("arm3", "AAPL", 100.0, 0.2, 100.3, 100.32, 100.31, now, "x")
+        self.assertEqual((t["status"], t["limit"]), ("pending", 100.05))
+        bk.on_5s("AAPL", (now + 5, 100.1, 100.1, 100.05, 100.05, 1), None, now + 10)
+        self.assertEqual(t["status"], "pending")  # (a touch)
+        bk.on_5s("AAPL", (now + 10, 100.05, 100.05, 100.04, 100.04, 1), None, now + 15)
+        self.assertEqual((t["status"], t["entry"]), ("open", 100.05))
+        # a bar that began before the entry never counts
+        bk2 = D.Books()
+        t = bk2._mnq("arm2", "long", 20000.0, 19999.875, 19995.0, 2.0, now, "s")
+        self.assertEqual(bk2.on_5s("MNQ", (now - 2, 20000, 20000, 19900, 19950, 1), None, now + 3), [])
+        # IBKR down over the session's end: the trades out anyway at close-5, at the last minute's close
+        gw, clock = FakeGw(market()), {"t": now}
+        d = engine(gw, clock)
+        d.b1["AAPL"] = [b for b in market()["AAPL"] if b[0] + 60 <= now + 6 * 3600 - 300]
+        t = d.books._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now, "x")
+        d.atlas.ibkr = None
+        d.tick(now + 6 * 3600 - 290)  # (15:55:10)
+        self.assertEqual((t["status"], t["exit_kind"], t["exit"]), ("closed", "flat", d.b1["AAPL"][-1][4]))
+        # a trade of an earlier day still open: out at that day's last minute before 15:55
+        t = d.books._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now, "y")
+        d.tick(now + 24 * 3600)
+        self.assertEqual((t["status"], t["exit_kind"]), ("closed", "flat_late"))
+        self.assertEqual(d.books.trades, {})
+        # a quote older than 5 s at the lock is not written as the live one
+        d.quote["AAPL"] = {"bid": 1.0, "ask": 1.1, "at": now - 20}
+        d.vscale["AAPL"] = 1.0
+        r = d._record("random_ctrl", "AAPL", "1m", "floor", 100.0, 0.1, now, now + 1, d.quote["AAPL"], {}, None, None, None)
+        self.assertEqual((r["bid"], r["ask"], r["quote_age"]), (None, None, 21.0))
+        self.assertNotIn("10.0.0.5", D.clean("ConnectionRefusedError: [Errno 111] Connect call failed ('10.0.0.5', 4002)"))
 
     # ---------- the rest: the arms' books, the forward measure, the export ----------
     def test_arms_run_on_a_session_and_export(self):
