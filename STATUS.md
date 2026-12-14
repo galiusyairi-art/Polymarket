@@ -1,8 +1,27 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.579. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.580. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.580 (14.12.2026): research, an automatic strategy on the radar's floors (1-minute): NO EDGE yet; a shadow card proposed
+- The owner's ask: enter at a floor's suspicion or the moment it locks, exit at a small profit (50-100 USD), many a day.
+  Read-only backtest (Yahoo 1-minute, 16.11-11.12.2026, 19 sessions, 12 symbols; `floor_ceiling_detector.py` unchanged,
+  no look-ahead checked; 11 days to choose, 8 to test): 12,672 rule sets, none positive after costs in the choosing days;
+  in the test days 18 positive (all strict, +0.01 to +2.95 USD a trade, ~142 trades), each negative when chosen.
+- The marks are no better than a random minute: "+0.3% before -0.3%" 47.3% after a floor vs 48.3% random; the level holds
+  30 minutes 25.5% vs 21.0%. Suspicion (B) fills confirm only 13% (+21 USD those, -10 the rest; known only after).
+  Costs 3-30 USD a round trip (TQQQ/SOXL/INTC/SNDK 8-12 bp). The opening 15 minutes lose heavily. "Right most times" is
+  the eye remembering the floors that held.
+- Out of sample, balanced A, +0.5% / floor stop / 30 min / 15k: 643 trades, 31% win, -8.89 USD a trade (random -7.25).
+- Proposed, waiting on the owner (shadow only, no orders): arm 1 balanced, buy at the ask when the mark locks, 15k,
+  limit +0.5%, stop level - tol, out at 30 min, none 9:30-9:45 or after 15:30, flat 15:55, one per symbol, 3 open, 30 a
+  day, stop the day at -300; AAPL TSLA NVDA AMD META MU PLTR. Arm 2 strict, +0.3%, 15 min, 25k. A random control arm.
+  Pass only with >= 300 trades over >= 20 days and all of: net >= +5 USD a trade (t >= 2); beats random by >= 5 before
+  costs (t >= 2); positive at double costs; drawdown < 1,500 and no day < -400; positive in 2 of 3 thirds; no symbol or
+  day > 40% of the profit. Early stop at 150 trades if <= -5 a trade (t <= -2). Real money only on the owner's yes.
+- The advisor's brief (Claude Docs, Hebrew): "Radar floor signals: brief for the advisor"
+  (https://claude.ai/artifact/5dHcaBJnh2EeDRvdo4UJqZ), private until the owner shares it.
 
 ## 1.579 (14.12.2026): the mentor's gold, long or short, through GDX instead of GLD (the owner's decision)
 - 1.512 had moved gold from GDX to GLD (GDX explained 62% of gold's 5-minute moves, GLD 99%); the owner now chose GDX.
