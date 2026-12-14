@@ -93,6 +93,14 @@ def proxy_of(etf):
     return hit
 
 
+def family(sym):
+    """(1.579) The instrument a symbol stands for: a proxy fund's underlying (today's fund or one before), else itself."""
+    u = next((k for k, (e, _, _) in PROXIES.items() if e == sym), None)
+    if u is None and sym in PROXIES_OLD:
+        u = PROXIES_OLD[sym][0]
+    return u or sym
+
+
 PROXY_NAMES = {"GOLD": "זהב", "BTC": "ביטקוין", "ETH": "אתריום", "SILVER": "כסף", "NASDAQ": 'נאסד"ק', "SPX": "S&P 500",
                "DOW": "דאו", "RUSSELL": "ראסל", "OIL": "נפט"}
 # (1.512) An underlying's price now from a fund IBKR streams in real time (Yahoo's gold and NASDAQ futures are ~10 minutes
@@ -1376,7 +1384,7 @@ class Mentor:
     # ---------- his lots, by his messages (1.527) ----------
     LOT_DAYS = 10  # days a lot of his is taken to be open with no word of his on it (his stop may have taken it silently)
 
-    def etf_of(self, u, st_ib=None, mode=None, st=None):
+    def etf_of(self, u, st_ib=None, mode=None, st=None, exclude=None):
         """(1.579) The fund his underlying `u` is traded through now: today's (PROXIES), unless a fund it was traded
         through before (PROXIES_OLD) still holds a lot of his, or an entry of his on its way in (sent at IBKR, or armed /
         queued / going here): then that one, so what was opened in it is closed in it, never left behind."""
@@ -1392,8 +1400,8 @@ class Mentor:
                 return o["symbol"]
         sigs = (st if st is not None else self._state())["signals"].values()
         for x in sigs:
-            if (x.get("kind") in ("enter", "flip") and x.get("symbol") in old
-                    and x.get("status") in ("armed", "queued", "go", "running")):
+            if (x.get("kind") in ("enter", "flip") and x.get("symbol") in old and x.get("id") != exclude
+                    and x.get("status") in UNSENT + ("running", "off")):
                 return x["symbol"]
         return new
 
@@ -1437,7 +1445,7 @@ class Mentor:
         exit of his has closed since (his_closed), within LOT_DAYS. Whether ours went in or not: they are his."""
         out = []
         for x in st["signals"].values():
-            if (x.get("kind") not in ("enter", "flip") or x.get("symbol") != sym or x["id"] == exclude or x["ts"] > now
+            if (x.get("kind") not in ("enter", "flip") or family(x.get("symbol")) != family(sym) or x["id"] == exclude or x["ts"] > now
                     or x["status"] in ("cancelled", "superseded", "ignored", "info", "unclear", "declined")
                     or (x.get("trigger") and x["status"] in ("armed", "expired")) or x.get("his_closed")
                     or now - x["ts"] > self.LOT_DAYS * 86400 or (side and (x.get("side") or "long") != side)):
@@ -2300,6 +2308,10 @@ class Mentor:
         a = self.a
         S = a.settings()
         mode = S.get("ibkr_mode", "paper")
+        if sig.get("asset") == "proxy" and sig.get("underlying") in PROXIES:
+            # (1.579: the fund found again now, not at his message: gold in GLD only while a lot of his is still in it,
+            #  this signal itself left out, so GLD and GDX are never both held and his exit finds what is held)
+            sig["symbol"] = self.etf_of(sig["underlying"], None, mode, exclude=sig.get("id"))
         sym = sig["symbol"]
         sess = self.session(now)
         if sig["kind"] == "cancel":  # (1.510: a cancel at IBKR goes at any hour)

@@ -11027,6 +11027,37 @@ class Mentor1579Test(unittest.TestCase):
             gw.prices[sym], gw.book[sym] = px, (round(px - 0.02, 2), round(px + 0.02, 2))
             A.quotes[sym] = {"price": px, "ts": t, "bars": [], "source": "ibkr"}
 
+    def test_one_waiting_in_gld_keeps_gold_there_and_goes_gdx_when_done_late(self):
+        # (1.579, the chaos review: a GLD entry waiting for the owner counts; the fund found again when it is done; his
+        #  lots read by the instrument, GLD's and GDX's together)
+        from unittest import mock
+        from polybot import mentor as M
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"GC=F": 4200.0}, beta=1.0, now=t0)
+            A.mentor.fetch_at = lambda sym, ts: 385.0
+            self._gold(A, gw, t0)
+            A.mentor.measure_ratio("GC=F", t0)
+            A.set_settings({"mentor_auto": False})
+            with mock.patch.dict(M.PROXIES, {"GOLD": ("GLD", "GC=F", 1.0)}):
+                s = A.mentor.receive("זהב לונג כניסה מיידית", "Raz Gamliel", now=t0, run=False)
+            st = A.mentor._state()
+            self.assertEqual((st["signals"][s["id"]]["symbol"], st["signals"][s["id"]]["status"]), ("GLD", "waiting"))
+            self.assertEqual(A.mentor.etf_of("GOLD"), "GLD")
+            self.assertEqual(A.mentor.etf_of("GOLD", exclude=s["id"]), "GDX")
+            self.assertEqual([x["symbol"] for x in A.mentor._his_lots(A.mentor._state(), "GDX", None, t0 + 1)], ["GLD"])
+            c = A.mentor.receive("זהב ביטול", "Raz Gamliel", now=t0 + 5, run=False)
+            self.assertEqual(A.mentor._state()["signals"][c["id"]]["symbol"], "GLD")  # (his cancel finds it)
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "cancelled")
+            A.set_settings({"mentor_auto": True, "confirm_live": True})
+            with mock.patch.dict(M.PROXIES, {"GOLD": ("GLD", "GC=F", 1.0)}):
+                s2 = A.mentor.receive("זהב שורט כניסה מיידית", "Raz Gamliel", now=t0 + 10, run=False)
+            self.assertEqual(A.mentor._state()["signals"][s2["id"]]["symbol"], "GLD")
+            s2 = A.mentor.execute(s2["id"], t0 + 10)  # (nothing of his in GLD by now: done in GDX)
+            self.assertEqual((s2["status"], s2["symbol"]), ("done", "GDX"), s2.get("why"))
+            self._fill_all(A, gw, t0 + 40)
+            self.assertEqual(self._rec(A, "GDX")["side"], "short")
+
     def test_a_gld_lot_closes_in_gld_then_gold_goes_gdx(self):
         from unittest import mock
         from polybot import mentor as M
@@ -11075,6 +11106,7 @@ class Mentor1579Test(unittest.TestCase):
             self.assertEqual((o["side"], (o.get("proxy") or {}).get("of")), ("long", "GOLD"))
 
 
+@_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
 @gold_on_gld
 class Mentor1512Test(unittest.TestCase):
     """1.512 (the owner, 04.12.2026: "100% what the mentor says, as fast as possible"): gold through GLD and NASDAQ through

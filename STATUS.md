@@ -1,8 +1,18 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.578. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.579. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.579 (14.12.2026): the mentor's gold, long or short, through GDX instead of GLD (the owner's decision)
+- 1.512 had moved gold from GDX to GLD (GDX explained 62% of gold's 5-minute moves, GLD 99%); the owner now chose GDX.
+  His levels are mapped to GDX by its measured beta (60 days, kept 0.8-3.0; 1.5 when it can't be measured); the closest
+  stop of ours 0.7% (GDX's typical 30 minutes, Yahoo 08-12.12.2026). Gold's live price is still read from GLD.
+- Never both funds: gold stays in GLD while a lot of his is in GLD or a GLD entry of his is on its way (sent, armed,
+  queued, waiting for the owner); the fund is found again when a signal is done; his lots are read by the instrument
+  (GLD's and GDX's together). With a GLD lot open, his adds and flips stay in GLD until it closes (the chaos review's #4:
+  the owner may choose otherwise). At deploy no GLD lot was open (only NVDA): gold goes GDX at once.
+- Known, shadow only: the mirror book and the multi-asset splitter label old GLD messages GDX.
 
 ## 1.578 (14.12.2026): the stop a little under the floor / over the ceiling (the owner's ask; the team's rules)
 - The owner chose "a little under" (the team's advice). The floor's level is the wick low of its pair; the stop is
