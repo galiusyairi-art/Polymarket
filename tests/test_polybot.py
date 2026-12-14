@@ -25921,6 +25921,75 @@ class RadarTradeTest(unittest.TestCase):
         self.assertEqual([(c[1], c[2]["totalQuantity"]) for c in mods], [(ids["stop"], 40)])  # (the target as it is)
         self.assertIn("trailStopPrice", mods[0][2])  # (a trailing stop resized starts from where it stands now)
 
+    # ---------- (1.576) the stop under the floor / over the ceiling (the owner, 14.12.2026; the team's rules) ----------
+    def _chart(self, now, marks, bars=None):
+        return {"tf": "1m", "bars": bars or [], "forming": None, "preview": [], "signals": [
+            {"i": 0, "ts": ts, "side": side, "kind": "tweezer", "level": lvl, "tol": tol} for ts, side, lvl, tol in marks]}
+
+    def test_the_stop_under_the_floor_found_and_checked(self):
+        from polybot.radar_trade import floor_stop_of
+        a, rd, T, gw = self._make()
+        now = gw.now
+        ok = self._chart(now, [(now - 600, "floor", 99.0, 0.1), (now - 900, "ceiling", 101.0, 0.1)],
+                         [[now - 540, 99.5, 99.6, 99.3, 99.5, 1000]])
+        f = floor_stop_of(ok, "long", 99.98, 100.02, now)
+        self.assertEqual((f["ok"], f["price"], f["pct"], f["mark"]["level"], f["mark"]["tol"]), (True, 98.9, 1.08, 99.0, 0.1))
+        f = floor_stop_of(ok, "short", 99.98, 100.02, now)  # (the ceiling: its level plus tol, up to the cent)
+        self.assertEqual((f["ok"], f["price"], f["pct"]), (True, 101.1, 1.08))
+        # (broken since: a closed bar went under level - tol, the older floor taken if it holds)
+        broken = self._chart(now, [(now - 600, "floor", 99.0, 0.1), (now - 1200, "floor", 98.0, 0.1)],
+                             [[now - 540, 99.5, 99.6, 98.85, 99.5, 1000]])
+        self.assertEqual(floor_stop_of(broken, "long", 99.98, 100.02, now)["price"], 97.9)
+        broken["signals"].pop()
+        self.assertIn("שעוד לא נשברה", floor_stop_of(broken, "long", 99.98, 100.02, now)["why"])
+        # (yesterday's, none; over the price, none; in the spread or out of bounds: refused, never clamped)
+        self.assertIn("של היום", floor_stop_of(self._chart(now, [(now - 86400 * 2, "floor", 99.0, 0.1)]), "long", 99.98, 100.02, now)["why"])
+        self.assertFalse(floor_stop_of(self._chart(now, [(now - 600, "floor", 100.5, 0.1)]), "long", 99.98, 100.02, now)["ok"])
+        self.assertIn("קרובה", floor_stop_of(self._chart(now, [(now - 600, "floor", 99.95, 0.0)]), "long", 99.98, 100.02, now)["why"])
+        self.assertIn("רחוקה", floor_stop_of(self._chart(now, [(now - 600, "floor", 70.0, 0.1)]), "long", 99.98, 100.02, now)["why"])
+        self.assertIn("תוך-יומי", floor_stop_of(dict(ok, tf="1d"), "long", 99.98, 100.02, now)["why"])
+        # (the mark forming is never taken)
+        forming = dict(self._chart(now, []), preview=[{"i": 0, "ts": now - 60, "side": "floor", "level": 99.0, "tol": 0.1}])
+        self.assertFalse(floor_stop_of(forming, "long", 99.98, 100.02, now)["ok"])
+
+    def test_an_entry_and_a_move_to_the_floor_the_owner_saw(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        now = gw.now
+        chart = self._chart(now, [(now - 600, "floor", 99.0, 0.1)], [[now - 540, 99.5, 99.6, 99.3, 99.5, 1000]])
+        rd.chart = lambda *x, **k: chart
+        F = T.floor("PLTR")
+        self.assertEqual((F["long"]["price"], F["short"]["ok"]), (98.9, False))
+        # (another mark than the one seen: refused, nothing sent)
+        with self.assertRaises(ValueError):
+            T.enter("PLTR", "long", {"mode": "qty", "value": 10}, "static", 2, None, stop_floor=now - 1)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        T.enter("PLTR", "long", {"mode": "qty", "value": 10}, "static", 2, None, stop_floor=now - 600)
+        _, p, st, tp, oca = gw.calls[-1]
+        self.assertEqual((st.orderType, st.auxPrice), ("STP", 98.9))
+        row = T.open_row("PLTR")
+        self.assertEqual((row["stop_px"], row["stop_pct"], row["events"][0]["floor"]["level"]), (98.9, 1.08, 99.0))
+        # (a lower floor later: the position's stop moved there, the confirm told it widens)
+        chart["signals"].insert(0, {"i": 0, "ts": now - 300, "side": "floor", "kind": "spring", "level": 98.0, "tol": 0.1})
+        F = T.floor("PLTR")
+        self.assertEqual((list(F), F["long"]["price"], F["long"]["widen"], F["qty"]), (["long", "qty"], 97.9, True, 10))
+        with self.assertRaises(ValueError):
+            T.move_floor("PLTR", now - 600)  # (the latest is another mark now)
+        r = T.move_floor("PLTR", now - 300)
+        self.assertEqual((r["ok"], r["price"]), (True, 97.9))
+        self.assertEqual([c for c in gw.calls if c[0] == "modify"][-1][2], {"auxPrice": 97.9})
+        self.assertEqual(T.open_row("PLTR")["stop_px"], 97.9)
+
+    def test_a_trailing_stop_moved_to_the_floor_starts_there(self):
+        a, rd, T, gw = self._make()
+        rd.follow()
+        now = gw.now
+        T.enter("PLTR", "long", {"mode": "qty", "value": 10}, "trail", 2, None)
+        rd.chart = lambda *x, **k: self._chart(now, [(now - 600, "floor", 99.0, 0.1)])
+        r = T.move_floor("PLTR", now - 600)
+        self.assertEqual((r["price"], r["pct"]), (98.9, 1.1))
+        self.assertEqual([c for c in gw.calls if c[0] == "modify"][-1][2], {"trailingPercent": 1.1, "trailStopPrice": 98.9})
+
     def test_a_corrected_execution_is_one_fill(self):
         a, rd, T, gw = self._make()
         rd.follow()

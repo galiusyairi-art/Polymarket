@@ -1,8 +1,20 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.577. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.578. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.578 (14.12.2026): the stop a little under the floor / over the ceiling (the owner's ask; the team's rules)
+- The owner chose "a little under" (the team's advice). The floor's level is the wick low of its pair; the stop is
+  level - tol rounded down to the cent for a long (tol: the detector's own "same level", 0.18 ATR on Balanced), level +
+  tol up for a short.
+- Which mark: the latest closed one of today on the chart in view (never the one forming), under the bid (over the
+  ask), not broken since (no closed bar through level -/+ tol). None: the reason is shown, nothing sent.
+- In the ticket: a "🧱 רצפה / תקרה" chip (it turns the stop static, said in a toast; trailing may be chosen after it);
+  on an open position a "🧱 סטופ לרצפה / לתקרה" button. Both found again on the server when sent, by the mark's time:
+  another mark by then is refused. The confirm always shows the level, tol, the stop, its %, the dollar risk, that a
+  trailing stop moves on from the floor, and a warning when the new stop is farther than the one resting.
+- Nothing clamped: inside the spread or outside 0.1-25% is refused.
 
 ## 1.577 (14.12.2026): the page slow on the "big 4" tab and in trade mode (the owner's ask)
 - Measured on a copy with the live radar's shape (4 symbols, ~1,620 one-minute bars each), by Chrome's profiler: nearly
@@ -24,10 +36,8 @@ portfolio value until then.
 - Fill counting: a stored fill key was keyed again at each look, so IBKR's fill "….01.01" counted anew each time (97 times,
   2619 shares in the ledger). The stop and target were never resized above the account's shares (capped by the position).
   Fixed, with a test that looks again and again.
-- The trade then closed "outside the radar" at 16:08 (IBKR showed 0 PLTR shares); its stop and TP were cancelled then.
-- Open: "stop at the floor / ceiling". The team (an expert and a chaos researcher) approved it with changes: the floor's
-  level is the wick low of the pair; the expert's stop is level minus the mark's tolerance (a stop exactly at the low is
-  hit by the usual retest). Waiting on the owner: exactly at the low, or with the tolerance.
+- The trade then closed "outside the radar" at 16:08: the owner closed it in IBKR's app (confirmed); its stop and TP were cancelled then.
+- "Stop at the floor / ceiling": built in 1.578.
 
 ## 1.575 (14.12.2026): the radar's recent signals, a heading line between the days (the owner's ask)
 - "היום", "אתמול", then the weekday and the date (Vienna); the rows under it show the hour only. Display only.

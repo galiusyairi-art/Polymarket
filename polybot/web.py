@@ -1259,11 +1259,16 @@ def make_handler(engine, password=None):
                             got = R.remove(sym, confirm=bool(body.get("confirm")))
                         elif self.route == "/api/atlas/radar/trade/enter":
                             got = T.enter(sym, str(body.get("side") or ""), body.get("sizing") or {},
-                                          str(body.get("stop_kind") or "trail"), body.get("stop_pct") or 2, body.get("tp_pct"), **cs)
+                                          str(body.get("stop_kind") or "trail"), body.get("stop_pct") or 2, body.get("tp_pct"),
+                                          stop_floor=body.get("stop_floor"), **cs)
                         elif self.route == "/api/atlas/radar/trade/add":
                             got = T.add(sym, body.get("sizing") or {}, **cs)
                         elif self.route == "/api/atlas/radar/trade/close":
                             got = T.close(sym, **cs)
+                        elif self.route == "/api/atlas/radar/trade/floor":  # (1.576: reads only, for the confirm)
+                            got = T.floor(sym, **cs)
+                        elif self.route == "/api/atlas/radar/trade/move_floor":
+                            got = T.move_floor(sym, body.get("ts"), **cs)
                         elif self.route == "/api/atlas/radar/trade/move":
                             got = T.move(sym, str(body.get("leg") or ""), body.get("price"))
                         elif self.route == "/api/atlas/radar/trade/tp":

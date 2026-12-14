@@ -5806,6 +5806,7 @@ function rtOpen(i) {
   const sym = RD.syms[i]; if (!sym) return;
   clearTimeout(RD.timer);
   RD.tsym = sym; RD.tstate = null; RD.T = rdNewChart(sym); RD.T.tf = rdPref.ttf || rdTfOf(i);
+  RD.stopFloor = false; RD.floorPrev = null;  // (1.576: the floor is each symbol's own)
   document.querySelector("#a-big4 .rd-wrap").classList.add("hidden");
   $("rd-trade").classList.remove("hidden");
   $("rt-sym").textContent = sym; setHtml($("rt-px"), ""); setHtml($("rt-chg"), ""); setHtml($("rt-pos"), ""); $("rt-ba").textContent = "Bid – · Ask –";
@@ -5927,7 +5928,7 @@ function rtPanel() {
       <input class="rt-num" id="rt-val" type="number" min="1" step="1" aria-label="כמות"><span class="rt-eq" id="rt-eq"></span></div>
     <div class="rt-row"><span class="lbl">סטופ</span>
       <span class="rd-seg"><button data-rt-sk="trail">נגרר</button><button data-rt-sk="static">סטטי</button></span>
-      ${[1, 2, 3, 5].map((p) => `<button class="rt-chip" data-rt-sp="${p}">${p}%</button>`).join("")}<span class="rt-eq" id="rt-sl"></span></div>
+      ${[1, 2, 3, 5].map((p) => `<button class="rt-chip" data-rt-sp="${p}">${p}%</button>`).join("")}<button class="rt-chip" data-rt-sp="floor" title="הסטופ קצת מתחת לרצפה של היום (לונג) או קצת מעל התקרה (שורט), במרווח של הגלאי עצמו">🧱 רצפה / תקרה</button><span class="rt-eq" id="rt-sl"></span></div>
     <div class="rt-row"><span class="lbl">טייק פרופיט</span>
       <button class="rt-chip" data-rt-tp="0">ללא</button>${[1, 2, 3, 5, 10].map((p) => `<button class="rt-chip" data-rt-tp="${p}">${p}%</button>`).join("")}<span class="rt-eq" id="rt-tpx"></span></div>
     <div class="rt-why" id="rt-why">טוען…</div>
@@ -5951,7 +5952,7 @@ function rtState(init) {
   const d = RD.tstate || {}, S = d.settings || {}, q = d.quote || {}, P = d.position, unit = rtUnit();
   document.querySelectorAll("[data-rt-mode]").forEach((b) => b.classList.toggle("on", b.dataset.rtMode === rdPref.tmode));
   document.querySelectorAll("[data-rt-sk]").forEach((b) => b.classList.toggle("on", b.dataset.rtSk === rdPref.stopKind));
-  document.querySelectorAll("[data-rt-sp]").forEach((b) => b.classList.toggle("on", +b.dataset.rtSp === rdPref.stopPct));
+  document.querySelectorAll("[data-rt-sp]").forEach((b) => b.classList.toggle("on", b.dataset.rtSp === "floor" ? !!RD.stopFloor : (!RD.stopFloor && +b.dataset.rtSp === rdPref.stopPct)));
   document.querySelectorAll("[data-rt-tp]").forEach((b) => b.classList.toggle("on", +b.dataset.rtTp === (rdPref.tpPct || 0)));
   const ref = rtRef(P && P.own ? P.side : "long");
   [0.5, 1, 2].forEach((k, n) => { const el = $("rt-u" + n); if (el) el.textContent = rdPref.tmode === "usd" ? `(${rdUsd(unit * k)})` : ref ? `(${Math.floor(unit * k / ref)})` : ""; });
@@ -5961,7 +5962,8 @@ function rtState(init) {
   const eq = $("rt-eq");
   if (eq) eq.textContent = !refS ? "" : rdPref.tmode === "usd" ? `≈ ${qty} מניות @ ${rdUsd(refS, 2)}` : `≈ ${rdUsd(qty * refS)} @ ${rdUsd(refS, 2)}`;
   const sl = $("rt-sl"), tpx = $("rt-tpx"), live = q.last;
-  if (sl) sl.textContent = live ? `לונג ≈ ${rdUsd(live * (1 - rdPref.stopPct / 100), 2)} · שורט ≈ ${rdUsd(live * (1 + rdPref.stopPct / 100), 2)}` : "";
+  if (sl) sl.textContent = RD.stopFloor ? rtFloorLine(RD.floorPrev)
+    : live ? `לונג ≈ ${rdUsd(live * (1 - rdPref.stopPct / 100), 2)} · שורט ≈ ${rdUsd(live * (1 + rdPref.stopPct / 100), 2)}` : "";
   if (tpx) tpx.textContent = live && rdPref.tpPct ? `לונג ≈ ${rdUsd(live * (1 + rdPref.tpPct / 100), 2)} · שורט ≈ ${rdUsd(live * (1 - rdPref.tpPct / 100), 2)}` : "";
   if (init || !$("rt-unit").matches(":focus")) { const u = $("rt-unit"), cp = $("rt-cap"); if (u && S.unit && document.activeElement !== u) u.value = S.unit; if (cp && S.cap && document.activeElement !== cp) cp.value = S.cap; }
   if ($("rt-confirm") && S.confirm != null) $("rt-confirm").checked = !!S.confirm;
@@ -5988,11 +5990,30 @@ function rtState(init) {
        <button class="rt-go close" data-rt-go="close" ${sending || d.blocked_close || !d.sym ? "disabled" : ""} title="${esc(d.blocked_close || "")}">${lbl("close", `סגירת פוזיציה · ${P.shares}`)}</button>
        ${legs.tp ? `<button class="rt-small" data-rt-go="tp_cancel" ${sending || d.blocked ? "disabled" : ""}>${lbl("tp_cancel", "הסרת TP")}</button>`
          : `<button class="rt-small" data-rt-go="tp" ${sending || d.blocked || !rdPref.tpPct ? "disabled" : ""}>${lbl("tp", `+ הוסף TP ${rdPref.tpPct || ""}%`)}</button>`}
-       ${legs.stop ? "" : '<span class="rd-hold">⚠️ אין סטופ פעיל באינטראקטיב על הפוזיציה</span>'}
+       ${legs.stop ? `<button class="rt-small" data-rt-go="floor" ${sending || d.blocked ? "disabled" : ""}>${lbl("floor", `🧱 סטופ ל${P.side === "long" ? "רצפה" : "תקרה"}`)}</button>` : '<span class="rd-hold">⚠️ אין סטופ פעיל באינטראקטיב על הפוזיציה</span>'}
        ${d.blocked || !legs.stop ? `<button class="rt-small" data-rt-go="forget" ${sending ? "disabled" : ""} title="מבטל את ההוראות של הרדאר על המניה ומשחרר את העסקה; המניות בחשבון נשארות כמו שהן">${lbl("forget", "שחרור העסקה")}</button>` : ""}`
     : `<button class="rt-go long" data-rt-go="long" ${no || !qty ? "disabled" : ""}>${lbl("long", `כניסה ללונג${qty ? ` · ${qty}` : ""}`)}</button>
        <button class="rt-go short" data-rt-go="short" ${no || !qty ? "disabled" : ""}>${lbl("short", `כניסה לשורט${qty ? ` · ${qty}` : ""}`)}</button>`;
   if (acts.dataset.html !== html) { acts.dataset.html = html; setHtml(acts, html); }
+}
+// (1.576; the owner, 14.12.2026: the stop a little under the day's floor, or over its ceiling for a short; the server
+//  finds the mark and the price, and checks again at sending that it is the same mark)
+function rtFloorLine(F) {
+  if (!F) return "בודק רצפה ותקרה…";
+  const one = (side) => { const f = F[side]; if (!f) return ""; const nm = side === "long" ? "לונג" : "שורט";
+    return f.ok ? `${nm}: ${side === "long" ? "רצפה" : "תקרה"} ${rdPx(f.mark.level)} → סטופ ${rdUsd(f.price, 2)} (${f.pct}%)` : `${nm}: ${f.why}`; };
+  return ["long", "short"].map(one).filter(Boolean).join(" · ");
+}
+async function rtFloorGet() {
+  const r = await rdPost("/api/atlas/radar/trade/floor", { sym: RD.tsym, tf: RD.T.tf, preset: rdPref.preset, spring: rdPref.spring });
+  if (!r.ok) { toast("❌ " + r.error, "bad"); return null; }
+  return r.data;
+}
+function rtFloorText(f, side, qty, kindStop) {
+  const nm = side === "long" ? "הרצפה" : "התקרה";
+  return `סטופ ${side === "long" ? "מתחת ל" : "מעל ל"}${nm}: ${nm} ${rdPx(f.mark.level)} (${f.mark.kind === "spring" ? "ספרינג" : "טוויזר"}), מרווח ${rdPx(f.mark.tol)}`
+    + `\nהסטופ ${rdUsd(f.price, 2)} · ${f.pct}% מהמחיר · סיכון ≈ ${rdUsd(qty * Math.abs(f.ref - f.price))} על ${qty} מניות`
+    + (kindStop === "trail" ? `\nסטופ נגרר: מתחיל ב${nm} ואז זז עם המחיר ב-${f.pct}%; הוא לא נשאר ב${nm}` : "");
 }
 async function rtSend(kind) {
   const d = RD.tstate; if (!d || RD.tsend) return;
@@ -6008,6 +6029,14 @@ async function rtSend(kind) {
     const lim = ((d.limit || {})[kind === "long" ? "buy" : "sell"]);
     text = `${kind === "long" ? "לונג" : "שורט"} ${sym}: ${qty} מניות, לימיט שמתבצע מיד (≈ ${rdUsd(qty * ref)} @ ${rdUsd(ref, 2)}${lim ? `, לכל היותר ${kind === "long" ? "עד" : "מ-"}${rdUsd(lim, 2)}` : ""})\n`
       + `סטופ ${rdPref.stopKind === "trail" ? "נגרר" : "סטטי"} ${rdPref.stopPct}% (≈ ${rdUsd(sl, 2)})${tp ? ` · TP ${rdPref.tpPct}% (≈ ${rdUsd(tp, 2)})` : " · בלי TP"}`;
+    if (RD.stopFloor) {
+      const F = await rtFloorGet(); if (!F) return;
+      RD.floorPrev = F; rtState();
+      const f = F[kind];
+      if (!f || !f.ok) { toast("❌ " + ((f && f.why) || "אין רצפה / תקרה"), "bad"); return; }
+      body.stop_floor = f.mark.ts;
+      text = text.split("\n")[0] + "\n" + rtFloorText(f, kind, qty, rdPref.stopKind) + (tp ? ` · TP ${rdPref.tpPct}% (≈ ${rdUsd(tp, 2)})` : " · בלי TP");
+    }
   } else if (kind === "add") {
     const qty = rtQty(P.side); path = "add"; body = Object.assign(base, { sizing });
     text = `הוספה ל-${sym}: ${qty} מניות, לימיט שמתבצע מיד (≈ ${rdUsd(qty * rtRef(P.side))}). הסטופ וה-TP יעודכנו ל-${P.shares + qty} מניות`;
@@ -6016,9 +6045,17 @@ async function rtSend(kind) {
   } else if (kind === "tp") {
     path = "tp"; body = { sym, pct: rdPref.tpPct }; text = `טייק פרופיט ${rdPref.tpPct}% על ${sym}`;
   } else if (kind === "tp_cancel") { path = "tp_cancel"; body = { sym }; text = `ביטול הטייק פרופיט על ${sym}`; }
+  else if (kind === "floor") {
+    const F = await rtFloorGet(); if (!F) return;
+    const f = F[P.side], g = (d.legs || {}).stop;
+    if (!f || !f.ok) { toast("❌ " + ((f && f.why) || "אין רצפה / תקרה"), "bad"); return; }
+    path = "move_floor"; body = Object.assign(base, { ts: f.mark.ts });
+    text = `להזיז את הסטופ ב-${sym}${f.now ? ` מ-${rdUsd(f.now, 2)}` : ""}\n` + rtFloorText(f, P.side, P.shares, g && g.kind)
+      + (f.widen ? `\n\n⚠️ הסטופ החדש רחוק יותר מהמחיר מהסטופ הנוכחי: הסיכון גדל` : "");
+  }
   else if (kind === "forget") { path = "forget"; body = { sym }; text = `שחרור העסקה של הרדאר ב-${sym}: ההוראות של הרדאר על המניה יבוטלו, והעסקה תירשם כסגורה. המניות בחשבון (אם יש) נשארות כמו שהן, בלי סטופ של הרדאר`; }
   else return;
-  if ((S.confirm !== false || live || kind === "forget") && !confirm(`${live ? "⚠️ כסף אמיתי (LIVE)\n\n" : ""}${text}\n\nלשלוח לאינטראקטיב?`)) return;
+  if ((S.confirm !== false || live || kind === "forget" || kind === "floor" || body.stop_floor != null) && !confirm(`${live ? "⚠️ כסף אמיתי (LIVE)\n\n" : ""}${text}\n\nלשלוח לאינטראקטיב?`)) return;
   RD.tsend = kind; rtState();
   const r = await rdPost("/api/atlas/radar/trade/" + path, body);
   RD.tsend = null;
@@ -6041,11 +6078,20 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.rdRmc) { t.disabled = true; rdRemove(t.dataset.rdRmc, true); return; }
   if (t.dataset.rdTrade) { rtOpen(+t.dataset.rdTrade); return; }
   if (t.id === "rt-back") { rtClose(); return; }
-  if (t.dataset.rtTf) { rdPref.ttf = t.dataset.rtTf; rdSave(); RD.T = Object.assign(rdNewChart(RD.tsym), { tf: rdPref.ttf }); rtLoad(); return; }
+  if (t.dataset.rtTf) { rdPref.ttf = t.dataset.rtTf; rdSave(); RD.T = Object.assign(rdNewChart(RD.tsym), { tf: rdPref.ttf }); rtLoad();
+    if (RD.stopFloor) { RD.floorPrev = null; rtState(); const F = await rtFloorGet(); if (RD.stopFloor) { RD.floorPrev = F; rtState(); } }  // (each chart its own floor)
+    return; }
   if (t.dataset.rtMode) { const was = rdPref.tmode; rdPref.tmode = t.dataset.rtMode; if (was !== rdPref.tmode) { const v = rtVal(), ref = rtRef("long"); if (v && ref) $("rt-val").value = rdPref.tmode === "usd" ? Math.round(v * ref) : Math.floor(v / ref); } rdSave(); rtState(); return; }
   if (t.dataset.rtUnit) { const k = +t.dataset.rtUnit, unit = rtUnit(), ref = rtRef("long"); rdPref.tval = unit * k; $("rt-val").value = rdPref.tmode === "usd" ? unit * k : (ref ? Math.floor(unit * k / ref) : ""); rdSave(); rtState(); return; }
   if (t.dataset.rtSk) { rdPref.stopKind = t.dataset.rtSk; rdSave(); rtState(); return; }
-  if (t.dataset.rtSp) { rdPref.stopPct = +t.dataset.rtSp; rdSave(); rtState(); return; }
+  if (t.dataset.rtSp === "floor") {
+    // (the stop under the floor: static by default, said in the ticket; the owner may pick "trailing" after it)
+    RD.stopFloor = !RD.stopFloor; RD.floorPrev = null;
+    if (RD.stopFloor) { rdPref.stopKind = "static"; rdSave(); toast("🧱 סטופ ברצפה / בתקרה · הסטופ הוחלף לסטטי"); }
+    rtState(); if (RD.stopFloor) { const F = await rtFloorGet(); if (RD.stopFloor) { RD.floorPrev = F; rtState(); } }
+    return;
+  }
+  if (t.dataset.rtSp) { RD.stopFloor = false; rdPref.stopPct = +t.dataset.rtSp; rdSave(); rtState(); return; }
   if (t.dataset.rtTp !== undefined) { rdPref.tpPct = +t.dataset.rtTp || 0; rdSave(); rtState(); return; }
   if (t.dataset.rtGo) { rtSend(t.dataset.rtGo); return; }
   if (t.id === "rt-save") {

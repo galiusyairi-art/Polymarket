@@ -128,6 +128,58 @@ def check_tp(side, price, last, bid, ask):
     return rd_px(price)
 
 
+
+def floor_stop_of(chart, side, bid, ask, now):
+    """(1.576; the owner, 14.12.2026: "a stop where the floor ends, or for a short the ceiling", a little under it, the
+    team's rules) The stop under the radar's floor for a long, over its ceiling for a short: the latest closed mark of
+    today on this chart (never the forming one), the floor under the bid (the ceiling over the ask), not broken since
+    (no closed bar after it went through level -/+ tol); the stop at level - tol rounded down to the cent for a long,
+    level + tol up for a short (tol: the detector's own "the same level"; a stop exactly at the low is hit by the usual
+    retest). {"ok", "why"} or {"ok", "mark": {"ts", "kind", "level", "tol"}, "price", "pct", "ref"}; nothing clamped:
+    out of bounds is refused."""
+    want = "floor" if side == "long" else "ceiling"
+    ref = bid if side == "long" else ask
+    if not ref or not bid or not ask:
+        return {"ok": False, "why": "אין מחיר חי (Bid/Ask)"}
+    if chart.get("tf") == "1d":
+        return {"ok": False, "why": "רק בגרף תוך-יומי (דקה או 5 דקות)"}
+    today = rd.ny(now).date()
+    bars = chart.get("bars") or []
+    marks = sorted((m for m in chart.get("signals") or [] if m.get("side") == want and m.get("level")),
+                   key=lambda m: m["ts"], reverse=True)
+    nm = "רצפה" if side == "long" else "תקרה"
+    seen_today = False
+    for m in marks:
+        if rd.ny(m["ts"]).date() != today:
+            break
+        seen_today = True
+        lvl, tol = float(m["level"]), float(m.get("tol") or 0)
+        if side == "long" and not lvl < bid:
+            continue
+        if side == "short" and not lvl > ask:
+            continue
+        after = [b for b in bars if b[0] > m["ts"]]
+        if side == "long" and any(float(b[3]) < lvl - tol for b in after):
+            continue
+        if side == "short" and any(float(b[2]) > lvl + tol for b in after):
+            continue
+        if side == "long":
+            price = math.floor((lvl - tol) * 100 + 1e-9) / 100
+        else:
+            price = math.ceil((lvl + tol) * 100 - 1e-9) / 100
+        dist = abs(ref - price)
+        pct = round(dist / ref * 100, 2)
+        if dist <= (ask - bid) + 1e-9:
+            return {"ok": False, "why": f"ה{nm} קרובה מדי: הסטופ {price:g} בתוך המרווח בין ה-Bid ל-Ask"}
+        if not STOP_MIN <= pct <= STOP_MAX:
+            return {"ok": False, "why": f"ה{nm} {'קרובה' if pct < STOP_MIN else 'רחוקה'} מדי: סטופ של {pct:g}% "
+                                        f"(בין {STOP_MIN:g}% ל-{STOP_MAX:g}%)"}
+        return {"ok": True, "mark": {"ts": m["ts"], "kind": m.get("kind"), "level": lvl, "tol": round(tol, 4)},
+                "price": price, "pct": pct, "ref": ref}
+    if not seen_today:
+        return {"ok": False, "why": f"אין {nm} של היום בגרף הזה"}
+    return {"ok": False, "why": f"אין {nm} של היום {'מתחת' if side == 'long' else 'מעל'} למחיר שעוד לא נשברה"}
+
 def rd_px(p):
     return round(float(p), 2 if p >= 1 else 4)
 
@@ -702,7 +754,8 @@ class RadarTrade:
             raise ValueError(f"IBKR משאילה רק {s['shares']:g} מניות של {sym}: פחות מ-{qty}")
         return s
 
-    def enter(self, sym, side, sizing, stop_kind="trail", stop_pct=2.0, tp_pct=None, tf="1m", preset="balanced", spring=True):
+    def enter(self, sym, side, sizing, stop_kind="trail", stop_pct=2.0, tp_pct=None, tf="1m", preset="balanced", spring=True,
+              stop_floor=None):
         """Into a long or a short: the marketable limit with its stop and target, after every check. {"ok", "trade", ...}."""
         from . import ibkr
         sym = str(sym or "").upper()
@@ -737,7 +790,17 @@ class RadarTrade:
             # (the stop from the side it is sold / bought back at: the bid under a long, the ask over a short; and
             #  farther than the spread, or the quote's own width would set it off)
             base = q["bid"] if side == "long" else q["ask"]
-            stop = rd_px(stop_level(side, base, stop_pct))
+            floor = None
+            if stop_floor is not None:
+                # (1.576: under the floor / over the ceiling the owner saw, resolved again now: another mark, refused)
+                floor = self._floor(sym, side, tf, preset, spring, now)
+                if not floor.get("ok"):
+                    raise ValueError(floor["why"])
+                if abs(float(floor["mark"]["ts"]) - float(stop_floor)) > 1e-6:
+                    raise ValueError("הרצפה / התקרה בגרף השתנתה מאז שנבדקה: לבדוק שוב")
+                stop, stop_pct = floor["price"], floor["pct"]
+            else:
+                stop = rd_px(stop_level(side, base, stop_pct))
             if abs(base - stop) <= (q["ask"] - q["bid"]) + 1e-9:
                 raise ValueError(f"סטופ של {stop_pct:g}% קרוב מהמרווח בין ה-Bid ל-Ask: להרחיק אותו")
             tp = rd_px(tp_level(side, ref, tp_pct)) if tp_pct else None
@@ -750,7 +813,8 @@ class RadarTrade:
                                 "triangle": {"entry": mark, "tf": tf, "preset": preset},
                                 "events": [{"kind": "entry", "t": now, "qty": qty, "ref": ref, "limit": limit, "bid": q["bid"],
                                             "ask": q["ask"], "last": q["last"], "stop_kind": stop_kind, "stop_pct": stop_pct,
-                                            "stop": stop, "tp_pct": tp_pct, "tp": tp, "mark": mark, "tf": tf}], "execs": []})
+                                            "stop": stop, "tp_pct": tp_pct, "tp": tp, "mark": mark, "tf": tf,
+                                            **({"floor": floor["mark"]} if floor else {})}], "execs": []})
             try:
                 r = gw.radar_enter(sym, action, qty, limit, stop_kind, stop_pct, stop, tp)
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
@@ -929,6 +993,84 @@ class RadarTrade:
                 raise ValueError(f"IBKR דחתה את השינוי: {r.get('why') or 'בלי הסבר'} (ההוראה נשארה כמו שהייתה)")
             self._update(row["id"], **fields)
             return dict(out, ok=True)
+        finally:
+            self._end(sym)
+
+    def _floor(self, sym, side, tf, preset, spring, now):
+        self._fresh(sym, tf, preset, spring)
+        with self.radar.lock:
+            chart = self.radar.chart(sym, tf, preset, spring, 0, now)
+        q = self._quote(sym)
+        return floor_stop_of(dict(chart, tf=tf), side, q.get("bid"), q.get("ask"), now)
+
+    def floor(self, sym, tf="1m", preset="balanced", spring=True):
+        """(1.576) The stop under the floor / over the ceiling, for the confirm: both sides, or the position's side with
+        its stop now ("widen": the new stop farther from the price than the one resting). Reads only."""
+        sym = str(sym or "").upper()
+        now = self.clock()
+        row = self.open_row(sym)
+        sides = [row["side"]] if row and row["status"] == "open" else ["long", "short"]
+        out = {s: self._floor(sym, s, tf, preset, spring, now) for s in sides}
+        if row and row["status"] == "open":
+            f = out[row["side"]]
+            cur = row.get("stop_px")
+            gw = self._gw()
+            try:
+                g = self._legs(row, (gw.radar_book(sym) if gw is not None else {}).get("legs") or [], self._quote(sym)).get("stop")
+                cur = (g or {}).get("price") or cur
+            except Exception:
+                pass
+            if f.get("ok") and cur:
+                f["now"] = cur
+                f["widen"] = f["price"] < cur if row["side"] == "long" else f["price"] > cur
+            out["qty"] = row.get("qty")
+        return out
+
+    def move_floor(self, sym, ts, tf="1m", preset="balanced", spring=True):
+        """(1.576) The position's stop moved to under the floor / over the ceiling the owner saw (its mark's ts: another
+        mark now, refused). A static stop: that price; a trailing one starts there, its percent from the price now (out of
+        bounds refused, never clamped)."""
+        sym = str(sym or "").upper()
+        self._begin(sym, "עדכון")
+        try:
+            now = self.clock()
+            gw = self._gw()
+            book = gw.radar_book(sym) if gw is not None else None
+            why = self._blocked(sym, gw, book, now, False, fresh=True)
+            if why:
+                raise ValueError(why)
+            row = self.open_row(sym)
+            f = self._floor(sym, row["side"], tf, preset, spring, now)
+            if not f.get("ok"):
+                raise ValueError(f["why"])
+            if ts is None or abs(float(f["mark"]["ts"]) - float(ts)) > 1e-6:
+                raise ValueError("הרצפה / התקרה בגרף השתנתה מאז שנבדקה: לבדוק שוב")
+            q = self._quote(sym)
+            legs = self._legs(row, book.get("legs") or [], q)
+            g = legs.get("stop")
+            if not g:
+                raise ValueError("אין סטופ פעיל באינטראקטיב")
+            price = f["price"]
+            if g["kind"] == "trail":
+                live = q.get("last")
+                if not live:
+                    raise ValueError("אין מחיר חי")
+                if (row["side"] == "long" and price >= live) or (row["side"] == "short" and price <= live):
+                    raise ValueError("הסטופ בצד הלא נכון של המחיר")
+                pct = round(abs(live - price) / live * 100, 2)
+                if not STOP_MIN <= pct <= STOP_MAX:
+                    raise ValueError(f"סטופ נגרר של {pct:g}% מחוץ לגבולות ({STOP_MIN:g}%-{STOP_MAX:g}%)")
+                r = gw.radar_modify(sym, g["id"], trailingPercent=pct, trailStopPrice=price)
+                out, fields = {"price": price, "pct": pct}, {"stop_pct": pct, "stop_px": price}
+            else:
+                p = check_stop(row["side"], price, q["last"], q["bid"], q["ask"])
+                r = gw.radar_modify(sym, g["id"], auxPrice=p)
+                out, fields = {"price": p, "pct": None}, {"stop_px": p}
+            self._event(row, "move_stop", ok=r.get("ok"), why=r.get("why"), last=q.get("last"), floor=f["mark"], **out)
+            if not r.get("ok"):
+                raise ValueError(f"IBKR דחתה את השינוי: {r.get('why') or 'בלי הסבר'} (ההוראה נשארה כמו שהייתה)")
+            self._update(row["id"], **fields)
+            return dict(out, ok=True, mark=f["mark"])
         finally:
             self._end(sym)
 
