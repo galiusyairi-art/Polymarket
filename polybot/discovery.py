@@ -804,7 +804,6 @@ class Discovery:
         self.pending = {}  # signal_id -> what the forward measure needs
         self.unfilled = {}  # trade id -> an arm3 limit that never filled, waiting for its 30 minutes
         self._own, self._connect_tried, self._followed_at = None, 0.0, 0.0
-        self.flat_day = None
         self.books = Books(rng=self.rng, save=self._save_trade)
         self.last_rt = {}  # key -> when its last 5-second bar came (a silent subscription is asked again)
         self.renewed = {}  # key -> when it was asked again
@@ -880,6 +879,9 @@ class Discovery:
         gw = self._gw(now)
         if gw is None:
             return session
+        if rth_minute(now) and getattr(self, "_rth_day", None) != day_of(now):
+            self._rth_day = day_of(now)  # (the silence counted from the open: nothing comes for a stock overnight)
+            self.last_rt = {k: max(v, now) for k, v in self.last_rt.items()}
         silent = [k for k in self.local if session and rth_minute(now) and now - self.last_rt.get(k, now) > 30
                   and now - self.renewed.get(k, 0) > 120] + [k for k, e in self.poll_err.items()
                                                              if e and now - self.renewed.get(k, 0) > 120]
@@ -929,20 +931,40 @@ class Discovery:
         self._calibrate(gw, now)
         return session
 
+    @staticmethod
+    def _flat_ts(t):
+        """When the trade's session flattens (close - 5: 15:55, or 12:55 on an early close)."""
+        d = et(t.get("opened") or t["created"])
+        m = close_m(t.get("opened") or t["created"]) - FLAT_BEFORE
+        return d.replace(hour=m // 60, minute=m % 60, second=0, microsecond=0).timestamp()
+
+    def _end_price(self, t, flat_ts):
+        """The trade's last 1-minute close before its flat, if that minute is no older than 3 minutes before it."""
+        bars = [b for b in self.b1.get(t["symbol"]) or [] if b[0] < flat_ts and day_of(b[0]) == t["day"]]
+        return bars[-1][4] if bars and bars[-1][0] >= flat_ts - 240 else None
+
     def _overdue(self, now):
-        """The session's end, kept whatever IBKR does: at close-5 every open trade out (the live quote, else the last
-        minute's close); a trade of an earlier day still open (IBKR down at its end) out at that day's last minute by
-        close-5, or void."""
+        """The session's end, kept whatever IBKR does. From close-5 every trade out: before the close at IBKR's live quote
+        (fresh), else at the last 1-minute close before close-5 (that minute itself, or at most 3 before it); never an
+        after-hours quote, never a price from long before. No such price: waited for while the history may still
+        bring it (after a start), then void (left out of the verdicts, never a made-up result)."""
         today = day_of(now)
-        old = [t for t in self.books.trades.values() if t["day"] != today]
-        for t in old:
-            end = close_m(t.get("opened") or t["created"]) - FLAT_BEFORE
-            bars = [b for b in self.b1.get(t["symbol"]) or [] if day_of(b[0]) == t["day"] and minute_et(b[0]) < end]
-            self.books.flat_all(None, now, "flat_late", {t["symbol"]: bars[-1][4]} if bars else {}, only=[t])
-        if (minute_et(now) >= close_m(now) - FLAT_BEFORE and self.flat_day != today and trading_day(now)):
-            self.flat_day = today
-            lasts = {k: v[-1][4] for k, v in self.b1.items() if v and day_of(v[-1][0]) == today}
-            self.books.flat_all(self.quote, now, "flat", lasts)
+        for t in list(self.books.trades.values()):
+            flat_ts = self._flat_ts(t)
+            if now < flat_ts and t["day"] == today:
+                continue
+            if t["status"] == "pending":
+                self.books.flat_all(None, now, "flat", only=[t])
+                continue
+            q = self.quote.get(t["symbol"])
+            live = q if (t["day"] == today and minute_et(now) < close_m(now) and fresh(q, now)) else None
+            last = None if live else self._end_price(t, flat_ts)
+            why = "flat" if t["day"] == today and now - flat_ts < 120 else "flat_late"
+            if live or last is not None:
+                self.books.flat_all({t["symbol"]: live} if live else None, now, why,
+                                    {t["symbol"]: last} if last is not None else None, only=[t])
+            elif (self.seeded.get(t["symbol"]) == today and now - flat_ts > 300) or now - flat_ts > 3600:
+                self.books.flat_all(None, now, why, None, only=[t])  # (no price: void)
 
     def _seed(self, gw, k, now):
         try:
@@ -1185,12 +1207,19 @@ class Discovery:
         return [json.loads(r[0]) for r in self._ro("SELECT data FROM radar_shadow ORDER BY opened")]
 
     def signals(self):
-        out = []
-        for f, w in self._ro("SELECT feats, fwd FROM radar_discovery ORDER BY bar_close_ts"):
-            r = json.loads(f)
-            r.update({k: v for k, v in (json.loads(w) if w else {}).items()})
-            out.append(r)
-        return out
+        out, after = [], -1.0
+        while True:  # (in pages: each read short, never a long hold on the stocks area's database)
+            rows = self._ro("SELECT feats, fwd, bar_close_ts FROM radar_discovery WHERE bar_close_ts > ?"
+                            " ORDER BY bar_close_ts LIMIT 3000", (after,))
+            if not rows:
+                return out
+            for f, w, ts in rows:
+                r = json.loads(f)
+                r.update({k: v for k, v in (json.loads(w) if w else {}).items()})
+                out.append(r)
+            after = rows[-1][2]
+            if len(rows) < 3000:
+                return out
 
     def lock_stats(self):
         ds = sorted(d for _, d, _ in (_copy(lambda: list(self.delays)) or []))

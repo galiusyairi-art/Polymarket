@@ -31,6 +31,11 @@ portfolio value until then.
   the level at least 1 ATR from VWAP on the reversal side (a floor under VWAP), which contradicts the arm's trend rule
   (a floor with Close > VWAP); with Balanced it would be about 2 a day (11 in 5 days). So at this rate the verdict's
   300 trades would take months. WAITING on the owner's decision (arm2's preset is one parameter: Books.a2_preset).
+- Two chaos-review rounds before the push (15 + 5 points, all fixed): the session's end kept even with IBKR down
+  (never at an after-hours quote or a stale price: no price -> the trade void, out of the verdicts); forward windows
+  the close cut short -> None; stop exits pay half the live spread; a silent feed (30 s in the session) or a fatal
+  IBKR error asks the lines again; NYSE holidays skipped; the volume unit kept (no rows until it is known); views on a
+  read-only connection; a start failure leaves only the black box off.
 - Tests: tests/test_discovery.py, the owner's 4 mandatory checks (causality: every row made again from the final bars
   is identical; lock < 3 s with IBKR's bid/ask for the stocks and MNQH7; MNQ's P&L, $0.62 a side, the 10-50 point
   stop; the futures flag and fairbot.py's sha) + the arms through a whole session and the export.

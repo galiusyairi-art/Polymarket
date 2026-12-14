@@ -985,7 +985,12 @@ class IbGateway:
             E = self._disc_said = getattr(self, "_disc_said", {})
             if not getattr(self, "_disc_hooked", False):
                 def said(reqId, code, msg, contract=None, *a):
-                    if code in (2104, 2106, 2158, 2107, 2108, 2119):
+                    # (only what stops a feed: warnings (10090, 10167) and a history read's errors (162) never count)
+                    if code == 1101:  # (connectivity back, its data lost: every line asked again)
+                        for x in list(getattr(self, "_disc", {}).values()):
+                            x["error"] = f"{code}: {msg}"[:200]
+                        return
+                    if code not in (354, 420, 10089, 10197, 10186, 10168):
                         return
                     for x in list(getattr(self, "_disc", {}).values()):
                         if getattr(x["rt"], "reqId", None) == reqId or (

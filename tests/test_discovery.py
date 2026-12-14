@@ -329,7 +329,7 @@ class TestDiscovery(unittest.TestCase):
             self.assertEqual(hashlib.sha256(f.read()).hexdigest(),
                              "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
         src = open(os.path.join(ROOT, "polybot", "discovery.py")).read()
-        for word in ("placeOrder", "cancelOrder", "radar_order", "radar_close", "place(", "MarketOrder", "LimitOrder"):
+        for word in ("placeOrder", "cancelOrder", "radar_order", "radar_close", ".place(", "MarketOrder", "LimitOrder"):
             self.assertNotIn(word, src)
         self.assertLessEqual(set(re.findall(r"\bgw\.(\w+)", src)), {"disc_follow", "disc_poll", "disc_history", "connected"})
         self.assertFalse(D.Discovery(N(store=Store(), ibkr=None, _get=lambda k: None)).summary()["live_futures_enabled"])
@@ -367,16 +367,24 @@ class TestDiscovery(unittest.TestCase):
         # IBKR down over the session's end: the trades out anyway at close-5, at the last minute's close
         gw, clock = FakeGw(market()), {"t": now}
         d = engine(gw, clock)
-        d.b1["AAPL"] = [b for b in market()["AAPL"] if b[0] + 60 <= now + 6 * 3600 - 300]
+        d.b1["AAPL"] = [b for b in market()["AAPL"] if b[0] + 60 <= now + 19500]  # (now: 10:30; 15:55 is 19500 s on)
         t = d.books._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now, "x")
         d.atlas.ibkr = None
-        d.tick(now + 6 * 3600 - 290)  # (15:55:10)
+        d.tick(now + 19510)  # (15:55:10)
         self.assertEqual((t["status"], t["exit_kind"], t["exit"]), ("closed", "flat", d.b1["AAPL"][-1][4]))
         # a trade of an earlier day still open: out at that day's last minute before 15:55
         t = d.books._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now, "y")
         d.tick(now + 24 * 3600)
         self.assertEqual((t["status"], t["exit_kind"]), ("closed", "flat_late"))
         self.assertEqual(d.books.trades, {})
+        # after the close: never an after-hours quote; a price from long before the end: none (void, not a made-up result)
+        t = d.books._limit("arm3", "AAPL", 100.0, 0.2, 100.0, 100.02, 100.01, now + 24 * 3600, "z")
+        d.quote["AAPL"] = {"bid": 95.0, "ask": 95.1, "at": now + 24 * 3600 + 6 * 3600 - 1}
+        d.b1["AAPL"] = d.b1["AAPL"] + [(now + 24 * 3600 + 3600, 101.0, 101.0, 101.0, 101.0, 1200)]  # (11:30, then silent)
+        d.tick(now + 24 * 3600 + 6 * 3600)  # (16:30)
+        self.assertEqual(t["status"], "open")  # (waits: the history may still bring the last minutes)
+        d.tick(now + 24 * 3600 + 7 * 3600)  # (17:30)
+        self.assertEqual(t["status"], "void")
         # a quote older than 5 s at the lock is not written as the live one
         d.quote["AAPL"] = {"bid": 1.0, "ask": 1.1, "at": now - 20}
         d.vscale["AAPL"] = 1.0
