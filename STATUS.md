@@ -1,10 +1,10 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.582. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.583. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## 1.582 (14.12.2026): MNQ's feed (front contract, rolled by itself), futures in shadow only, a close that never flips
+## 1.582-1.583 (14.12.2026): MNQ's feed (front contract, rolled by itself), futures in shadow only, a close that never flips
 - The owner (14.12): IBKR's United States Futures permission and the CME Real-Time (NP, L1) subscription are active.
 - The MNQ feed (radar.py FUT_ROOTS, ibkr.fut_follow / fut_bars): on the radar's own IBKR connection (client id +2, data
   only), the front contract found by ibkr.front_month (the nearest with more than 8 days to its last trading day: CME's
