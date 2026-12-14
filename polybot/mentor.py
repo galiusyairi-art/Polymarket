@@ -70,7 +70,9 @@ log = logging.getLogger("polybot")
 #  The team's mapping on 60 days of 5-minute bars: the fund that follows his future best, at the most leverage that still
 #  trades over ~$100M a day: S&P SPXL (R2 0.976), Dow UDOW (0.962), Russell TNA (0.987), oil USO (1x: UCO follows the
 #  curve's basket, R2 0.70-0.78))
-PROXIES = {"GOLD": ("GLD", "GC=F", 1.0), "BTC": ("BITX", "BTC-USD", 2.0), "ETH": ("ETHU", "ETH-USD", 2.0),
+# (1.579, the owner, 14.12.2026: "the mentor's gold, long or short: through GDX, not GLD". GLD stays only for a gold lot of
+#  his we already hold in it, or his gold entry on its way in it (gold_etf): what was opened in GLD is closed in GLD)
+PROXIES = {"GOLD": ("GDX", "GC=F", 1.5), "BTC": ("BITX", "BTC-USD", 2.0), "ETH": ("ETHU", "ETH-USD", 2.0),
            "SILVER": ("AGQ", "SI=F", 2.0), "NASDAQ": ("TQQQ", "NQ=F", 3.0), "SPX": ("SPXL", "ES=F", 3.0),
            "DOW": ("UDOW", "YM=F", 3.0), "RUSSELL": ("TNA", "RTY=F", 3.0), "OIL": ("USO", "CL=F", 1.0)}
 # (his other names for them, in English)
@@ -79,6 +81,18 @@ PROXY_ALIAS = {"BTCUSD": "BTC", "MBT": "BTC", "XAUUSD": "GOLD", "GC": "GOLD", "M
                "ES": "SPX", "MES": "SPX", "SPX500": "SPX", "US500": "SPX", "SP500": "SPX", "YM": "DOW", "MYM": "DOW",
                "US30": "DOW", "RTY": "RUSSELL", "M2K": "RUSSELL", "US2000": "RUSSELL", "CL": "OIL", "MCL": "OIL",
                "WTI": "OIL", "USOIL": "OIL"}
+# (1.579) A fund a proxy was traded through before, kept for the lots still in it: ETF -> (underlying, its Yahoo symbol, beta)
+PROXIES_OLD = {"GLD": ("GOLD", "GC=F", 1.0)}
+
+
+def proxy_of(etf):
+    """(1.579) A proxy fund's (its Yahoo underlying, its fallback beta), today's or one still held (PROXIES_OLD); None."""
+    hit = next(((y, f) for e, y, f in PROXIES.values() if e == etf), None)
+    if hit is None and etf in PROXIES_OLD:
+        hit = PROXIES_OLD[etf][1:]
+    return hit
+
+
 PROXY_NAMES = {"GOLD": "זהב", "BTC": "ביטקוין", "ETH": "אתריום", "SILVER": "כסף", "NASDAQ": 'נאסד"ק', "SPX": "S&P 500",
                "DOW": "דאו", "RUSSELL": "ראסל", "OIL": "נפט"}
 # (1.512) An underlying's price now from a fund IBKR streams in real time (Yahoo's gold and NASDAQ futures are ~10 minutes
@@ -1131,6 +1145,9 @@ class Mentor:
                 msg_id = f"{msg_id}-{int(now)}"
             ctx = self._one_open(st, now, S)
             p = parse(text, ctx)
+            if p.get("underlying") in PROXIES and p.get("symbol") == PROXIES[p["underlying"]][0]:
+                # (1.579: gold in GLD while a lot of his is still in it, else GDX)
+                p["symbol"] = self.etf_of(p["underlying"], None, S.get("ibkr_mode", "paper"), st)
             # (a proxy's message is remembered by its underlying: his next line's price is bitcoin's, not BITX's)
             msg = {"id": msg_id, "h": h, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
                    "symbol": p.get("underlying") or p.get("symbol")}
@@ -1359,6 +1376,27 @@ class Mentor:
     # ---------- his lots, by his messages (1.527) ----------
     LOT_DAYS = 10  # days a lot of his is taken to be open with no word of his on it (his stop may have taken it silently)
 
+    def etf_of(self, u, st_ib=None, mode=None, st=None):
+        """(1.579) The fund his underlying `u` is traded through now: today's (PROXIES), unless a fund it was traded
+        through before (PROXIES_OLD) still holds a lot of his, or an entry of his on its way in (sent at IBKR, or armed /
+        queued / going here): then that one, so what was opened in it is closed in it, never left behind."""
+        new = PROXIES[u][0]
+        old = [e for e, (uu, _, _) in PROXIES_OLD.items() if uu == u and e != new]
+        if not old:
+            return new
+        st_ib = st_ib or self.a._get("ibkr", {"orders": {}})
+        mode = mode or self.a.settings().get("ibkr_mode", "paper")
+        for o in st_ib["orders"].values():
+            if (o.get("strategy") == "mentor" and o.get("symbol") in old and o.get("mode", "paper") == mode
+                    and o["status"] in ("sent", "open")):
+                return o["symbol"]
+        sigs = (st if st is not None else self._state())["signals"].values()
+        for x in sigs:
+            if (x.get("kind") in ("enter", "flip") and x.get("symbol") in old
+                    and x.get("status") in ("armed", "queued", "go", "running")):
+                return x["symbol"]
+        return new
+
     def _one_open(self, st, now, S=None):
         """(1.527, the owner) The one instrument of his open now, or None (none, or more than one): an exit / a stop /
         a "not caught" naming no instrument is about it, and only then. His: our records of his (in, or on their way
@@ -1549,7 +1587,9 @@ class Mentor:
     #  real 5-minute bars, its median in 15 minutes. Never closer than the fund's own 30 minutes' range (today's bars,
     #  the median of its 30-minute windows), else these: the median of the daily medians on the funds' own 5-minute bars,
     #  03-09.12.2026 (BITX 1.66-3.76, TQQQ 0.94-1.66, GLD 0.23-0.52); never inside twice the spread)
-    FLOOR = {"BITX": 2.2, "ETHU": 2.1, "TQQQ": 1.2, "AGQ": 1.2, "SPXL": 0.9, "UDOW": 0.7, "TNA": 0.9, "USO": 0.5, "GLD": 0.3}
+    # (1.579: GDX 0.7, the median of its daily medians on Yahoo's 5-minute bars of 08-12.12.2026, 0.44-0.89; GLD's 0.23-0.52)
+    FLOOR = {"BITX": 2.2, "ETHU": 2.1, "TQQQ": 1.2, "AGQ": 1.2, "SPXL": 0.9, "UDOW": 0.7, "TNA": 0.9, "USO": 0.5, "GLD": 0.3,
+             "GDX": 0.7}
     FLOOR_LEV = 1.2  # (another fund of beta 2 or more, with no bars of today)
     LEVERAGED = {"SOXL", "SOXS", "SQQQ", "LABU", "LABD", "TECL", "FNGU", "NVDL", "TSLL", "CONL", "MSTU", "MSTX", "UPRO",
                  "SPXU", "TZA", "SDOW", "ZSL", "DUST", "NUGT", "JNUG", "BOIL", "KOLD", "UVIX", "UVXY", "YINN", "TMF", "TMV"}
@@ -1557,7 +1597,7 @@ class Mentor:
 
     def leveraged(self, sym):
         """A fund of beta 2 or more: a proxy's 2x / 3x, or a known leveraged fund."""
-        fb = next((f for e, _, f in PROXIES.values() if e == sym), None)
+        fb = (proxy_of(sym) or (None, None))[1]
         return bool((fb and fb >= 2) or sym in self.LEVERAGED)
 
     def range30(self, sym, now=None):
@@ -1646,7 +1686,7 @@ class Mentor:
         with self.a.ib_lock:
             st_ib = self.a._get("ibkr", {"orders": {}})
             # (his instruments in it: "זהב ונסדק יש לסגור הכל" tightens both)
-            syms = [sig["symbol"]] + [PROXIES[PROXY_ALIAS.get(x, x)][0] if PROXY_ALIAS.get(x, x) in PROXIES else x
+            syms = [sig["symbol"]] + [self.etf_of(PROXY_ALIAS.get(x, x), st_ib, mode) if PROXY_ALIAS.get(x, x) in PROXIES else x
                                       for x in sig.get("symbols") or []]
             recs = [o for x in dict.fromkeys(syms) for o in self._held_now(st_ib, x, mode, sig)]
             if not recs:
@@ -2110,7 +2150,7 @@ class Mentor:
         B = self.a._get("mentor_beta", {}) or {}
         b = B.get(etf)
         day = dt.datetime.fromtimestamp(now, a_ny()).date().isoformat()
-        under, fallback = next((y, f) for e, y, f in PROXIES.values() if e == etf)
+        under, fallback = proxy_of(etf)
         if not fetch:
             return b or {"beta": fallback, "raw": None, "n": 0, "day": day, "ts": now, "source": "fallback"}
         if b and b.get("day") == day and (b.get("source") == "ols" or now - b.get("ts", 0) < 3600):

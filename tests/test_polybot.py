@@ -39,6 +39,23 @@ from polybot.stats import readiness
 from polybot.store import Store, connect
 
 
+
+def gold_on_gld(cls):
+    """(1.579: the mentor's gold is traded through GDX since 14.12.2026) The tests written when it went through GLD, run on
+    GLD as they were: they test his rules, not which fund gold is in."""
+    from unittest import mock as _m
+    orig = cls.setUp
+
+    def setUp(self, _orig=orig):
+        from polybot import mentor as _mt
+        pt = _m.patch.dict(_mt.PROXIES, {"GOLD": ("GLD", "GC=F", 1.0)})
+        pt.start()
+        self.addCleanup(pt.stop)
+        _orig(self)
+    cls.setUp = setUp
+    return cls
+
+
 class ModelTest(unittest.TestCase):
     def test_at_open_price_is_a_coin_flip(self):
         self.assertAlmostEqual(fair_up_probability(100, 100, 600, 0.0005), 0.5)
@@ -9291,6 +9308,7 @@ class MentorSignalsTest(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+@gold_on_gld
 class MentorRulesTest(unittest.TestCase):
     """The owner's rules of 01.12.2026 (1.493): gold, bitcoin, ethereum and silver through their ETF (his levels the
     underlying's, mapped by the beta), shorts of those four, always a 5% trailing stop, and New York's sessions: a
@@ -10056,6 +10074,7 @@ class MentorSafetyTest(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+@gold_on_gld
 class MentorRealDaysTest(unittest.TestCase):
     """1.510: his real messages of 03-04.12.2026 (Vienna 20:25 to 09:51, their real times), and the chaos review's rules.
     The gold long's market entry refused by IBKR ("Error 328"); his cancel five minutes after a short that waited for
@@ -10640,6 +10659,7 @@ class MentorVideoTest(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+@gold_on_gld
 class Mentor1516Test(unittest.TestCase):
     """1.516 (the owner's yes, 06.12.2026): his post announcing a video or a live session is information. "סרטון ממוקד
     נטו על ביטקוין..." of 06.12 14:03 was "unclear" BITX, and its mail carried "כניסה לונג / כניסה שורט"."""
@@ -10663,6 +10683,7 @@ class Mentor1516Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+@gold_on_gld
 class Mentor1522Test(unittest.TestCase):
     """1.522 (the owner, 06.12.2026): a trade is always $6,000; S&P, Dow, Russell and oil through their fund, long and
     short as the others; his clear stop moved by itself, at IBKR too, only ever closer than where it trails."""
@@ -10849,6 +10870,7 @@ class Mentor1522Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+@gold_on_gld
 class Mentor1520Test(unittest.TestCase):
     """1.520 (the owner, 06.12.2026: "enter by his exact signal; his stop, points, a price or a percent, only trailing"):
     his side only from his own word, his assets only as words, "סטופ 7%" a percent, the trailing stop from his stop."""
@@ -10982,6 +11004,78 @@ class Mentor1520Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+class Mentor1579Test(unittest.TestCase):
+    """1.579 (the owner, 14.12.2026: "the mentor's gold, long or short: through GDX, not GLD"): a new gold lot in GDX; a lot
+    of his still in GLD is closed in GLD, and gold stays in GLD while one is (never left behind)."""
+
+    Gateway = MentorSignalsTest.Gateway
+    _setup = MentorRulesTest._setup
+    _proxy_prices = MentorRulesTest._proxy_prices
+    _closes = staticmethod(MentorRulesTest._closes)
+    _fill_all = MentorRulesTest._fill_all
+    _rec = staticmethod(MentorSafetyTest._rec)
+
+    def test_gold_through_gdx(self):
+        from polybot import mentor as M
+        self.assertEqual((M.parse("זהב לונג כניסה מיידית")["symbol"], M.parse("זהב שורט כניסה מיידית")["symbol"]), ("GDX", "GDX"))
+        self.assertEqual((M.proxy_of("GDX"), M.proxy_of("GLD"), M.proxy_of("IONQ")), (("GC=F", 1.5), ("GC=F", 1.0), None))
+        self.assertEqual(M.Mentor.FLOOR["GDX"], 0.7)
+        self.assertEqual(M.UNDER_LIVE["GC=F"], "GLD")  # (gold's live price is still read from GLD, the closest to it)
+
+    def _gold(self, A, gw, t, gdx=76.0, gld=385.0):
+        for sym, px in (("GLD", gld), ("GDX", gdx)):
+            gw.prices[sym], gw.book[sym] = px, (round(px - 0.02, 2), round(px + 0.02, 2))
+            A.quotes[sym] = {"price": px, "ts": t, "bars": [], "source": "ibkr"}
+
+    def test_a_gld_lot_closes_in_gld_then_gold_goes_gdx(self):
+        from unittest import mock
+        from polybot import mentor as M
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = self._setup(tmp)
+            self._proxy_prices(A, {"GC=F": 4200.0}, beta=1.0, now=t0)
+            A.mentor.fetch_at = lambda sym, ts: 385.0
+            self._gold(A, gw, t0)
+            A.mentor.measure_ratio("GC=F", t0)
+            with mock.patch.dict(M.PROXIES, {"GOLD": ("GLD", "GC=F", 1.0)}):  # (opened before 1.579: in GLD)
+                s = A.mentor.receive("זהב שורט כניסה מיידית", "Raz Gamliel", now=t0, run=False)
+                self.assertEqual(A.mentor.execute(s["id"], t0)["status"], "done")
+            self._fill_all(A, gw, t0 + 30)
+            self.assertEqual(self._rec(A, "GLD")["side"], "short")
+            gw.held = {"GLD": (-float(self._rec(A, "GLD")["filled"]), 385.0)}
+            # (now: gold in GLD while his GLD lot is in; an add goes with it)
+            self._gold(A, gw, t0 + 60)
+            s = A.mentor.receive("זהב שורט הוספה כניסה מיידית", "Raz Gamliel", now=t0 + 60, run=False)
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["symbol"], "GLD")
+            # (his exit closes what is in GLD)
+            s = A.mentor.receive("זהב יש לסגור", "Raz Gamliel", now=t0 + 90, run=False)
+            sig = A.mentor._state()["signals"][s["id"]]
+            self.assertEqual(sig["symbol"], "GLD")
+            s = A.mentor.execute(s["id"], t0 + 90)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            self.assertTrue([m for m in gw.markets + gw.limits if m[0] == "GLD" and m[1] == "BUY"])
+            # (nothing of his left in GLD: his next gold goes GDX)
+            st = A._get("ibkr")
+            for o in st["orders"].values():
+                if o["symbol"] == "GLD":
+                    o["status"] = "closed"
+            A._set("ibkr", st)
+            sigs = A.mentor._state()
+            for x in sigs["signals"].values():
+                if x.get("symbol") == "GLD" and x.get("status") in ("armed", "queued", "go", "running"):
+                    x["status"] = "skipped"
+            A.mentor._save(sigs)
+            gw.held = {}
+            self._gold(A, gw, t0 + 120)
+            s = A.mentor.receive("זהב לונג כניסה מיידית", "Raz Gamliel", now=t0 + 120, run=False)
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["symbol"], "GDX")
+            s = A.mentor.execute(s["id"], t0 + 120)
+            self.assertEqual(s["status"], "done", s.get("why"))
+            self._fill_all(A, gw, t0 + 150)
+            o = self._rec(A, "GDX")
+            self.assertEqual((o["side"], (o.get("proxy") or {}).get("of")), ("long", "GOLD"))
+
+
+@gold_on_gld
 class Mentor1512Test(unittest.TestCase):
     """1.512 (the owner, 04.12.2026: "100% what the mentor says, as fast as possible"): gold through GLD and NASDAQ through
     TQQQ on their live funds' prices, his stop honoured (IBKR's 5% trailing kept as the net), his stop moved by the
@@ -21972,6 +22066,7 @@ class MentorReplay:
         return self.rows
 
 
+@gold_on_gld
 class Mentor1527Test(unittest.TestCase):
     """1.527 (the owner, 09.12.2026: "do exactly what he says, at once, never wait for me"): exits, reduces, stop moves and
     cancels never open; his pending orders arm, never at the market; his gold on his basis (spot, CARRY under GC=F); a
@@ -22265,6 +22360,7 @@ class Mentor1527Test(unittest.TestCase):
         self.assertEqual(len(sent), 1)  # (quiet hours, his messages' mails off: at once all the same)
 
 
+@gold_on_gld
 class Mentor1527ChaosTest(unittest.TestCase):
     """1.527, the chaos review's fixes (B1-B7, M1-M6): an exit / a stop naming two instruments on two lines, his template
     with an exit's words, a conditional "stop hit", his lots ours skipped, a lot count read as a level, a level outside
@@ -22651,6 +22747,7 @@ class Mentor1527ChaosTest(unittest.TestCase):
             self.assertEqual(B._state()["exits"], {})
 
 
+@gold_on_gld
 class Mentor1530Test(unittest.TestCase):
     """1.530 (the owner's yes, items B, C and D): an exit / a reduce with a question, both sides, "חוץ מ", a condition with
     no price, "הייתי": not understood, only mailed; his report of yesterday: information, his "IONQ יצאתי" of now still his
@@ -23241,6 +23338,7 @@ class MentorRelayTest(unittest.TestCase):
             self.assertEqual(sent[0][0], "📵 הממסר שותק")
 
 
+@gold_on_gld
 class Mentor1532Test(unittest.TestCase):
     """1.532, two of tonight's real messages: a side of an entry he announces never binds to the exit ("זהב יש לסגור,
     מפרסם טריגר לכניסה לשורט": all of his gold out), and a reduce of his last / first / N lots is of those only, said so."""
@@ -23378,6 +23476,7 @@ class Mentor1532Test(unittest.TestCase):
             self.assertIn("מהעסקה האחרונה", s["what"])
 
 
+@gold_on_gld
 class MentorLotsBatteryTest(unittest.TestCase):
     """1.532 (the owner: "the system must count and know which of his orders or entries he means"): 112 phrasings of his
     lots in his style (tests/mentor_lots_battery.json), each labelled with the exact lots of his it means against one book
