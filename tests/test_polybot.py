@@ -734,6 +734,10 @@ class WatchdogTest(unittest.TestCase):
 
 class NotifyTest(unittest.TestCase):
     def setUp(self):
+        # (1.573: these test the old mails, kept dormant behind the mail center: without it)
+        _p = _mock.patch("polybot.mail_center.MailCenter", lambda n: None)
+        _p.start()
+        self.addCleanup(_p.stop)
         from unittest import mock
         self.tmp = tempfile.TemporaryDirectory()
         self.sent = []
@@ -926,6 +930,12 @@ class NotifyTest(unittest.TestCase):
 
 
 class HealthTest(unittest.TestCase):
+    def setUp(self):
+        # (1.573: these test the old mails, kept dormant behind the mail center: without it)
+        _p = _mock.patch("polybot.mail_center.MailCenter", lambda n: None)
+        _p.start()
+        self.addCleanup(_p.stop)
+
     def test_report_and_book_cross_check(self):
         from unittest import mock
         import time as _time
@@ -2156,6 +2166,10 @@ class ProvenStrategyTest(unittest.TestCase):
     (never while real money trades crypto)."""
 
     def setUp(self):
+        # (1.573: these test the old mails, kept dormant behind the mail center: without it)
+        _p = _mock.patch("polybot.mail_center.MailCenter", lambda n: None)
+        _p.start()
+        self.addCleanup(_p.stop)
         self.tmp = tempfile.TemporaryDirectory()
         cfg = Config(assets=("btc",), db_path=os.path.join(self.tmp.name, "t.sqlite"), lab_assets=("btc",))
         self.engine = Engine(cfg, api=FakeApi(), env={"POLYMARKET_PRIVATE_KEY": "0x" + "1" * 64,
@@ -14875,6 +14889,12 @@ class TheFinalTest(unittest.TestCase):
 class SmartTest(unittest.TestCase):
     """החכמה (the owner, 31.10.2026): one strategy that reads its coin's market by itself, under real money's conditions."""
 
+    def setUp(self):
+        # (1.573: these test the old mails, kept dormant behind the mail center: without it)
+        _p = _mock.patch("polybot.mail_center.MailCenter", lambda n: None)
+        _p.start()
+        self.addCleanup(_p.stop)
+
     def _rows(self, informative, days=9, seed=3):
         import math
         import random
@@ -15926,6 +15946,11 @@ class WatchdogTest(unittest.TestCase):
             n.configured = lambda: True
             n.settings = lambda: {"email": "a@b.c", "problems": True}
             n._safe_send = lambda subject, body, *a: sent.append(subject)
+            # (1.573: an urgent alert of the mail center: off unless the owner turns it on)
+            self.assertFalse(W.report())
+            self.assertEqual(sent, [])
+            engine.store.set_setting("watchdog_last", json.dumps({"ts": time.time(), "why": ["x"], "told": False}))
+            n.center.update({"alerts": True})
             self.assertTrue(W.report())
             self.assertFalse(W.report())
             self.assertEqual(len(sent), 1)
@@ -16069,6 +16094,12 @@ class TimersThatTradingNeedsTest(unittest.TestCase):
 
 class AuditFixesTest(unittest.TestCase):
     """07.11.2026, the full audit: each fix, as the owner would meet it."""
+
+    def setUp(self):
+        # (1.573: these test the old mails, kept dormant behind the mail center: without it)
+        _p = _mock.patch("polybot.mail_center.MailCenter", lambda n: None)
+        _p.start()
+        self.addCleanup(_p.stop)
 
     def _notify(self):
         T = NotifyTest("setUp")
@@ -25894,3 +25925,167 @@ class PolymarketV2BalanceTest(unittest.TestCase):
         t._client = lambda: C()
         self.assertAlmostEqual(t.token_balance(v2), 6.849314)
         self.assertEqual(asked, ["CONDITIONAL-V2"])
+
+
+class MailCenterTest(unittest.TestCase):
+    """(1.573) The owner, 14.12.2026: only a mail when the mentor's trade comes in (his message under it), one when a
+    Deribit position is entered, and one daily summary at 22:15 Vienna; every other mail is no longer sent."""
+
+    def _setup(self, tmp):
+        from polybot.atlas_mail import AtlasMail
+        A, eq = AtlasTest._atlas(AtlasTest(), tmp)
+        engine = Engine(Config(assets=("btc",), db_path=os.path.join(tmp, "p.sqlite")), api=FakeApi(),
+                        env={"SMTP_USER": "bot@gmail.com", "SMTP_PASSWORD": "x"}, streaming=False, with_lab=False)
+        n = engine.notifier
+        n.update(email="owner@example.com")
+        n.atlas_mail = AtlasMail(n, A)
+        sent = []
+
+        class SMTP:
+            def __init__(self, *a, **k):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def starttls(self):
+                pass
+
+            def login(self, *a):
+                pass
+
+            def send_message(self, msg):
+                body = next((p.get_content() for p in msg.walk() if p.get_content_type() == "text/html"), "")
+                sent.append((str(msg["Subject"]), body))
+        patch = _mock.patch("polybot.notify.smtplib.SMTP", SMTP)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return A, n, sent, engine
+
+    def _mentor_trade(self):
+        return {"id": "mentor:NVDA:1", "strategy": "mentor", "symbol": "NVDA", "day": "2026-12-14", "entry": 100.0, "stop": 96.0,
+                "stop0": 96.0, "target": 112.0, "shares": 10, "risk_usd": 40.0, "side": "long",
+                "mentor_text": "NVDA long here, stop 96", "mentor_sig": "s1"}
+
+    def test_only_the_centers_mails_go_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            self.assertIsNotNone(n.center)
+            self.assertEqual(n.center.settings(), {"mentor_entry": True, "deribit_entry": True, "daily": True,
+                                                   "daily_time": "22:15", "alerts": False})
+            n.send("old mail", "<p>x</p>")  # (any mail outside the center: dropped)
+            n.alert("🛑 Neon kill switch", "<p>x</p>")  # (an urgent alert: off by default)
+            self.assertEqual(sent, [])
+            n.center.update({"alerts": True})
+            n.alert("🛑 Neon kill switch", "<p>x</p>")
+            self.assertEqual([x[0] for x in sent], ["🛑 Neon kill switch"])
+            n.send_test()  # (the owner's own button)
+            self.assertEqual(len(sent), 2)
+            with self.assertRaises(ValueError):
+                n.center.update({"daily_time": "25:00"})
+            engine.store.close()
+
+    def test_the_mentors_entry_is_mailed_with_his_message_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            n.center._daily = lambda *a: None
+            now = time.time()
+            other = dict(self._mentor_trade(), id="pullback:MSFT:1", strategy="pullback", symbol="MSFT", mentor_text=None)
+            A.queue_mails("live", [self._mentor_trade(), other], [], now=now)
+            A.queue_mails("sim", [dict(other, id="pullback:AAPL:1", symbol="AAPL")], [dict(other, pnl=50.0, exit=105.0)], now=now)
+            A._set("mentor_mails", [{"id": "s1", "ts": now, "text": "NVDA long here"}, {"id": "s2", "ts": now, "text": "wait", "choices": [["yes", "כן"]]}])
+            n.tick(now + 1)
+            self.assertEqual(len(sent), 1, [x[0] for x in sent])
+            self.assertIn("NVDA", sent[0][0])
+            self.assertIn("ההודעה המלאה של המנטור", sent[0][1])
+            self.assertIn("NVDA long here, stop 96", sent[0][1])
+            self.assertEqual(A.peek_mails(), [])
+            self.assertEqual(A._get("mentor_mails"), [])
+            st = A.mail_status()
+            self.assertTrue(st["mentor:NVDA:1"]["open"]["ok"])
+            self.assertFalse(st["pullback:MSFT:1"]["open"]["ok"])
+            # switched off: none
+            n.center.update({"mentor_entry": False})
+            A.queue_mails("live", [dict(self._mentor_trade(), id="mentor:NVDA:2")], [], now=now)
+            n.tick(now + 2)
+            self.assertEqual(len(sent), 1)
+            engine.store.close()
+
+    def _deribit(self, rows):
+        class D:
+            def __init__(self):
+                self.rows = rows
+
+            def _read(self, sql, args=()):
+                if "MAX(id)" in sql:
+                    return [(max((r[0] for r in self.rows), default=0),)]
+                return [r for r in self.rows if r[0] > args[0]]
+
+            def settings(self):
+                return {"live": True, "stake": 5.0, "budget": 100.0, "per_expiry": 20.0, "per_hour": 30.0, "off_why": None}
+
+            def realised(self):
+                return 1.38
+
+            def open_cost(self, *a):
+                return 5.0
+
+            def view(self, now):
+                o = {"id": 3, "cur": "BTC", "strike": 46000.0, "expiry": now + 2 * 86400 + 3 * 3600, "side": "yes", "shares": 10.0,
+                     "paid": 5.0, "mark": {"pnl": 1.5, "sell_now": 1.2, "value": 6.5}, "decided": None}
+                return {"settings": self.settings(), "cash": 534.0, "open": [o],
+                        "orders": [{"status": "filled", "ts": now - 60}],
+                        "summary": {"realised": 7.5, "budget_used": 5.0, "settled": 13, "wins": 10, "filled": 14}}
+        return D()
+
+    def test_each_deribit_position_entered_is_mailed_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            n.center._daily = lambda *a: None
+            now = time.time()
+            row = lambda i, st: (i, now, "BTC", 46000.0, now + 86400, "yes", 0.5, 0.55, 0.05, 10.0 if st == "filled" else 0.0,
+                                 5.0 if st == "filled" else 0.0, st)
+            D = self._deribit([row(1, "filled")])
+            engine.papertests = types.SimpleNamespace(deribit=D)
+            n.tick(now)
+            self.assertEqual(sent, [])  # (the first time: from now on, not the ones before)
+            D.rows += [row(2, "skipped"), row(3, "filled")]
+            n.tick(now + 1)
+            self.assertEqual(len(sent), 1)
+            self.assertIn("🐸 דרביט: נכנסה פוזיציה", sent[0][0])
+            self.assertIn("ביטקוין מעל $46,000", sent[0][0])
+            for x in ("שילמנו", "אם ננצח", "+$5.00", "55%"):
+                self.assertIn(x, sent[0][1], x)
+            n.tick(now + 2)
+            self.assertEqual(len(sent), 1)
+            engine.store.close()
+
+    def test_the_daily_summary_goes_once_at_its_time_in_vienna(self):
+        from zoneinfo import ZoneInfo
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            engine.papertests = types.SimpleNamespace(deribit=self._deribit([]))
+            engine.fairbot = types.SimpleNamespace(state=lambda now: {
+                "mode": "paper", "kill_switch": False, "active_markets": 12, "today": {"pnl": 3.26, "realized": -0.06},
+                "total_pnl": -0.45, "equity": 599.55, "closed": 118, "win_rate": 0.47, "live_equiv": {"pnl": 12.28, "today": 4.81},
+                "gate": {"verdict": "collecting", "checks": [{"k": "days", "ok": False, "v": 3.01}]},
+                "markouts": {"Maker BUY": {"mean_1h": -0.6}}})
+            V = ZoneInfo("Europe/Vienna")
+            day = dt.datetime.now(V).date()
+            at = lambda h, m: dt.datetime.combine(day, dt.time(h, m), V).timestamp()
+            n.store.set_setting("mail_center_daily_day", (day - dt.timedelta(days=1)).isoformat())
+            n.tick(at(22, 14))
+            self.assertEqual(sent, [])
+            n.tick(at(22, 16))
+            self.assertEqual(len(sent), 1)
+            subject, body = sent[0]
+            self.assertIn("📊 הסיכום היומי", subject)
+            for x in ("החשבון הידני שלי", "המנטור", "דרביט", "FairBot", "רווח כולל מההתחלה", "+$7.50",
+                      "2 ימים 3 שע'", "+$1.50", "אם כל הפתוחות ינצחו", "+$5.00", "שער המעבר", "+$12.28"):
+                self.assertIn(x, body, x)
+            n.tick(at(22, 30))
+            self.assertEqual(len(sent), 1)
+            engine.store.close()

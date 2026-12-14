@@ -1,8 +1,22 @@
 # Polybot: where things stand
 
-Last updated 11.12.2026, at version 1.572. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.573. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.573 (14.12.2026): the mails reset: only the owner's four kinds (mail_center.py)
+- The owner: "a lot of what we once did is gone: reset the mails, the sending and the settings". Now only:
+  1. 🎓 the mentor's entry in the real account: the trade's card (price, stop, target, size, risk, chart) and his full
+     message under it (Atlas's live open mail, the mentor's lots only);
+  2. 🐸 each Deribit position entered (a filled row of drb_live): what, paid, if it wins, when decided, Deribit's chance;
+  3. 📊 one daily summary at 22:15 Vienna, every day: the owner's manual book in IBKR, the mentor's, Deribit (positions,
+     P&L since the start, each open one's time left and P&L now, what can still come in if all win) and FairBot;
+  4. 🚨 urgent alerts, OFF unless the owner turns them on (a mentor message waiting for his decision, IBKR order
+     failures, the relay's alarm, the server stuck / watchdog, Neon's kill switch). Asked the owner whether to turn on.
+- Everything else (Polymarket's trade mails and daily summary, its lab, Atlas's sim / own trades and summaries, the
+  mentor's messages and videos, the research's cost, AI scans) is no longer sent: what it queues is marked handled.
+  Notifier.send drops any mail not sent inside notifier.allow(kind); the old code is kept dormant (tests run it with
+  the center off). Settings: one card, Settings › התראות במייל (/api/mail/settings); Atlas's card points there.
 
 ## 1.572 (12.12.2026): the Deribit pilot's three safety rules (the owner's yes, after the research)
 - The research on the live data (an analyst and the chaos researcher, 12.12.2026): no edge shown at tradable size (all

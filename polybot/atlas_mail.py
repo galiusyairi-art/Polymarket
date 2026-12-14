@@ -776,6 +776,10 @@ class AtlasMail:
         return '<div style="margin-top:4px">' + "".join(out) + '</div>'
 
     def send_test(self):
+        with self.n.allow("manual"):
+            self._send_test()
+
+    def _send_test(self):
         self.n.send("בדיקה: ההתראות של אטלס עובדות",
                     shell("ההתראות עובדות ✓", "<p>מעכשיו יגיעו לכאן מיילים על כל טרייד של אטלס שנפתח ונסגר, וסיכום יומי.</p>", self.n.url))
 
@@ -784,7 +788,8 @@ class AtlasMail:
             raise ValueError("אין כתובת מייל או ששרת המייל לא מוגדר")
         if mode == "live" and not self.atlas.live_book(time.time()):
             raise ValueError("אין מסחר בכסף אמיתי פעיל באטלס: אין סיכום של החשבון האמיתי")
-        self.n.send(*self.daily_mail(time.time(), mode))
+        with self.n.allow("manual"):
+            self.n.send(*self.daily_mail(time.time(), mode))
         self.daily_sent = time.time()
 
     def resend(self, trade_id, kind):
@@ -799,7 +804,8 @@ class AtlasMail:
         if kind == "close" and t in (book.get("open") or []):
             raise ValueError("העסקה עוד פתוחה: מייל הסגירה יוצא כשהיא נסגרת")
         t = {**t, "day": t.get("day") or t.get("in")}
-        ok, why = self.n._attempt(lambda: (self.mail_opened if kind == "open" else self.mail_closed)([t], "sim"), f"atlas resend {kind}")
+        with self.n.allow("manual"):
+            ok, why = self.n._attempt(lambda: (self.mail_opened if kind == "open" else self.mail_closed)([t], "sim"), f"atlas resend {kind}")
         self.atlas.record_mail([t], kind, ok, why)
         if not ok:
             raise ValueError("לא נשלח: " + str(why))

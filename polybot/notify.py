@@ -20,6 +20,7 @@ import re
 import smtplib
 import threading
 import time
+from contextlib import contextmanager
 from email.message import EmailMessage
 from email.utils import make_msgid
 from zoneinfo import ZoneInfo
@@ -256,6 +257,9 @@ class Notifier:
         self._problem_mailed = False
         self._batch = {}  # trade-mail kind -> the batch waiting for things to go quiet
         self.atlas_mail = None  # Atlas's mails (atlas_mail.py), set by the engine: they ride this loop and server
+        # (1.573) the mail center (mail_center.py), set by the engine: with it, only the mails it sends go out
+        self.center = None
+        self._door = threading.local()
         if self.store.get_setting("notify_initialized") is None:
             # First start: everything already in the database counts as handled.
             self.store._x("UPDATE bets SET notified = 3")
@@ -325,12 +329,32 @@ class Notifier:
             f"SELECT COALESCE(SUM(notified & {OPENED} = 0), 0), COALESCE(SUM(notified & {CLOSED} = 0 AND pnl IS NOT NULL), 0)"
             " FROM bets WHERE mode = 'live' AND status = 'filled'")[0]
         return dict(self.settings(), configured=self.configured(), sender=self.sender,
+                    center=self.center.status() if self.center is not None else None,
                     last_error=self.last_error, last_sent=self.last_sent, last_trade_mail=self.last_trade_mail,
                     daily_time=self.cfg.daily_email_time, last_tick=self.last_tick, quiet_now=self.in_quiet_hours(time.time()),
                     live_waiting={"open": waiting[0], "close": waiting[1]})
 
     # Sending
+    @contextmanager
+    def allow(self, kind):
+        """(1.573) The door for one kind of mail (mail_center.py): with the center on, a mail sent outside it is dropped.
+        kind None: the door stays shut."""
+        was = getattr(self._door, "kind", None)
+        self._door.kind = kind if kind else was
+        try:
+            yield
+        finally:
+            self._door.kind = was
+
+    def alerts_on(self):
+        """The center's urgent alerts (off unless the owner turned them on); without the center, as before."""
+        return self.center is None or bool(self.center.settings().get("alerts"))
+
     def send(self, subject, html_body, images=()):
+        if self.center is not None and not getattr(self._door, "kind", None):
+            self.dropped = getattr(self, "dropped", 0) + 1
+            log.info("Mail not sent (the owner's mails are only the mail center's): %s", subject)
+            return
         to = self.settings()["email"]
         if not (self.configured() and to):
             raise ValueError("אין כתובת מייל או ששרת המייל לא מוגדר")
@@ -356,9 +380,14 @@ class Notifier:
     def alert(self, subject, body):
         """(1.534) A high-priority mail of a strategy of its own (💠 Neon's kill switch, its move to real money, a merge that
         failed): sent at once, whatever the quiet hours; the dashboard's link in it."""
-        self.send(subject, _shell(subject, body, self.url, subject))
+        with self.allow("alert" if self.alerts_on() else None):
+            self.send(subject, _shell(subject, body, self.url, subject))
 
     def send_test(self):
+        with self.allow("manual"):
+            self._send_test()
+
+    def _send_test(self):
         self.send("בדיקה: התראות בוט פולימרקט עובדות",
                   _shell("ההתראות עובדות ✓", "<p>מעכשיו יגיעו לכאן מיילים על טריידים שנפתחים ונסגרים, וסיכום יומי.</p>",
                          self.url))
@@ -374,6 +403,10 @@ class Notifier:
             raise
 
     def _tick(self, now):
+        if self.center is not None:  # (1.573: only the mail center's mails)
+            s = self.settings()
+            self.center.tick(now, self.configured() and bool(s["email"]))
+            return
         mode = self.engine.mode()  # (the approval mode is the simulation's view: its mails too)
         s, can = self.settings(), self.configured() and bool(self.settings()["email"])
         # Real money's trades are always mailed (also when it was switched off since: a restart,
@@ -484,8 +517,9 @@ class Notifier:
         bet, mode = rows[0], rows[0]["mode"]
         if kind == "close" and bet["pnl"] is None:
             raise ValueError("העסקה עוד לא הוכרעה: מייל הסגירה יוצא אחרי ההכרעה")
-        ok, why = self._attempt(lambda: self._mail_opened(rows, mode, time.time()) if kind == "open"
-                                else self._mail_closed(rows, mode), f"resend {kind}")
+        with self.allow("manual"):
+            ok, why = self._attempt(lambda: self._mail_opened(rows, mode, time.time()) if kind == "open"
+                                    else self._mail_closed(rows, mode), f"resend {kind}")
         self._record(rows, kind, ok, why)
         if not ok:
             raise ValueError("לא נשלח: " + str(why))
@@ -612,7 +646,7 @@ class Notifier:
             self.store.set_setting("smart_fail_mailed", "")
             return
         s = self.settings()
-        if not (self.configured() and s["email"] and s["problems"]):
+        if not (self.configured() and s["email"] and (s["problems"] if self.center is None else self.alerts_on())):
             return
         if ok_ts and time.time() - ok_ts < self.SMART_QUIET:
             return
@@ -620,7 +654,8 @@ class Notifier:
             return
         self.store.set_setting("smart_fail_mailed", "1")
         since = f"כבר {int((time.time() - ok_ts) // 3600)} שעות" if ok_ts else "מאז ההפעלה"
-        self._safe_send("🧠 החכמה: הבדיקה שלה לא מצליחה " + since, _shell(
+        with self.allow("alert"):
+            self._safe_send("🧠 החכמה: הבדיקה שלה לא מצליחה " + since, _shell(
             "🧠 הבדיקה של החכמה לא מצליחה", f"<p>הבדיקה לא הצליחה {since} ({fails} ניסיונות ברצף): {html.escape(error or '')}</p>"
             "<p>המערכת ממשיכה לסחור: החכמה סוחרת לפי הבדיקה האחרונה שהצליחה, ובשוק שאין לו בדיקה כזו היא לא נכנסת. "
             "לא יגיעו עוד מיילים על זה עד שהבדיקה תצליח ותיכשל שוב לאורך זמן.</p>", self.url))
@@ -837,6 +872,8 @@ class Notifier:
         """The settings page's "send a summary now": today's summary, sent immediately."""
         if not (self.configured() and self.settings()["email"]):
             raise ValueError("אין כתובת מייל או ששרת המייל לא מוגדר")
+        if self.center is not None:
+            return self.center.send_daily_now()
         self.send(*self.daily_mail(time.time()))
 
     def trades_table(self, db, mode, since):

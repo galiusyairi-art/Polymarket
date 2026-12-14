@@ -144,13 +144,14 @@ class Watchdog:
         n = getattr(self.engine, "notifier", None)
         try:
             s = n.settings()
-            if not (n.configured() and s["email"] and s["problems"]):
+            if not (n.configured() and s["email"] and (s["problems"] if n.center is None else n.alerts_on())):
                 return False
             from .notify import _shell
             import html
             when = time.strftime("%H:%M", time.localtime(last["ts"]))
             items = "".join(f"<li>{html.escape(p)}</li>" for p in last.get("why") or [])
-            n._safe_send("🐕 הבוט נתקע והופעל מחדש לבד", _shell(
+            with n.allow("alert"):
+                n._safe_send("🐕 הבוט נתקע והופעל מחדש לבד", _shell(
                 "🐕 הבוט נתקע והופעל מחדש לבד", f"<p>ב-{when} השומר ראה שלוש פעמים ברצף שהבוט לא עונה:</p><ul>{items}</ul>"
                 "<p>הוא הפעיל את הבוט מחדש, והבוט חזר לעבוד. אין צורך לעשות כלום. אם זה חוזר, כדאי לספר לי.</p>", n.url))
             return True

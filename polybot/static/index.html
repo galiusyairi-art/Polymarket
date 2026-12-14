@@ -2390,49 +2390,7 @@ html.atlas-on .tk-fab { display: block; }
         <div class="eq-actions"><button class="btn primary" id="aset-save">שמור</button><span class="muted" id="aset-note"></span></div></div>
       <div class="card section"><h2>🧩 ניהול אסטרטגיות: איפה כל אחת רצה</h2><div class="table-wrap" id="aset-strats"></div></div>
       <div class="card section" id="am-card"><h2>📧 התראות במייל</h2>
-        <p class="muted a-sub" id="am-status">טוען…</p>
-        <label class="field" style="max-width:420px">כתובת מייל <small class="muted">(אותה כתובת כמו בבוט פולימרקט)</small><input type="email" id="am-email" dir="ltr" placeholder="you@example.com"></label>
-        <div class="subtabs" style="margin:10px 0 12px"><button class="subtab on" data-am-tab="live">💵 מסחר חי</button><button class="subtab" data-am-tab="sim">🧪 מסחר סימולציה</button></div>
-        <div class="am-panel" data-am-panel="live">
-          <p class="help" style="margin:0 0 10px">המיילים של הטריידים שנכנסו באמת לחשבון באינטראקטיב (כשאטלס מחובר במסחר בכסף אמיתי). כל ההגדרות כאן חלות רק עליהם.</p>
-          <div class="grid g2">
-            <div class="fs"><h3>טריידים</h3><div class="options">
-              <label class="option"><input type="checkbox" data-am="open_live"><span><b>📈 פתיחה של טרייד</b><small>הכרטיס עם הגרף: מחיר הכניסה, הסטופ, היעד, וכמה אפשר להרוויח או להפסיד.</small></span></label>
-              <label class="option"><input type="checkbox" data-am="close_live"><span><b>✅❌ סגירה של טרייד</b><small>הרווח או ההפסד, ולמה יצא (יעד, סטופ, סטופ נגרר, זמן, ידני).</small></span></label></div>
-              <div class="limits" style="margin-top:10px">
-                <label class="field">מייל פתיחה כל<input type="number" data-am="open_every_live" min="1" max="100" step="1"><span class="help">טריידים. 1 = על כל טרייד.</span></label>
-                <label class="field">מייל סגירה כל<input type="number" data-am="close_every_live" min="1" max="100" step="1"><span class="help">טריידים.</span></label></div></div>
-            <div class="fs"><h3>סיכום יומי</h3><div class="options">
-              <label class="option"><input type="checkbox" data-am="daily_live"><span><b>📊 סיכום יומי · כסף אמיתי</b><small>כרטיסים: כמה נפתחו היום, כמה פתוחים עכשיו, P&L היום ו-P&L כולל; אחריהם טבלת הפוזיציות (כמו בדאשבורד) ומה נסגר היום. לפי אינטראקטיב.</small></span></label></div>
-              <label class="field" style="max-width:200px;margin-top:8px">בשעה<input type="time" data-am="daily_time_live"><span class="help">בימי מסחר (שני עד שישי). נופל בשעות השקטות: יוצא כשהן נגמרות.</span></label></div>
-            <div class="fs"><h3>המנטור</h3><div class="options">
-              <label class="option"><input type="checkbox" data-am="mentor_msgs"><span><b>🎓 כל הודעה של המנטור</b><small>ההודעה כמו שהוא כתב אותה בדיסקורד, ומתחתיה מה המערכת הבינה ועשתה (נשלח, ממתין למחיר, ממתין לאישורך, מידע). כמה הודעות ברצף יוצאות במייל אחד. בשעות השקטות הן מחכות ויוצאות יחד כשהן נגמרות.</small></span></label></div></div>
-          </div>
-          <div class="fs" style="margin-top:10px"><h3>שעות שקטות · כסף אמיתי</h3>
-            <label class="option"><input type="checkbox" data-am="quiet_live"><span><b>לא לשלוח מיילים של כסף אמיתי בשעות האלה</b><small>הטריידים נשמרים, וכשהשעות נגמרות מגיע מייל אחד שמסכם הכל. תקלות באינטראקטיב יוצאות מיד תמיד.</small></span></label>
-            <div class="limits" style="margin-top:10px"><label class="field">מהשעה<input type="time" data-am="quiet_from_live"></label><label class="field">עד השעה<input type="time" data-am="quiet_to_live"></label></div>
-            <p class="help am-state" data-am-state="live" style="margin:6px 0 0"></p></div>
-        </div>
-        <div class="am-panel hidden" data-am-panel="sim">
-          <p class="help" style="margin:0 0 10px">המיילים של הסימולציה. כל ההגדרות כאן חלות רק עליה, בלי קשר למסחר החי.</p>
-          <div class="grid g2">
-            <div class="fs"><h3>טריידים</h3><div class="options">
-              <label class="option"><input type="checkbox" data-am="open"><span><b>📈 פתיחה של טרייד</b><small>הכרטיס עם הגרף: מחיר הכניסה, הסטופ, היעד, וכמה אפשר להרוויח או להפסיד.</small></span></label>
-              <label class="option"><input type="checkbox" data-am="close"><span><b>✅❌ סגירה של טרייד</b><small>הרווח או ההפסד, ולמה יצא (יעד, סטופ, סטופ נגרר, זמן, ידני).</small></span></label></div>
-              <div class="limits" style="margin-top:10px">
-                <label class="field">מייל פתיחה כל<input type="number" data-am="open_every" min="1" max="100" step="1"><span class="help">טריידים. 1 = על כל טרייד.</span></label>
-                <label class="field">מייל סגירה כל<input type="number" data-am="close_every" min="1" max="100" step="1"><span class="help">טריידים.</span></label></div></div>
-            <div class="fs"><h3>סיכום יומי</h3><div class="options">
-              <label class="option"><input type="checkbox" data-am="daily"><span><b>📊 סיכום יומי · סימולציה</b><small>שווי התיק בסימולציה, היום, השבוע והחודש, הטריידים, הפתוחים, השוק ומה המוח למד. כשהכסף האמיתי פעיל באטלס הוא לא נשלח: רק הסיכום של הכסף האמיתי.</small></span></label></div>
-              <label class="field" style="max-width:200px;margin-top:8px">בשעה<input type="time" data-am="daily_time"><span class="help">בימי מסחר (שני עד שישי). נופל בשעות השקטות: יוצא כשהן נגמרות.</span></label></div>
-          </div>
-          <div class="fs" style="margin-top:10px"><h3>שעות שקטות · סימולציה</h3>
-            <label class="option"><input type="checkbox" data-am="quiet"><span><b>לא לשלוח מיילים של סימולציה בשעות האלה</b><small>הטריידים נשמרים, וכשהשעות נגמרות מגיע מייל אחד שמסכם הכל. תקלות באינטראקטיב יוצאות מיד תמיד.</small></span></label>
-            <div class="limits" style="margin-top:10px"><label class="field">מהשעה<input type="time" data-am="quiet_from"></label><label class="field">עד השעה<input type="time" data-am="quiet_to"></label></div>
-            <p class="help am-state" data-am-state="sim" style="margin:6px 0 0"></p></div>
-        </div>
-        <p class="help" style="margin:6px 0 12px">טריידים שקורים יחד (בתוך 30 שניות) מתאחדים למייל אחד, ומיילי פתיחה וסגירה אף פעם לא מתערבבים.</p>
-        <div class="eq-actions"><button class="btn primary" id="am-save">שמור</button><button class="btn" id="am-test">שלח מייל בדיקה</button><button class="btn" id="am-daily">שלח סיכום עכשיו (של הטאב הזה)</button><span class="muted" id="am-note"></span></div>
+        <p class="muted a-sub">כל המיילים מוגדרים עכשיו במקום אחד: בבוט הראשי, הגדרות ← התראות במייל. מאטלס יוצא רק מייל על כל עסקה של המנטור, והחשבון שלך והמנטור נמצאים בסיכום היומי.</p>
       </div>
       <div class="card section"><h2>🔁 פעולות</h2><div class="eq-actions">
         <button class="btn" id="aset-review">🎙️ צור סיכום של הפאנל עכשיו</button>
@@ -2829,57 +2787,30 @@ html.atlas-on .tk-fab { display: block; }
     </div>
     <div id="set-notify" class="hidden">
     <div class="card section" id="notify-card">
-      <h2>התראות במייל</h2>
-      <p class="lead">טריידים בסימולציה נשלחים כל עוד הכסף האמיתי כבוי. טריידים בכסף אמיתי נשלחים תמיד. לכל אחד הבחירות שלו.</p>
+      <h2>📬 התראות במייל</h2>
+      <p class="lead">כל המיילים במקום אחד. נשלחים רק הסוגים שכאן. כל השאר (טריידים של פולימרקט, אטלס, המעבדה, הודעות וסרטונים של המנטור) כבר לא נשלחים.</p>
       <div class="fs">
         <h3>לאן</h3>
         <label class="field" style="max-width:420px">כתובת מייל<input type="email" id="n-email" dir="ltr" placeholder="you@example.com"></label>
       </div>
-      <div class="grid g2">
       <div class="fs">
-        <h3>🧪 טריידים בסימולציה <small class="muted" style="font-weight:500">(כשהכסף האמיתי כבוי)</small></h3>
+        <h3>מה נשלח</h3>
         <div class="options">
-          <label class="option"><input type="checkbox" id="n-open"><span><b>📈📉 פתיחה של טרייד</b><small>הכרטיס עם הגרף, הסיכוי, וכמה אפשר להרוויח או להפסיד.</small></span></label>
-          <label class="option"><input type="checkbox" id="n-close"><span><b>✅❌ סגירה של טרייד</b><small>הרווח או ההפסד כשהתוצאה ידועה.</small></span></label>
+          <label class="option"><input type="checkbox" data-mc="mentor_entry"><span><b>🎓 נכנסה עסקה של המנטור</b><small>מייל על כל כניסה של המנטור בחשבון האמיתי: כרטיס העסקה (מחיר, סטופ, יעד, גודל, סיכון, גרף) ומתחתיו ההודעה המלאה שלו.</small></span></label>
+          <label class="option"><input type="checkbox" data-mc="deribit_entry"><span><b>🐸 נכנסה פוזיציה בדרביט</b><small>מייל על כל פוזיציה שנקנתה: מה, כמה שילמנו, כמה נקבל אם ננצח, מתי מוכרע ומה הסיכוי לפי דרביט.</small></span></label>
+          <label class="option"><input type="checkbox" data-mc="daily"><span><b>📊 סיכום יומי אחד</b><small>החשבון הידני שלך, המנטור, דרביט (פוזיציות, רווח מההתחלה, זמן שנשאר ורווח עכשיו לכל פוזיציה, מה עוד יכול להיכנס) ו-FairBot.</small></span></label>
         </div>
-        <div class="limits" style="margin-top:10px">
-          <label class="field">מייל פתיחה כל<input type="number" id="n-open-every" min="1" max="100" step="1"><span class="help">טריידים. 1 = על כל טרייד; 5 = מייל אחד אחרי כל 5, עם סיכום. מה שנשאר בלי להשלים קבוצה נשלח אחרי יום.</span></label>
-          <label class="field">מייל סגירה כל<input type="number" id="n-close-every" min="1" max="100" step="1"><span class="help">טריידים.</span></label>
-        </div>
+        <label class="field" style="max-width:220px;margin-top:10px">שעת הסיכום (שעון וינה)<input type="time" data-mc="daily_time"><span class="help">כל יום, גם בסוף השבוע.</span></label>
       </div>
       <div class="fs">
-        <h3>💵 טריידים בכסף אמיתי <small class="muted" style="font-weight:500">(תמיד, גם אם הכסף האמיתי כבה בינתיים)</small></h3>
+        <h3>התראות דחופות <small class="muted" style="font-weight:500">(כבוי, אלא אם תדליק)</small></h3>
         <div class="options">
-          <label class="option"><input type="checkbox" id="n-open-live"><span><b>📈📉 פתיחה של טרייד</b><small>אותו כרטיס, עם "כסף אמיתי" בכותרת.</small></span></label>
-          <label class="option"><input type="checkbox" id="n-close-live"><span><b>✅❌ סגירה של טרייד</b><small>הרווח או ההפסד כשהתוצאה ידועה.</small></span></label>
+          <label class="option"><input type="checkbox" data-mc="alerts"><span><b>🚨 רק כשמשהו דורש אותך</b><small>הודעה של המנטור שמחכה לאישור שלך (תוקפה שעה), תקלה בשליחת הוראה לאינטראקטיב, התראת הממסר של הדיסקורד, השרת תקוע, ומתג העצירה של ניאון.</small></span></label>
         </div>
-        <div class="limits" style="margin-top:10px">
-          <label class="field">מייל פתיחה כל<input type="number" id="n-open-every-live" min="1" max="100" step="1"><span class="help">טריידים. 1 = על כל טרייד.</span></label>
-          <label class="field">מייל סגירה כל<input type="number" id="n-close-every-live" min="1" max="100" step="1"><span class="help">טריידים.</span></label>
-        </div>
-      </div>
-      </div>
-      <p class="help" style="margin:-4px 0 12px">טריידים שקורים יחד (בתוך 30 שניות) תמיד מתאחדים למייל אחד, ומיילי פתיחה וסגירה אף פעם לא מתערבבים.</p>
-      <div class="fs">
-        <h3>עוד מיילים</h3>
-        <div class="options">
-          <label class="option"><input type="checkbox" id="n-daily"><span><b>📊 סיכום יומי</b><small>ב-<span id="n-daily-time"></span>: כל הטריידים של היום, רווח והפסד, היתרה, ומה המערכת למדה.</small></span></label>
-          <label class="option"><input type="checkbox" id="n-lab"><span><b>🧪 אסטרטגיה הוכחה במעבדה</b><small>כשאסטרטגיה מרוויחה גם על הימורים חדשים, ואם היא נדחפה לסימולציה.</small></span></label>
-          <label class="option"><input type="checkbox" id="n-problems"><span><b>⚠️ תקלות</b><small>כשמשהו לא עובד יותר משתי דקות, ושוב כשזה חוזר לעבוד.</small></span></label>
-        </div>
-      </div>
-      <div class="fs">
-        <h3>שעות שקטות</h3>
-        <label class="option" style="max-width:520px"><input type="checkbox" id="n-quiet"><span><b>לא לשלוח מיילים בשעות האלה</b><small>כשהן נגמרות מגיע מייל אחד שמסכם הכל, ואז חוזרים לרגיל.</small></span></label>
-        <div class="limits" style="margin-top:10px; max-width:520px">
-          <label class="field">מהשעה<input type="time" id="n-quiet-from"></label>
-          <label class="field">עד השעה<input type="time" id="n-quiet-to"></label>
-        </div>
-        <label class="option" style="margin-top:10px; max-width:520px"><input type="checkbox" id="n-quiet-problems"><span><b>תקלות יישלחו גם בשעות השקטות</b><small>כשמשהו לא עובד, תדע גם באמצע הלילה.</small></span></label>
       </div>
       <div class="save-bar">
         <div class="main"><button class="btn primary" id="n-save">שמור</button></div>
-        <div class="side"><button class="btn" id="n-test">שלח מייל בדיקה</button><button class="btn" id="n-summary">שלח סיכום של היום עכשיו</button></div>
+        <div class="side"><button class="btn" id="n-test">שלח מייל בדיקה</button><button class="btn" id="n-summary">שלח את הסיכום היומי עכשיו</button></div>
       </div>
       <div class="note" id="n-status"></div>
     </div>
@@ -3861,50 +3792,36 @@ document.addEventListener("click", async (e) => {
 });
 
 let notifyFilled = false;
+const MC_NAMES = { mentor_entry: "מייל על כניסה של המנטור", deribit_entry: "מייל על פוזיציה בדרביט", daily: "סיכום יומי", daily_time: "שעת הסיכום", alerts: "התראות דחופות" };
 function renderNotify(s) {
   const N = s.notify; if (!N) return;
+  const C = N.center || {};
   if (!notifyFilled) {
-    $("n-email").value = N.email; $("n-open").checked = N.open; $("n-close").checked = N.close; $("n-daily").checked = N.daily; $("n-problems").checked = N.problems; $("n-lab").checked = N.lab;
-    $("n-open-every").value = N.open_every; $("n-close-every").value = N.close_every;
-    $("n-open-live").checked = N.open_live; $("n-close-live").checked = N.close_live;
-    $("n-open-every-live").value = N.open_every_live; $("n-close-every-live").value = N.close_every_live;
-    $("n-quiet").checked = N.quiet; $("n-quiet-from").value = N.quiet_from; $("n-quiet-to").value = N.quiet_to; $("n-quiet-problems").checked = N.quiet_problems;
+    $("n-email").value = N.email || "";
+    document.querySelectorAll("[data-mc]").forEach((el) => { const v = C[el.dataset.mc]; if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? ""; });
     notifyFilled = true;
   }
-  $("n-daily-time").textContent = ltr(N.daily_time);
   $("n-test").disabled = !N.configured || !N.email;
   let status;
   if (!N.configured) status = "שרת המייל עוד לא מוגדר בשרת (SMTP_USER ו-SMTP_PASSWORD ב-Fly.io ← Secrets). אחרי ההגדרה, הכפתורים יפעלו.";
   else if (!N.email) status = `שרת המייל מוגדר (נשלח מ-${N.sender}). נשאר רק להכניס כתובת ולשמור.`;
   else status = `מיילים יישלחו ל-${N.email}.` + (N.last_sent ? ` המייל האחרון נשלח ב-${clock(N.last_sent)}.` : "");
-  const TM = N.last_trade_mail;
-  if (TM) status += ` מייל טרייד אחרון: ${clock(TM.ts)} · ${TM.kind === "open" ? "פתיחה" : "סגירה"} · ${TM.mode === "live" ? "כסף אמיתי" : "סימולציה"} · ${TM.trades} טריידים${TM.sent ? "" : " (לא נשלח: ראה שגיאה)"}.`;
+  const K = { mentor_entry: "המנטור", deribit_entry: "דרביט", daily: "סיכום יומי", alert: "התראה דחופה" };
+  for (const [k, v] of Object.entries(C.last || {})) if (K[k]) status += ` ${K[k]}: ${clock(v.ts)}${v.ok ? "" : " (לא נשלח)"}.`;
+  if (C.daily_day) status += ` סיכום אחרון: ${C.daily_day}.`;
   if (N.last_error) status += ` שגיאה אחרונה: ${N.last_error}`;
   $("n-status").textContent = status;
 }
 $("n-save").addEventListener("click", async () => {
-  const B = { email: $("n-email").value, open: $("n-open").checked,
-    close: $("n-close").checked, daily: $("n-daily").checked, problems: $("n-problems").checked, lab: $("n-lab").checked,
-    open_every: Number($("n-open-every").value) || 1, close_every: Number($("n-close-every").value) || 1,
-    open_live: $("n-open-live").checked, close_live: $("n-close-live").checked,
-    open_every_live: Number($("n-open-every-live").value) || 1, close_every_live: Number($("n-close-every-live").value) || 1,
-    quiet: $("n-quiet").checked, quiet_from: $("n-quiet-from").value, quiet_to: $("n-quiet-to").value,
-    quiet_problems: $("n-quiet-problems").checked };
-  const N = state.notify || {}, every = (n) => (n > 1 ? `כל ${n} טריידים` : "כל טרייד");
-  const html = changesHtml([
-    ["כתובת מייל", `<span dir="ltr">${esc(N.email || "–")}</span>`, `<span dir="ltr">${esc(B.email || "–")}</span>`],
-    ["סימולציה: מייל על פתיחה", onOff(N.open), onOff(B.open)], ["סימולציה: מייל על סגירה", onOff(N.close), onOff(B.close)],
-    ["כסף אמיתי: מייל על פתיחה", onOff(N.open_live), onOff(B.open_live)], ["כסף אמיתי: מייל על סגירה", onOff(N.close_live), onOff(B.close_live)],
-    ["כסף אמיתי: מייל פתיחה", every(N.open_every_live), every(B.open_every_live)], ["כסף אמיתי: מייל סגירה", every(N.close_every_live), every(B.close_every_live)],
-    ["סיכום יומי", onOff(N.daily), onOff(B.daily)], ["מיילים על תקלות", onOff(N.problems), onOff(B.problems)], ["מייל כשאסטרטגיה הוכחה", onOff(N.lab), onOff(B.lab)],
-    ["סימולציה: מייל פתיחה", every(N.open_every), every(B.open_every)], ["סימולציה: מייל סגירה", every(N.close_every), every(B.close_every)],
-    ["שעות שקטות", onOff(N.quiet), onOff(B.quiet)],
-    ["שעות שקטות מ-", ltr(N.quiet_from || ""), ltr(B.quiet_from)], ["עד", ltr(N.quiet_to || ""), ltr(B.quiet_to)],
-    ["תקלות גם בשעות השקטות", onOff(N.quiet_problems), onOff(B.quiet_problems)],
-  ]);
+  const N = state.notify || {}, C = N.center || {}, changes = {};
+  document.querySelectorAll("[data-mc]").forEach((el) => { changes[el.dataset.mc] = el.type === "checkbox" ? el.checked : el.value; });
+  const email = $("n-email").value.trim();
+  const rows = [["כתובת מייל", `<span dir="ltr">${esc(N.email || "–")}</span>`, `<span dir="ltr">${esc(email || "–")}</span>`]];
+  for (const [k, v] of Object.entries(changes)) rows.push([MC_NAMES[k] || k, typeof v === "boolean" ? onOff(C[k]) : ltr(C[k] || ""), typeof v === "boolean" ? onOff(v) : ltr(v)]);
+  const html = changesHtml(rows);
   if (!html) { toast("לא שינית כלום"); return; }
   if (!(await confirmDialog("לשמור את הגדרות המייל?", html, { okText: "שמור" }))) return;
-  if (await post("/api/notify/settings", B)) { notifyFilled = false; toast("✓ הגדרות המייל נשמרו"); poll(); }
+  if (await post("/api/mail/settings", { email, changes })) { notifyFilled = false; toast("✓ הגדרות המייל נשמרו"); poll(); }
 });
 $("n-test").addEventListener("click", async () => {
   $("n-test").disabled = true;
@@ -10815,34 +10732,7 @@ $("aset-save").addEventListener("click", async () => {
   document.querySelectorAll("[data-aset-strat]").forEach((el) => { changes.strategies[el.dataset.asetStrat] = el.checked; });
   if (await post("/api/atlas/settings", { changes })) { asetDirty = false; toast("✓ ההגדרות נשמרו"); loadAtlas(); }
 });
-let amDirty = false;
-function renderAMail(A) {
-  const M = A.mail; if (!M) return;
-  setHtml($("am-status"), !M.configured ? "שרת המייל עוד לא מוגדר בשרת (SMTP_USER ו-SMTP_PASSWORD ב-Fly.io ← Secrets)."
-    : !M.email ? "שרת המייל מוגדר. נשאר להכניס כתובת ולשמור."
-    : `מיילים יישלחו ל-${esc(M.email)}.${M.last ? ` מייל טרייד אחרון: ${clock(M.last.ts)} · ${M.last.kind === "open" ? "פתיחה" : "סגירה"} · ${M.last.trades} טריידים${M.last.sent ? "" : " (לא נשלח)"}.` : ""}`
-      + (M.waiting.open || M.waiting.close ? ` ממתינים: ${M.waiting.open} פתיחות, ${M.waiting.close} סגירות.` : "") + (M.last_error ? ` <span class="neg">שגיאה אחרונה: ${esc(M.last_error)}</span>` : ""));
-  for (const mode of ["live", "sim"]) {
-    const B = (M.by_mode || {})[mode] || {}, el = document.querySelector(`[data-am-state="${mode}"]`);
-    if (el) el.textContent = (B.quiet_now ? "🌙 עכשיו בשעות השקטות: המיילים נשמרים ויוצאו בסיכום אחד כשהן נגמרות." : "")
-      + (B.open || B.close ? ` ממתינים: ${B.open} פתיחות, ${B.close} סגירות.` : "") + (B.daily_day ? ` סיכום יומי אחרון: ${B.daily_day}.` : "");
-  }
-  if (amDirty) return;
-  $("am-email").value = M.email || "";
-  document.querySelectorAll("[data-am]").forEach((el) => {
-    const v = M[el.dataset.am];
-    if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? "";
-  });
-}
-document.addEventListener("input", (e) => { if (e.target.closest("#am-card")) amDirty = true; });
-$("am-save").addEventListener("click", async () => {
-  const changes = {};
-  document.querySelectorAll("[data-am]").forEach((el) => { changes[el.dataset.am] = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value; });
-  if (atlas && atlas.mail && $("am-email").value.trim() !== (atlas.mail.email || "") && !(await post("/api/notify/settings", { email: $("am-email").value.trim() }))) return;
-  if (await post("/api/atlas/mail/settings", { changes })) { amDirty = false; toast("✓ ההתראות נשמרו"); loadAtlas(); }
-});
-$("am-test").addEventListener("click", async () => { if (await post("/api/atlas/mail/test", {})) toast("✓ מייל בדיקה נשלח"); });
-$("am-daily").addEventListener("click", async () => { if (await post("/api/atlas/mail/daily", { mode: amTab })) toast("✓ הסיכום נשלח"); });
+function renderAMail(A) {}  // (1.573: the mails are set in one place, the main settings' card)
 // The mails' two tabs: real money and the simulation, each its own settings (the owner, 28.10.2026).
 let amTab = "live";
 document.addEventListener("click", (e) => {

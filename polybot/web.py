@@ -925,6 +925,14 @@ def make_handler(engine, password=None):
                                            close_every_live=body.get("close_every_live"))
                     self._send(200, {"ok": True, "notify": engine.notifier.status()})
                     return
+                elif self.route == "/api/mail/settings":
+                    # (1.573: the mail center's four kinds, and the address)
+                    if body.get("email") is not None:
+                        engine.notifier.update(email=body.get("email"))
+                    if engine.notifier.center is not None:
+                        engine.notifier.center.update(body.get("changes") or {})
+                    self._send(200, {"ok": True, "notify": engine.notifier.status()})
+                    return
                 elif self.route == "/api/notify/resend":
                     self._send(200, engine.notifier.resend(body.get("id"), body.get("kind")))
                     return

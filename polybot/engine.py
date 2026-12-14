@@ -2640,6 +2640,8 @@ class Engine:
         from .notify import _shell
         self.aiscan = AIScan(self.papertests, mail=lambda subject, body: self.notifier.send(subject, _shell(subject, body, None, subject)))
         self.notifier.atlas_mail = AtlasMail(self.notifier, self.atlas)  # its mails, on the notifier's loop
+        from .mail_center import MailCenter
+        self.notifier.center = MailCenter(self.notifier)  # (1.573: only the owner's four kinds of mail; mail_center.py)
         self.papertests.arbx.mail = self.notifier.alert  # (1.534: 💠 Neon's kill switch and its move to real money, mailed)
         # (1.535: 💠 Neon, strategy 2: FairBot, the crypto threshold markets at their fair value; paper unless the owner
         #  switches it to real money; its own file)
