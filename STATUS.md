@@ -1,8 +1,13 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.580. The owner is in Vienna. Polymarket pays the
+Last updated 14.12.2026, at version 1.581. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.581 (14.12.2026): the radar's recent marks say how long ago each came (the owner's ask)
+- The feed's last column showed the timeframe ("1m") on every row; now it shows the mark's age, counted from its bar's
+  close (when it locked): 0s-59s counting each second, then 1m, 2m, 3m…, then 1h 5m, then 2d. The timeframe stays as
+  the column's tooltip. Ticked once a second by the big4 tab's loop, only while it is shown (only those few spans).
 
 ## 1.580 (14.12.2026): research, an automatic strategy on the radar's floors (1-minute): NO EDGE yet; a shadow card proposed
 - The owner's ask: enter at a floor's suspicion or the moment it locks, exit at a small profit (50-100 USD), many a day.

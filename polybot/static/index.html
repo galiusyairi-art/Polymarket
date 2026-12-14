@@ -1777,9 +1777,10 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-tip { position: absolute; pointer-events: none; z-index: 3; background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 8px; padding: 6px 9px; font: 12.5px/1.45 system-ui, sans-serif; white-space: nowrap; direction: ltr; }
 .rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
 .rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.rd-row { display: grid; grid-template-columns: 96px 58px 1fr 30px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
+.rd-row { display: grid; grid-template-columns: 96px 58px 1fr 62px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
 .rd-day { position: sticky; top: 0; z-index: 1; direction: rtl; font-weight: 700; font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--panel); padding: 8px 6px 4px; border-top: 2px solid var(--line); border-bottom: 1px solid var(--line); }
 .rd-day:first-child { border-top: 0; padding-top: 2px; }
+.rd-age { text-align: right; white-space: nowrap; }
 .rd-row:hover { background: var(--chip); } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
 @keyframes rdnew { from { background: color-mix(in srgb, var(--text) 22%, transparent); } to { background: transparent; } }
 /* (1.570) the watchlist's buttons, its dialogs, a new mark's blue glow, the trading mode */
@@ -5516,6 +5517,21 @@ function rdPing(side) {
     o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime + 0.4);
   } catch (e) {}
 }
+// (1.581, the owner: the feed's last column says how long ago the mark came, counted from its bar's close:
+//  the seconds up to 60, then 1m, 2m, 3m…; ticked every second by the big4 loop, only those few spans)
+const RD_TFS = { "1m": 60, "5m": 300, "1d": 86400 };
+function rdAt(ts, tf) { return ts + (RD_TFS[tf] || 0); }
+function rdAge(at) {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 + clockOffset - at));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60); if (m < 60) return m + "m";
+  const h = Math.floor(m / 60); if (h < 24) return h + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  return Math.floor(h / 24) + "d";
+}
+function rdAges() {
+  const box = $("rd-feed"); if (!box) return;
+  box.querySelectorAll("[data-rd-at]").forEach((e) => { const t = rdAge(+e.dataset.rdAt); if (e.textContent !== t) e.textContent = t; });
+}
 function rdFeed(fresh) {
   const rows = [];
   RD.charts.forEach((c) => c.signals.forEach((s) => rows.push({ s, sym: c.sym, tf: c.tf })));
@@ -5533,7 +5549,7 @@ function rdFeed(fresh) {
     lastDay = d;
     return `${head}<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}" data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
       <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
-      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted">${r.tf}</span></div>`; }).join("")
+      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted rd-age" title="${esc(r.tf)}" data-rd-at="${rdAt(r.s.ts, r.tf)}">${rdAge(rdAt(r.s.ts, r.tf))}</span></div>`; }).join("")
     : '<p class="muted">אין עדיין סימונים בטווח שעל המסך.</p>');
 }
 // ---- one chart on a canvas: the candles, the volume, the marks, a crosshair; drag to pan, the wheel or a pinch to zoom.
@@ -6140,7 +6156,7 @@ document.addEventListener("change", async (e) => {
 });
 window.addEventListener("resize", () => { if (atlasTab === "big4") { RD.syms.forEach((_, i) => rdDraw(i)); if (RD.tsym) rdDraw("T"); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && atlasTab === "big4") { if (RD.tsym) rtLoad(); else radarLoad(); } });
-setInterval(() => { if (atlasTab === "big4" && !document.hidden) rdBadge(); }, 1000);
+setInterval(() => { if (atlasTab === "big4" && !document.hidden) { rdBadge(); rdAges(); } }, 1000);
 // (the old Big 4, behind its fold: asked for only while it is opened)
 document.addEventListener("toggle", (e) => { if (e.target.id === "b4-legacy" && e.target.open) loadBig4(); }, true);
 let b4Drag = null;
