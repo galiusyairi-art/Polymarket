@@ -20,8 +20,11 @@ portfolio value until then.
   ledger hasn't taken in, whichever is larger); the account's position read again (bounded at 4 s), only its own side;
   a market order for exactly what is left, alone, or none. Not filled within 8 s: cancelled, confirmed, the stop placed
   back alone (the target not). "Enter short" unchanged. A chaos review found 8 points; 1-7 fixed before the push.
-- Not done yet: the gateway restart (only if the feed answers "not subscribed"), and the black box with the 3 shadow
-  arms (waiting on the spec the owner refers to).
+- Verified live after the deploy (14.12, 20:17-20:20 UTC, view=radar): front MNQH7 (conId 840227399, expiry 20270319,
+  multiplier 2), 1-minute bars rolling each minute, Level 1 bid / ask / last / sizes moving every 1-2 s, no IBKR error.
+  The first ticks came about 2 minutes after the subscription. The CME subscription works on the session as it is: the
+  gateway was NOT restarted (not needed; a restart in the session, with the mentor's real positions open, risks more).
+- Not done yet: the black box with the 3 shadow arms (waiting on the spec the owner refers to, "14.12").
 
 ## 1.581 (14.12.2026): the radar's recent marks say how long ago each came (the owner's ask)
 - The feed's last column showed the timeframe ("1m") on every row; now it shows the mark's age, counted from its bar's
