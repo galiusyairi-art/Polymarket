@@ -1,8 +1,39 @@
 # Polybot: where things stand
 
-Last updated 14.12.2026, at version 1.583. The owner is in Vienna. Polymarket pays the
+Last updated 15.12.2026, at version 1.584. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.584 (15.12.2026): the radar's black box and its 3 shadow arms (the owner & advisor's spec of 15.12.2026)
+- polybot/discovery.py, its own thread (atlas-discovery) and its own IBKR connection (client id +3, data only:
+  ibkr.disc_follow / disc_poll / disc_history). SHADOW ONLY: the file holds no order call (a test checks it);
+  `LIVE_FUTURES_ENABLED = False` unchanged; fairbot.py untouched (its sha256 checked by a test).
+- The bars: built from IBKR's 5-second real-time bars (TRADES) for AAPL TSLA NVDA AMD META MU PLTR, MNQ's front
+  contract (MNQH7, rolled by ibkr.front_month) and QQQ/SPY (the context); a minute locks when its last 5 seconds arrive
+  (about 1 s after the close), or LOCK_MAX = 3 s after it if they never come. The radar's own chart is unchanged.
+  History: IBKR's 1-minute bars (5 days) at the start of each day, read once more 3 minutes later (the start's gap).
+- The black box (table radar_discovery): every floor/ceiling the detector locks at the last bar, 1m and 5m, Balanced
+  (is_strict when Strict also locks it), 9:30-15:55 ET, plus random_ctrl rows (about 2 an hour per symbol and tf).
+  Each row: about 70 causal fields (identity, IBKR's bid/ask/sizes at lock_ts, the bar, the trend, the confluence
+  distances in % and ATR, QQQ/SPY) and, an hour later, the forward measures (mfe/mae 5/15/30/60, hit_*, level_held_*).
+- The arms (table radar_shadow), each with its random control (ctrl1/2/3, the same rules with no mark): entries
+  9:45-15:30, all out by 15:55, one per symbol, -$300 a day per arm, stop+target in one 5-second bar = the stop.
+  arm1 / arm2 / arm3 exactly as the spec. A target is a limit that fills only once traded through by a tick.
+  The early stop (150 trades, mean < -$5, t <= -2) and the verdict (summary.json) as the spec's rules.
+- The export: `radar-discovery-YYYYMMDD.zip` (radar_signals.csv, shadow_trades.csv, summary.json, README.md,
+  split_features.py for the 12/8-day feature split): the card "קופסה שחורה" under the radar (big 4 tab), or the
+  research view `?view=discovery` (health + verdicts) / `?view=discovery_zip`.
+- Interpretations (not in the spec's words): the session VWAP from 9:30 (regular hours) for MNQ too; the random
+  controls' level = the lowest low of the last two bars (5m; for ctrl2 a random side on 1m); the 5-second volume
+  calibrated to the history's unit (rounded to a power of 10); an entry needs a quote no older than 30 s.
+- A replay on 5 real days (Yahoo, 8-14.12.2026) found: arm1 0 trades (its filters rarely all hold: a 5m floor with a
+  rising EMA20 slope and above VWAP is rare), arm3 7 limits (4 filled), arm2 as written (Strict) 0: Strict requires
+  the level at least 1 ATR from VWAP on the reversal side (a floor under VWAP), which contradicts the arm's trend rule
+  (a floor with Close > VWAP); with Balanced it would be about 2 a day (11 in 5 days). So at this rate the verdict's
+  300 trades would take months. WAITING on the owner's decision (arm2's preset is one parameter: Books.a2_preset).
+- Tests: tests/test_discovery.py, the owner's 4 mandatory checks (causality: every row made again from the final bars
+  is identical; lock < 3 s with IBKR's bid/ask for the stocks and MNQH7; MNQ's P&L, $0.62 a side, the 10-50 point
+  stop; the futures flag and fairbot.py's sha) + the arms through a whole session and the export.
 
 ## 1.582-1.583 (14.12.2026): MNQ's feed (front contract, rolled by itself), futures in shadow only, a close that never flips
 - The owner (14.12): IBKR's United States Futures permission and the CME Real-Time (NP, L1) subscription are active.
@@ -24,7 +55,7 @@ portfolio value until then.
   multiplier 2), 1-minute bars rolling each minute, Level 1 bid / ask / last / sizes moving every 1-2 s, no IBKR error.
   The first ticks came about 2 minutes after the subscription. The CME subscription works on the session as it is: the
   gateway was NOT restarted (not needed; a restart in the session, with the mentor's real positions open, risks more).
-- Not done yet: the black box with the 3 shadow arms (waiting on the spec the owner refers to, "14.12").
+- The black box with the 3 shadow arms: done in 1.584 (above).
 
 ## 1.581 (14.12.2026): the radar's recent marks say how long ago each came (the owner's ask)
 - The feed's last column showed the timeframe ("1m") on every row; now it shows the mark's age, counted from its bar's

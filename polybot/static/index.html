@@ -2111,6 +2111,10 @@ html.atlas-on .tk-fab { display: block; }
         <div class="rd-grid" id="rd-grid"></div>
         <div class="card section rd-feed"><h3>סימונים אחרונים</h3><div class="rd-rows" id="rd-feed"><p class="muted">טוען…</p></div></div>
       </div>
+      <details class="card section" id="dc-card"><summary>🧪 קופסה שחורה ו-3 זרועות צל (צל בלבד: שום פקודה לא נשלחת)</summary>
+        <div id="dc-body" class="muted">טוען…</div>
+        <p><a class="btn small" href="/api/atlas/discovery/export">⬇ הורד radar-discovery ZIP</a></p>
+      </details>
       <div class="rd-trade hidden" id="rd-trade">
         <div class="card section rt-card">
           <div class="rt-top"><button class="btn small ghost rt-back" id="rt-back">← חזרה לכל המניות</button>
@@ -5756,6 +5760,24 @@ function rdFocus(i) {
   RD.syms.forEach((_, q) => { const el = $("rd-card-" + q); if (el) el.classList.toggle("on", q === RD.focus); });
   requestAnimationFrame(() => RD.syms.forEach((_, q) => rdDraw(q)));
 }
+// ---- (1.584) the black box and the shadow arms (discovery.py): read only, loaded when the card is opened ----
+async function dcLoad() {
+  const box = $("dc-body");
+  if (!box || !$("dc-card").open) return;
+  try {
+    const r = await fetch("/api/atlas/discovery", { signal: AbortSignal.timeout(20000) });
+    const d = await r.json();
+    const h = d.health || {}, s = d.summary || {}, L = h.lock_delay || {};
+    const arm = (v) => `<tr><td>${esc(v.book)} ${esc(v.name)}</td><td>${v.trades}</td><td>${v.days}</td><td>${v.net && v.net.mean != null ? v.net.mean.toFixed(2) : "–"}</td><td>${v.net && v.net.t != null ? v.net.t.toFixed(2) : "–"}</td><td>${v.vs_ctrl_gross != null ? v.vs_ctrl_gross.toFixed(2) : "–"}</td><td>${v.total_net != null ? v.total_net.toFixed(0) : "–"}</td><td>${v.pass ? "✅" : "…"}</td></tr>`;
+    const q = Object.entries(h.quotes || {}).map(([k, x]) => `${esc(k)} ${x.bid ?? "–"}/${x.ask ?? "–"}${x.age != null ? ` (${x.age}s)` : ""}`).join(" · ");
+    setHtml(box, `<p>${h.error ? "⚠ " + esc(h.error) + " · " : ""}השהיית נעילה: ${L.n ? `חציון ${L.p50}s, 95% ${L.p95}s, מתחת ל-3s ${(L.under_3s * 100).toFixed(1)}% (${L.n} דקות)` : "עוד אין"} · חוזה: ${esc((h.contracts || {}).MNQ || "–")} · LIVE_FUTURES_ENABLED=${h.live_futures_enabled ? "True ⚠" : "False"}</p>
+      <p class="small">${q || "אין עדיין ציטוטים"}</p>
+      <table class="small"><tr><th>זרוע</th><th>עסקאות</th><th>ימים</th><th>נטו לעסקה</th><th>t</th><th>מול הביקורת (ברוטו)</th><th>סה״כ</th><th>עבר</th></tr>${Object.values(s.verdicts || {}).map(arm).join("")}</table>
+      <p class="small">פתוחות/ממתינות: ${(h.open || []).length} · לא מולאו: ${s.unfilled || 0}${Object.keys(h.stopped || {}).length ? " · נעצרו: " + esc(JSON.stringify(h.stopped)) : ""}</p>`);
+  } catch (e) { setHtml(box, "אין תשובה מהשרת"); }
+}
+document.addEventListener("toggle", (e) => { if (e.target && e.target.id === "dc-card") dcLoad(); }, true);
+setInterval(dcLoad, 15000);
 async function rdPost(path, body) {
   // (the radar's own: the answer and IBKR's reason come back to the caller, which says them in its place)
   try {

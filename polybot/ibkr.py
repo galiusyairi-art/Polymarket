@@ -406,6 +406,7 @@ class IbGateway:
                 self._follow = {}
                 self._radar = {}
                 self._fut = {}  # (1.582)
+                self._disc = {}  # (1.584)
             return list(ib.managedAccounts())
         return self.call(go)
 
@@ -970,6 +971,102 @@ class IbGateway:
                           "ask_size": g("askSize"), "quote_at": qt}
             return out
         return self.call(go, timeout=20)
+
+    # ---------- (1.584) the black box's feed: its own connection, data only ----------
+    def disc_follow(self, specs, today=None):
+        """The black box's instruments (discovery.py), [(key, "STK" | "FUT", symbol, exchange)]: each one's IBKR 5-second
+        bars (TRADES, all hours) and its Level 1 quote; a future's front contract (front_month: asked again each call,
+        so a roll lets the old one go). Data only. {key: {"local", "conId"} or {"error"}}."""
+        def go(ib):
+            from ib_async import Future, Stock, util
+            import datetime as _dt
+            D = self._disc = getattr(self, "_disc", {})
+            E = self._disc_said = getattr(self, "_disc_said", {})
+            if not getattr(self, "_disc_hooked", False):
+                def said(reqId, code, msg, contract=None, *a):
+                    if code in (2104, 2106, 2158, 2107, 2108, 2119):
+                        return
+                    for x in list(getattr(self, "_disc", {}).values()):
+                        if getattr(x["rt"], "reqId", None) == reqId or (
+                                contract is not None and getattr(contract, "conId", None) == x["conId"]):
+                            x["error"] = f"{code}: {msg}"[:200]
+                ib.errorEvent += said
+                self._disc_hooked = True
+            day = today or _dt.datetime.now(_dt.timezone.utc).date()
+            out = {}
+            for key, kind, sym, exch in specs:
+                try:
+                    if kind == "FUT":
+                        found = util.run(asyncio.wait_for(ib.reqContractDetailsAsync(Future(sym, exchange=exch, currency="USD")), 10))
+                        c = front_month(found, day)
+                    else:
+                        c = Stock(ib_sym(sym), "SMART", "USD")
+                        util.run(asyncio.wait_for(ib.qualifyContractsAsync(c), 10))
+                    if c is None or not getattr(c, "conId", 0):
+                        out[key] = {"error": f"אינטראקטיב לא מצא {sym}"}
+                        continue
+                    x = D.get(key)
+                    if x is not None and x["conId"] == c.conId:
+                        out[key] = {"local": x["local"], "conId": x["conId"]}
+                        continue
+                    if x is not None:
+                        try:
+                            ib.cancelRealTimeBars(x["rt"])
+                            ib.cancelMktData(x["contract"])
+                        except Exception:
+                            pass
+                    ib.reqMarketDataType(1)
+                    rt = ib.reqRealTimeBars(c, 5, "TRADES", False)
+                    D[key] = {"contract": c, "conId": c.conId, "local": getattr(c, "localSymbol", "") or sym, "rt": rt,
+                              "ticker": ib.reqMktData(c, "", False, False), "sent": 0, "error": None}
+                    out[key] = {"local": D[key]["local"], "conId": c.conId}
+                except Exception as e:
+                    log.warning("IBKR discovery %s: %s", key, e)
+                    out[key] = {"error": f"{type(e).__name__}: {e}"[:200]}
+            return out
+        return self.call(go, timeout=150)
+
+    def disc_poll(self):
+        """The 5-second bars each instrument got since the last poll [(ts, o, h, l, c, v)], and its quote now (real time
+        only: {"bid", "ask", "bid_size", "ask_size", "last", "at"})."""
+        def go(ib):
+            import math
+            num = lambda v: float(v) if v is not None and not (isinstance(v, float) and math.isnan(v)) and v > 0 else None
+            out = {}
+            for key, x in getattr(self, "_disc", {}).items():
+                rt = x["rt"]
+                new = []
+                for b in list(rt):
+                    t_ = int(b.time.timestamp()) if hasattr(b.time, "timestamp") else int(b.time)
+                    if t_ > x["sent"]:
+                        new.append((t_, float(b.open_), float(b.high), float(b.low), float(b.close), float(b.volume or 0)))
+                if new:
+                    x["sent"] = new[-1][0]
+                if len(rt) > 400:
+                    del rt[:-120]
+                t = x["ticker"]
+                q = None
+                if t is not None and getattr(t, "marketDataType", 1) == 1:
+                    q = {"bid": num(t.bid), "ask": num(t.ask), "bid_size": num(getattr(t, "bidSize", None)),
+                         "ask_size": num(getattr(t, "askSize", None)), "last": num(t.last),
+                         "at": t.time.timestamp() if getattr(t, "time", None) else None}
+                    if q["bid"] is None and q["ask"] is None:
+                        q = None
+                out[key] = {"rt": new, "q": q, "local": x["local"], "error": x["error"]}
+            return out
+        return self.call(go, timeout=15)
+
+    def disc_history(self, key, duration="5 D"):
+        """An instrument's 1-minute bars (TRADES, all hours) over `duration`, from IBKR: [(ts, o, h, l, c, v)]."""
+        def go(ib):
+            x = getattr(self, "_disc", {}).get(key)
+            if x is None:
+                return []
+            bars = ib.reqHistoricalData(x["contract"], "", duration, "1 min", "TRADES", False, 2, keepUpToDate=False,
+                                        timeout=30)
+            return [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume or 0))
+                    for b in bars or [] if hasattr(b.date, "timestamp")]
+        return self.call(go, timeout=60)
 
     def radar_history(self, symbols, duration, size, limit=4):
         """Past bars of these symbols, the regular session's: {symbol: [(ts, o, h, l, c, v)]}; a daily bar's ts is 9:30

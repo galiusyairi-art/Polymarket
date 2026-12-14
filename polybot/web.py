@@ -373,6 +373,18 @@ def make_handler(engine, password=None):
                     A = getattr(engine, "atlas", None)
                     self._send(200, A.radar.health()) if A else self._send(404, {"error": "atlas not running"})
                     return
+                if view in ("discovery", "discovery_zip"):
+                    # (1.584: the radar's black box and its three shadow arms, discovery.py: shadow only; read only here)
+                    A = getattr(engine, "atlas", None)
+                    D = getattr(A, "discovery", None) if A else None
+                    if D is None:
+                        self._send(404, {"error": "discovery not running"})
+                    elif view == "discovery":
+                        self._send(200, {"health": D.health(), "summary": D.summary()})
+                    else:
+                        name, body = D.export()
+                        self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
+                    return
                 if view == "radar_trades":
                     # (1.570: the trading mode's ledger: entries, adds, exits, the stop and target asked, the mark near)
                     import sqlite3
@@ -723,6 +735,12 @@ def make_handler(engine, password=None):
                                                             (q.get("spring") or ["1"])[0] != "0", since))
                 except ValueError as e:
                     self._send(400, {"error": str(e)})
+            elif self.route == "/api/atlas/discovery":  # (1.584: the black box's state and the arms' verdicts)
+                D = engine.atlas.discovery
+                self._send(200, {"health": D.health(), "summary": D.summary()})
+            elif self.route == "/api/atlas/discovery/export":  # (1.584: radar-discovery-YYYYMMDD.zip)
+                name, body = engine.atlas.discovery.export()
+                self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
             elif self.route in ("/api/atlas/radar/search", "/api/atlas/radar/trade", "/api/atlas/radar/ledger"):
                 # (1.570: the watchlist's search with IBKR, the trading mode's chart and position, its ledger)
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "").items()}
