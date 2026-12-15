@@ -1,12 +1,14 @@
-[universe] sp500: 503 symbols
+[universe] sp500: table 503 rows, columns ['Symbol', 'Security', 'GICS Sector', 'GICS Sub-Industry', 'Headquarters Location', 'Date added', 'CIK', 'Founded']
+[universe] sp500: table 503 rows, columns ['Symbol', 'Security', 'GICS Sector', 'GICS Sub-Industry', 'Headquarters Location', 'Date added', 'CIK', 'Founded']
+[universe] sp500: table 11 rows, columns ['vteS&P 500 companies', 'vteS&P 500 companies.1']
 Traceback (most recent call last):
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1515, in <module>
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1518, in <module>
     main()
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1509, in main
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1512, in main
     do_fetch(a.cache)
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 178, in do_fetch
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 181, in do_fetch
     U = fetch_constituents()
         ^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 162, in fetch_constituents
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 165, in fetch_constituents
     raise RuntimeError(f"no constituents table found at {url}")
-RuntimeError: no constituents table found at https://en.wikipedia.org/wiki/Nasdaq-100
+RuntimeError: no constituents table found at https://en.wikipedia.org/wiki/List_of_S%26P_500_companies
