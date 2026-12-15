@@ -1,0 +1,9 @@
+A3 causality (real data), config T-2|trend_off|QQQ
+For each date t: the panel is truncated at t (rows <= t only) and the signals, ranks, exit rules and the engine's equity are recomputed; all must equal the full-data values on every day <= t.
+  t=2017-08-10: signals/ranks/exits/equity identical on all days <= t: PASS
+  t=2019-12-31: signals/ranks/exits/equity identical on all days <= t: PASS
+  t=2020-03-16: signals/ranks/exits/equity identical on all days <= t: PASS
+  t=2022-06-16: signals/ranks/exits/equity identical on all days <= t: PASS
+  t=2025-04-08: signals/ranks/exits/equity identical on all days <= t: PASS
+  future perturbation after 2022-06-16 (prices x U(0.5,1.5), SPY/2, VIX x3): earlier signals unchanged: PASS
+VERDICT: PASS

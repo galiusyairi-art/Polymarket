@@ -1,0 +1,23 @@
+{
+ "universe_sizes_listed": {
+  "sp500_liquid": 518,
+  "large_mid_liquid": 903,
+  "etf_control": 15,
+  "stripped_binding": 899
+ },
+ "universe_sizes_with_data": {
+  "sp500_liquid": 517,
+  "large_mid_liquid": 902,
+  "etf_control": 15,
+  "stripped_binding": 898
+ },
+ "symbols_without_data": [
+  "VYLR"
+ ],
+ "constituents_fetched": "2026-12-15",
+ "verdicts": {
+  "A1": "FAIL",
+  "A2": "FAIL",
+  "A3": "FAIL"
+ }
+}

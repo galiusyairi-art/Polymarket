@@ -1,0 +1,413 @@
+{
+ "family": "A1",
+ "generated": "2026-12-15T19:49:48+00:00",
+ "data": {
+  "first_day": "2014-06-02",
+  "last_day": "2026-12-14",
+  "symbols_in_panel": 934
+ },
+ "splits": {
+  "IS": [
+   "2016-01-01",
+   "2020-12-31"
+  ],
+  "OOS": [
+   "2021-01-01",
+   "2026-12-14"
+  ],
+  "OOS1": [
+   "2021-01-01",
+   "2023-09-30"
+  ],
+  "OOS2": [
+   "2023-10-01",
+   "2026-12-14"
+  ]
+ },
+ "costs": {
+  "commission": "IBKR tiered $0.0035/sh, min $0.35, max 1% of value, on unadjusted shares",
+  "sec_per_usd": 2.78e-05,
+  "taf_per_share": 0.000166,
+  "taf_max": 8.3,
+  "slippage_bps_per_side": 5.0
+ },
+ "selection_universe": "sp500_liquid",
+ "grid_size": 16,
+ "min_is_trades": 30,
+ "fixed_params": {
+  "rank": "rsi2",
+  "cat_stop": 0.15,
+  "rsi_thr": 10.0,
+  "atr_mult": 2.0,
+  "sma_trend": 200,
+  "sma_exit": 5,
+  "gap_excl": 0.07,
+  "crash_ret": 0.06,
+  "crash_vol": 3.0,
+  "vix_thr": 32.0,
+  "adv_min": 50000000.0,
+  "px_min": 10.0,
+  "max_hold": null
+ },
+ "grid": [
+  {
+   "key": "K3|MOC|regime_on|ts5",
+   "IS_sharpe": 0.7259481985827532,
+   "IS_cagr": 0.1315211743664848,
+   "IS_trades": 1031,
+   "IS_max_dd": -0.14548753163966466,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|MOC|regime_on|ts7",
+   "IS_sharpe": 0.6669125274236372,
+   "IS_cagr": 0.12260818393831308,
+   "IS_trades": 954,
+   "IS_max_dd": -0.18268304894633702,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|MOC|regime_off|ts5",
+   "IS_sharpe": 0.6092281202243263,
+   "IS_cagr": 0.13321217137371244,
+   "IS_trades": 1193,
+   "IS_max_dd": -0.39927567603084,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|MOC|regime_off|ts7",
+   "IS_sharpe": 0.48491270566052164,
+   "IS_cagr": 0.10351025278569148,
+   "IS_trades": 1099,
+   "IS_max_dd": -0.4065589380198509,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|NXO|regime_on|ts5",
+   "IS_sharpe": 0.6648572110558852,
+   "IS_cagr": 0.12204012900004746,
+   "IS_trades": 1030,
+   "IS_max_dd": -0.16890422144500128,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|NXO|regime_on|ts7",
+   "IS_sharpe": 0.582121905720885,
+   "IS_cagr": 0.10755411129239323,
+   "IS_trades": 952,
+   "IS_max_dd": -0.20734350115505196,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|NXO|regime_off|ts5",
+   "IS_sharpe": 0.5693387538463669,
+   "IS_cagr": 0.126399131006117,
+   "IS_trades": 1191,
+   "IS_max_dd": -0.3956482671472985,
+   "is_eligible": true
+  },
+  {
+   "key": "K3|NXO|regime_off|ts7",
+   "IS_sharpe": 0.4711636508058836,
+   "IS_cagr": 0.10216428193090188,
+   "IS_trades": 1097,
+   "IS_max_dd": -0.4346548035815919,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|MOC|regime_on|ts5",
+   "IS_sharpe": 0.8428276689198948,
+   "IS_cagr": 0.1443341108632752,
+   "IS_trades": 1659,
+   "IS_max_dd": -0.21457953495139692,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|MOC|regime_on|ts7",
+   "IS_sharpe": 0.8682520015479217,
+   "IS_cagr": 0.14529828728045358,
+   "IS_trades": 1541,
+   "IS_max_dd": -0.2371602207847865,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|MOC|regime_off|ts5",
+   "IS_sharpe": 0.6900604302822029,
+   "IS_cagr": 0.14264209235806313,
+   "IS_trades": 1903,
+   "IS_max_dd": -0.36275319495122516,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|MOC|regime_off|ts7",
+   "IS_sharpe": 0.5936894598445789,
+   "IS_cagr": 0.1194937494570889,
+   "IS_trades": 1767,
+   "IS_max_dd": -0.4047284695421074,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|NXO|regime_on|ts5",
+   "IS_sharpe": 0.7464690822675015,
+   "IS_cagr": 0.12797934788131982,
+   "IS_trades": 1658,
+   "IS_max_dd": -0.2824191132377172,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|NXO|regime_on|ts7",
+   "IS_sharpe": 0.711011521563534,
+   "IS_cagr": 0.11976409813537647,
+   "IS_trades": 1539,
+   "IS_max_dd": -0.24353401449398981,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|NXO|regime_off|ts5",
+   "IS_sharpe": 0.6552265160878039,
+   "IS_cagr": 0.13513696426669042,
+   "IS_trades": 1900,
+   "IS_max_dd": -0.4053937534447536,
+   "is_eligible": true
+  },
+  {
+   "key": "K5|NXO|regime_off|ts7",
+   "IS_sharpe": 0.5433291454692778,
+   "IS_cagr": 0.10936956133198139,
+   "IS_trades": 1763,
+   "IS_max_dd": -0.4266204044384978,
+   "is_eligible": true
+  }
+ ],
+ "selected_config": {
+  "key": "K5|MOC|regime_on|ts7",
+  "rank": "rsi2",
+  "cat_stop": 0.15,
+  "rsi_thr": 10.0,
+  "atr_mult": 2.0,
+  "sma_trend": 200,
+  "sma_exit": 5,
+  "gap_excl": 0.07,
+  "crash_ret": 0.06,
+  "crash_vol": 3.0,
+  "vix_thr": 32.0,
+  "adv_min": 50000000.0,
+  "px_min": 10.0,
+  "max_hold": null,
+  "K": 5,
+  "timing": "MOC",
+  "regime": true,
+  "time_stop": 7
+ },
+ "evaluations": {
+  "sp500_liquid": {
+   "cagr": 0.05538579762328544,
+   "sharpe": 0.29814515309566164,
+   "vol": 0.17902799288371865,
+   "max_dd": -0.3063514095653461,
+   "days": 1494,
+   "bench_w_spy": 1.0,
+   "bench_cagr": 0.12534199360446507,
+   "bench_sharpe": 0.6873361621183494,
+   "bench_vol": 0.1688672851774962,
+   "bench_max_dd": -0.24496399129382285,
+   "excess_cagr": -0.06995619598117964,
+   "alpha_ann": 0.0027436727498492534,
+   "beta": 0.4378955483100287,
+   "alpha_t": 0.04092271440008999,
+   "trades": 1707,
+   "win_rate": 0.6479203280609256,
+   "avg_ret": 0.0011908885560480062,
+   "OOS1": {
+    "cagr": 0.057361254221602875,
+    "sharpe": 0.4906312728591293,
+    "vol": 0.16127555094166143,
+    "max_dd": -0.1690271954087249,
+    "days": 690,
+    "bench_w_spy": 1.0,
+    "bench_cagr": 0.06574492341253224,
+    "bench_sharpe": 0.5079770838094727,
+    "bench_vol": 0.18017585488560828,
+    "bench_max_dd": -0.24496399129382285,
+    "excess_cagr": -0.008383669190929366,
+    "alpha_ann": 0.0455746928595071,
+    "beta": 0.3761261908869338,
+    "alpha_t": 0.5028154390740613
+   },
+   "OOS2": {
+    "cagr": 0.05369338619714714,
+    "sharpe": 0.16038642505523354,
+    "vol": 0.19306602123941616,
+    "max_dd": -0.30635140956534435,
+    "days": 804,
+    "bench_w_spy": 1.0,
+    "bench_cagr": 0.17913920189705768,
+    "bench_sharpe": 0.8623409966397569,
+    "bench_vol": 0.15857945547909286,
+    "bench_max_dd": -0.18755229095203618,
+    "excess_cagr": -0.12544581569991053,
+    "alpha_ann": -0.03842429252645252,
+    "beta": 0.5051461707590184,
+    "alpha_t": -0.39215760696700264
+   },
+   "IS": {
+    "cagr": 0.14529828728045358,
+    "sharpe": 0.8682520015479217,
+    "vol": 0.1467650839164056,
+    "max_dd": -0.2371602207847865,
+    "days": 1259,
+    "bench_w_spy": 0.7819216401843447,
+    "bench_cagr": 0.12422233340582478,
+    "bench_sharpe": 0.7323979959125356,
+    "bench_vol": 0.14676508391640566,
+    "bench_max_dd": -0.26776130966935496,
+    "excess_cagr": 0.021075953874628794,
+    "alpha_ann": 0.08238682638354095,
+    "beta": 0.4207645304234977,
+    "alpha_t": 1.2939920892262833
+   }
+  },
+  "sp500_liquid_2x_costs": {
+   "cagr": -0.005830394391273308,
+   "sharpe": -0.03821818954061986,
+   "vol": 0.17638489351325023,
+   "max_dd": -0.3699047197524653,
+   "days": 1494,
+   "bench_w_spy": 1.0,
+   "bench_cagr": 0.12534199360446507,
+   "bench_sharpe": 0.6873361621183494,
+   "bench_vol": 0.1688672851774962,
+   "bench_max_dd": -0.24496399129382285,
+   "excess_cagr": -0.13117238799573838,
+   "alpha_ann": -0.05669193779804558,
+   "beta": 0.43111570595517046,
+   "alpha_t": -0.8507319192444115,
+   "trades": 1708,
+   "win_rate": 0.6323185011709602,
+   "avg_ret": 0.00015672835821352397
+  },
+  "sp500_tail_stress_haircut_only": {
+   "cagr": 0.03449004019829416,
+   "sharpe": 0.1866194935469002,
+   "vol": 0.17902799288371865,
+   "max_dd": -0.3304969277399653,
+   "days": 1494,
+   "bench_w_spy": 1.0,
+   "bench_cagr": 0.12534199360446507,
+   "bench_sharpe": 0.6873361621183494,
+   "bench_vol": 0.1688672851774962,
+   "bench_max_dd": -0.24496399129382285,
+   "excess_cagr": -0.09085195340617092,
+   "alpha_ann": -0.01725632725015056,
+   "beta": 0.4378955483100287,
+   "alpha_t": -0.2573833747815592
+  },
+  "sp500_tail_stress": {
+   "cagr": -0.18496647393126048,
+   "sharpe": -0.9029599438243636,
+   "vol": 0.217618412370589,
+   "max_dd": -0.7506905324506336,
+   "bench_cagr": 0.12534199360446507,
+   "bench_sharpe": 0.6873361621183494,
+   "excess_cagr": -0.31030846753572555,
+   "alpha_t": -2.884717932462187,
+   "bench_w_spy": 1.0,
+   "sharpe_minus_bench_median": -1.590296105942713,
+   "draws": 500,
+   "seed": 20261215,
+   "shocks_per_draw": 17,
+   "oos_entries": 1707,
+   "share_of_draws_passing": 0.0,
+   "excess_cagr_p10": -0.3121514352995266,
+   "excess_cagr_p90": -0.30833042705836755
+  },
+  "etf_control": {
+   "cagr": 0.07112395846290265,
+   "sharpe": 0.7281666125621202,
+   "vol": 0.07777294371526633,
+   "max_dd": -0.10184048191736805,
+   "days": 1494,
+   "bench_w_spy": 0.45197344253604177,
+   "bench_cagr": 0.06804761924001457,
+   "bench_sharpe": 0.6873361621183494,
+   "bench_vol": 0.0777729437152663,
+   "bench_max_dd": -0.13648555144333596,
+   "excess_cagr": 0.0030763392228880804,
+   "alpha_ann": 0.03433693321527718,
+   "beta": 0.39897225128466485,
+   "alpha_t": 1.4022236842590914,
+   "trades": 558,
+   "win_rate": 0.6684587813620072,
+   "avg_ret": 0.0031340461752882745
+  }
+ },
+ "gate": {
+  "excess_cagr_ge_1pct": {
+   "value": -0.06995619598117964,
+   "threshold": 0.01,
+   "pass": false
+  },
+  "sharpe_ge_bench": {
+   "value": 0.29814515309566164,
+   "bench": 0.6873361621183494,
+   "pass": false
+  },
+  "nw_alpha_t_ge_1_5": {
+   "value": 0.04092271440008999,
+   "threshold": 1.5,
+   "lags": 5,
+   "pass": false
+  },
+  "positive_in_OOS1": {
+   "value_excess_cagr": -0.008383669190929366,
+   "value_cagr": 0.057361254221602875,
+   "rule": "excess CAGR over the OOS-matched benchmark > 0",
+   "pass": false
+  },
+  "positive_in_OOS2": {
+   "value_excess_cagr": -0.12544581569991053,
+   "value_cagr": 0.05369338619714714,
+   "rule": "excess CAGR over the OOS-matched benchmark > 0",
+   "pass": false
+  },
+  "survives_2x_costs": {
+   "value_excess_cagr": -0.13117238799573838,
+   "sharpe": -0.03821818954061986,
+   "bench_sharpe": 0.6873361621183494,
+   "rule": "2x commissions+fees and 2x slippage: excess CAGR > 0 AND Sharpe >= bench Sharpe",
+   "pass": false
+  },
+  "survives_stress": {
+   "universe": "sp500_tail_stress",
+   "rule": "median MC draw (haircut -2%/yr + -40% shocks on 1% of OOS entries): excess CAGR > 0 AND Sharpe - bench Sharpe >= 0",
+   "pass": false
+  },
+  "no_cliff": {
+   "rule": "base OOS Sharpe > 0 and every +-20% perturbation keeps OOS Sharpe >= 50% of base (so the same sign)",
+   "base_sharpe": 0.29814515309566164,
+   "worst": {
+    "param": "sma_trend",
+    "value": 240.0,
+    "sharpe": 0.19773857208125614
+   },
+   "pass": true
+  }
+ },
+ "verdict": "FAIL",
+ "hindsight_best": {
+  "key": "K5|MOC|regime_off|ts5",
+  "OOS_sharpe": 0.48125498976059544,
+  "OOS_cagr": 0.10009724127721076,
+  "OOS_excess_cagr": -0.025244752327254316,
+  "OOS_bench_sharpe": 0.6873361621183494,
+  "OOS_alpha_t": 0.22022242217064433,
+  "IS_sharpe": 0.6900604302822029,
+  "note": "best OOS Sharpe in the grid with hindsight: an upper bound, not a selectable result"
+ },
+ "checks": {
+  "min_cash_any_run": 0.006027932140568737,
+  "max_gross_any_run": 0.9999999750056955,
+  "handcheck_to_the_cent": true,
+  "causality_real_data": true
+ }
+}

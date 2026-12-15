@@ -1,0 +1,271 @@
+[run] panel 3154 days x 934 symbols (2014-06-02..2026-12-14), 3s
+[A1] K3|MOC|regime_on|ts5: IS Sharpe 0.73 (1031 tr), OOS Sharpe -0.01 [1s]
+[A1] K3|MOC|regime_on|ts7: IS Sharpe 0.67 (954 tr), OOS Sharpe 0.03 [1s]
+[A1] K3|MOC|regime_off|ts5: IS Sharpe 0.61 (1193 tr), OOS Sharpe 0.27 [1s]
+[A1] K3|MOC|regime_off|ts7: IS Sharpe 0.48 (1099 tr), OOS Sharpe 0.19 [1s]
+[A1] K3|NXO|regime_on|ts5: IS Sharpe 0.66 (1030 tr), OOS Sharpe 0.04 [1s]
+[A1] K3|NXO|regime_on|ts7: IS Sharpe 0.58 (952 tr), OOS Sharpe 0.01 [1s]
+[A1] K3|NXO|regime_off|ts5: IS Sharpe 0.57 (1191 tr), OOS Sharpe 0.19 [2s]
+[A1] K3|NXO|regime_off|ts7: IS Sharpe 0.47 (1097 tr), OOS Sharpe 0.07 [2s]
+[A1] K5|MOC|regime_on|ts5: IS Sharpe 0.84 (1659 tr), OOS Sharpe 0.26 [2s]
+[A1] K5|MOC|regime_on|ts7: IS Sharpe 0.87 (1541 tr), OOS Sharpe 0.30 [2s]
+[A1] K5|MOC|regime_off|ts5: IS Sharpe 0.69 (1903 tr), OOS Sharpe 0.48 [2s]
+[A1] K5|MOC|regime_off|ts7: IS Sharpe 0.59 (1767 tr), OOS Sharpe 0.40 [3s]
+[A1] K5|NXO|regime_on|ts5: IS Sharpe 0.75 (1658 tr), OOS Sharpe 0.30 [3s]
+[A1] K5|NXO|regime_on|ts7: IS Sharpe 0.71 (1539 tr), OOS Sharpe 0.37 [3s]
+[A1] K5|NXO|regime_off|ts5: IS Sharpe 0.66 (1900 tr), OOS Sharpe 0.36 [3s]
+[A1] K5|NXO|regime_off|ts7: IS Sharpe 0.54 (1763 tr), OOS Sharpe 0.34 [3s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:419: RuntimeWarning: invalid value encountered in divide
+  score = I["ret3"].values / I["atrp"].values
+[A1] selected K5|MOC|regime_on|ts7: OOS Sharpe 0.30 vs bench 0.69, excess -7.00%, alpha t 0.04 -> FAIL [13s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|ema10|MOC: IS Sharpe 0.04 (293 tr), OOS Sharpe 0.18 [0s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|ema10|NXO: IS Sharpe 0.05 (290 tr), OOS Sharpe 0.04 [0s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|h10|MOC: IS Sharpe -0.05 (352 tr), OOS Sharpe 0.20 [0s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|h10|NXO: IS Sharpe -0.10 (348 tr), OOS Sharpe 0.12 [0s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|h20|MOC: IS Sharpe -0.10 (270 tr), OOS Sharpe 0.47 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v2.5|h20|NXO: IS Sharpe 0.06 (266 tr), OOS Sharpe 0.44 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|ema10|MOC: IS Sharpe 0.17 (267 tr), OOS Sharpe 0.21 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|ema10|NXO: IS Sharpe 0.19 (266 tr), OOS Sharpe 0.16 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|h10|MOC: IS Sharpe -0.07 (319 tr), OOS Sharpe 0.18 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|h10|NXO: IS Sharpe -0.05 (317 tr), OOS Sharpe 0.15 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|h20|MOC: IS Sharpe -0.11 (254 tr), OOS Sharpe 0.38 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.05|v3.0|h20|NXO: IS Sharpe 0.02 (252 tr), OOS Sharpe 0.41 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|ema10|MOC: IS Sharpe -0.18 (222 tr), OOS Sharpe 0.31 [1s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|ema10|NXO: IS Sharpe -0.08 (221 tr), OOS Sharpe 0.12 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|h10|MOC: IS Sharpe -0.26 (250 tr), OOS Sharpe -0.02 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|h10|NXO: IS Sharpe -0.23 (249 tr), OOS Sharpe -0.13 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|h20|MOC: IS Sharpe 0.12 (217 tr), OOS Sharpe 0.33 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v2.5|h20|NXO: IS Sharpe 0.17 (216 tr), OOS Sharpe 0.29 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|ema10|MOC: IS Sharpe -0.08 (213 tr), OOS Sharpe 0.38 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|ema10|NXO: IS Sharpe 0.04 (211 tr), OOS Sharpe 0.21 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|h10|MOC: IS Sharpe -0.20 (238 tr), OOS Sharpe 0.21 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|h10|NXO: IS Sharpe -0.10 (236 tr), OOS Sharpe 0.14 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|h20|MOC: IS Sharpe 0.20 (207 tr), OOS Sharpe 0.50 [2s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] g0.07|v3.0|h20|NXO: IS Sharpe 0.28 (205 tr), OOS Sharpe 0.46 [3s]
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
+  relv = V / I["vsma20_prev"].values
+/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
+  relv = V / I["vsma20_prev"].values
+[A2] selected g0.07|v3.0|h20|NXO: OOS Sharpe 0.46 vs bench 0.69, excess -4.12%, alpha t 0.64 -> FAIL [6s]
+[A3] T-2|trend_off|SPY: IS Sharpe 0.39 (60 tr), OOS Sharpe 0.14 [0s]
+[A3] T-2|trend_off|QQQ: IS Sharpe 0.59 (60 tr), OOS Sharpe 0.14 [0s]
+[A3] T-2|trend_off|IWM: IS Sharpe -0.09 (60 tr), OOS Sharpe -0.02 [0s]
+[A3] T-2|trend_on|SPY: IS Sharpe 0.39 (51 tr), OOS Sharpe -0.05 [0s]
+[A3] T-2|trend_on|QQQ: IS Sharpe 0.55 (51 tr), OOS Sharpe -0.05 [0s]
+[A3] T-2|trend_on|IWM: IS Sharpe 0.04 (51 tr), OOS Sharpe -0.24 [0s]
+[A3] T-1|trend_off|SPY: IS Sharpe 0.40 (60 tr), OOS Sharpe 0.28 [0s]
+[A3] T-1|trend_off|QQQ: IS Sharpe 0.46 (60 tr), OOS Sharpe 0.15 [0s]
+[A3] T-1|trend_off|IWM: IS Sharpe 0.19 (60 tr), OOS Sharpe 0.14 [0s]
+[A3] T-1|trend_on|SPY: IS Sharpe 0.38 (50 tr), OOS Sharpe 0.09 [0s]
+[A3] T-1|trend_on|QQQ: IS Sharpe 0.51 (50 tr), OOS Sharpe -0.06 [0s]
+[A3] T-1|trend_on|IWM: IS Sharpe 0.29 (50 tr), OOS Sharpe -0.09 [0s]
+[A3] selected T-2|trend_off|QQQ: OOS Sharpe 0.14 vs bench 0.69, excess -5.65%, alpha t -0.35 -> FAIL [1s]
+{"A1": "FAIL", "A2": "FAIL", "A3": "FAIL"}
