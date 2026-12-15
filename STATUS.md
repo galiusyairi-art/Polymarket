@@ -1,8 +1,34 @@
 # Polybot: where things stand
 
-Last updated 15.12.2026, at version 1.584. The owner is in Vienna. Polymarket pays the
+Last updated 15.12.2026, at version 1.584 (+ the Deribit research of 15.12). The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 15.12.2026: the Deribit pilot: more money? a stop-loss? lock both sides? (the team's research; read only, nothing changed)
+The owner (15.12): how to put much more money in; sell sooner at a small loss (direction, hours left, or a $1 stop);
+lock a position by buying the other side, and a window showing both sides (as the crypto rounds had). Four researchers
+(scale, exits, lock, chaos) on all 165 signals (155 settled), the 37 real orders, 133 real minute paths (Polymarket
+retired /prices-history; its new data-api refuses automated clients: the 32 newest rebuilt from Deribit spot) and
+today's books. Reports and scripts: the session's scratchpad drb1512/{scale,exits,lock,chaos}/REPORT.md.
+1. More money: NOT YET. At what the books really held, 139 signals made +$3.5 on $624 (+0.6%, CI -$117..+$115); the
+   paper's +$110 is 5 signals under $1 of depth (two 7c longshots of 03.12). November +12c a share, December -2c.
+   Deribit's model forecasts no better than the price. Money above the first $5 earned -0.4% ($20) / -5.6% ($50).
+   Real: +$0.56 on 16 settled. Kelly with the uncertainty: about $3-5 a signal: today's $5 is the ceiling.
+2. Adding to positions in profit: no (after a rise, minus the spread and fee; the winners only look good after the
+   fact). The one lead: Deribit's gap reopening (model - ask >= 5c) with < 24 h left: +$64 over 93 extra buys (CI
+   +18..+111), on a rebuilt model, ~50 cells looked at: a shadow card at most.
+3. A stop-loss: no. The $1 stop: -$6.6 vs holding, fired 86 times, 41 of them would have won. Fixed / trailing /
+   time-aware / direction stops: noise or worse (they win on the big-drop days, lose on the others). One narrow rule
+   held everywhere: "late salvage": <= 1 h left and down >= 30%: +$20.6 (CI +11..+31), no winner sold (the cheap
+   tokens near the end are overpriced): a shadow card proposed (real bids logged in the last hour).
+4. Locking both sides: on Polymarket the No book is the Yes book's mirror (No ask = 1 - Yes bid, same shares), so
+   "buy the other side and merge" = "sell now", to the cent; a losing position locks exactly its loss. Under 24 h
+   left, locking early loses (-$58, CI -108..-2). The tab's "סגור עכשיו" is already the better path (a lock's buy is
+   often under Polymarket's $1 minimum).
+5. Risk: the open book is one bet (8 of 9 open: BTC above $42-46k Yes, expiring 15-18.12): BTC -10% costs ~-71% of it.
+WAITING on the owner: (a) the "late salvage" shadow card; (b) a "re-signal" shadow card (the gap reopening, < 24 h);
+(c) the position window (both sides' book, sell = lock shown side by side, the model's value, a warning when a lock
+locks a loss; real actions only on the owner's click); (d) the stake stays $5.
 
 ## 1.584 (15.12.2026): the radar's black box and its 3 shadow arms (the owner & advisor's spec of 15.12.2026)
 - polybot/discovery.py, its own thread (atlas-discovery) and its own IBKR connection (client id +3, data only:
