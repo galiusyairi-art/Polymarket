@@ -1,0 +1,76 @@
+# Atlas Quant Discovery Suite, Track A (scripts/research_quant_a.py): read-only offline backtests of A1/A2/A3 on public
+# daily bars (Yahoo) and today's index member lists (Wikipedia). Commits results/quant_discovery/A1|A2|A3 and the Track A
+# notes back to this branch with [skip ci]. Never trades, never deploys, never touches the live bot.
+name: Atlas quant discovery, Track A
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_quant_a.py", ".github/workflows/atlas-quant-a.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-quant-a
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy, pandas (and lxml for the Wikipedia member tables)
+        run: pip install numpy pandas lxml
+      - name: Self-test (no network)
+        run: python scripts/research_quant_a.py --selftest
+      - name: Date key for the raw-data cache
+        id: d
+        run: echo "d=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: Restore the raw daily bars (not committed)
+        uses: actions/cache/restore@v4
+        with:
+          path: data_cache/quant_a
+          key: qd-a-raw-v1-${{ steps.d.outputs.d }}
+          restore-keys: qd-a-raw-v1-
+      - name: Fetch member lists and daily bars (resumable; only what the cache lacks)
+        timeout-minutes: 120
+        run: |
+          set -o pipefail
+          mkdir -p data_cache/quant_a results/quant_discovery
+          python scripts/research_quant_a.py --fetch --cache data_cache/quant_a 2>&1 | tee results/quant_discovery/track_a_fetch.log
+      - name: Save the raw daily bars
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data_cache/quant_a
+          key: qd-a-raw-v1-${{ steps.d.outputs.d }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Run A1, A2, A3
+        timeout-minutes: 150
+        run: |
+          set -o pipefail
+          python scripts/research_quant_a.py --run --cache data_cache/quant_a --out results/quant_discovery 2>&1 | tee results/quant_discovery/track_a_run.log
+      - name: Commit results back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for p in results/quant_discovery/A1 results/quant_discovery/A2 results/quant_discovery/A3 \
+                   results/quant_discovery/TRACK_A_NOTES.md results/quant_discovery/track_a_*; do
+            [ -e "$p" ] && git add -f "$p"
+          done
+          if git diff --cached --quiet; then echo "No result changes."; exit 0; fi
+          git commit -m "quant discovery Track A results [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --no-rebase --no-edit origin "${GITHUB_REF_NAME}" || true
+            sleep $((5 * i))
+          done
+          exit 1

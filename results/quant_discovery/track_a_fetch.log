@@ -1,0 +1,37 @@
+[universe] sp500: 503 symbols
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/compat/_optional.py", line 158, in import_optional_dependency
+    module = importlib.import_module(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/importlib/__init__.py", line 90, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1324, in _find_and_load_unlocked
+ModuleNotFoundError: No module named 'html5lib'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1515, in <module>
+    main()
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1509, in main
+    do_fetch(a.cache)
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 178, in do_fetch
+    U = fetch_constituents()
+        ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 147, in fetch_constituents
+    tabs = pd.read_html(io.StringIO(html), attrs={"id": "constituents"})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/io/html.py", line 1234, in read_html
+    return _parse(
+           ^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/io/html.py", line 966, in _parse
+    parser = _parser_dispatch(flav)
+             ^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/io/html.py", line 910, in _parser_dispatch
+    import_optional_dependency("html5lib")
+  File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pandas/compat/_optional.py", line 161, in import_optional_dependency
+    raise ImportError(msg) from err
+ImportError: `Import html5lib` failed.  Use pip, conda, or your preferred package management tool to install the html5lib package.
