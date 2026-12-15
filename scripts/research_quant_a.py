@@ -52,9 +52,12 @@ MC_DRAWS, MC_SEED, MC_SHOCK, MC_SHARE = 500, 20261215, 0.40, 0.01
 HAIRCUT_A1, HAIRCUT_A2 = 0.02, 0.015
 HEADERS = {"User-Agent": "polybot-research/1.0 (read-only backtest)", "Accept": "*/*"}
 YAHOO = "https://{host}/v8/finance/chart/{sym}?{qs}"
-WIKI = {"sp500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
-        "ndx": "https://en.wikipedia.org/wiki/Nasdaq-100",
-        "sp400": "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies"}
+WIKI = {"sp500": ["https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"],
+        "ndx": ["https://en.wikipedia.org/wiki/List_of_Nasdaq-100_companies",
+                "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies",
+                "https://en.wikipedia.org/wiki/Nasdaq-100",
+                "nasdaq-api:https://api.nasdaq.com/api/quote/list-type/nasdaq100"],
+        "sp400": ["https://en.wikipedia.org/wiki/List_of_S%26P_400_companies"]}
 ETF_CONTROL = ["XLK", "XLF", "XLV", "XLE", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC", "XLRE", "QQQ", "IWM", "SMH", "XBI"]
 A2_STRIP = ["NVDA", "AMD", "PLTR", "TSLA"]
 BASE = ["SPY", "SHY", "QQQ", "IWM", "^VIX"]
@@ -141,35 +144,56 @@ def yahoo_sym(s):
 def fetch_constituents():
     """Today's lists (survivorship caveat: these are the CURRENT members, applied to 2016-2026)."""
     rows = []
-    for name, url in WIKI.items():
-        html = http_get(url).decode("utf-8", "replace")
-        try:
-            tabs = pd.read_html(io.StringIO(html), attrs={"id": "constituents"}, flavor="lxml")
-        except Exception:  # (no table with that id on this page)
-            tabs = []
-        tabs += pd.read_html(io.StringIO(html), flavor="lxml")
-        best = None
-        for t in tabs:  # the first table with a Symbol/Ticker column and >= 90 rows that is not a changes log
-            parts = {str(x).strip().lower() for c in t.columns for x in (c if isinstance(c, tuple) else (c,))}
-            if parts & {"added", "removed", "date", "reason"}:  # (a changes log, not the member list)
-                continue
-            cols = [re.sub(r"\[.*?\]", "", str(c[-1] if isinstance(c, tuple) else c)).strip() for c in t.columns]
-            t.columns = cols
-            col = next((c for c in cols if c.lower().startswith(("symbol", "ticker"))), None)
-            if col and len(t) >= 90:
-                best = (t, col)
+    for name, urls in WIKI.items():
+        syms, src = None, None
+        for url in urls:
+            try:
+                syms = member_table(name, url)
+                src = url
                 break
-        if best is None:
-            for t in tabs:
-                print(f"[universe] {name}: table {len(t)} rows, columns {list(t.columns)[:8]}", flush=True)
-            raise RuntimeError(f"no constituents table found at {url}")
-        t, col = best
-        syms = sorted({yahoo_sym(re.sub(r"\[.*?\]", "", str(x))) for x in t[col] if isinstance(x, str) and x.strip()})
-        print(f"[universe] {name}: {len(syms)} symbols", flush=True)
-        if not (90 <= len(syms) <= 520):
-            raise RuntimeError(f"{name}: implausible count {len(syms)}")
-        rows += [{"index": name, "symbol": s} for s in syms]
+            except Exception as e:
+                print(f"[universe] {name}: {url}: {str(e)[:200]}", flush=True)
+        if syms is None:
+            raise RuntimeError(f"{name}: no source worked")
+        print(f"[universe] {name}: {len(syms)} symbols from {src}", flush=True)
+        rows += [{"index": name, "symbol": s, "source": src} for s in syms]
     return pd.DataFrame(rows)
+
+
+def member_table(name, url):
+    if url.startswith("nasdaq-api:"):
+        data = json.loads(http_get(url.split(":", 1)[1], tries=2))
+        rows = ((data.get("data") or {}).get("data") or {}).get("rows") or []
+        syms = sorted({yahoo_sym(r["symbol"]) for r in rows if r.get("symbol")})
+        if not (90 <= len(syms) <= 110):
+            raise RuntimeError(f"implausible count {len(syms)}")
+        return syms
+    html = http_get(url, tries=2).decode("utf-8", "replace")
+    try:
+        tabs = pd.read_html(io.StringIO(html), attrs={"id": "constituents"}, flavor="lxml")
+    except Exception:  # (no table with that id on this page)
+        tabs = []
+    tabs += pd.read_html(io.StringIO(html), flavor="lxml")
+    best = None
+    for t in tabs:  # the first table with a Symbol/Ticker column and >= 90 rows that is not a changes log
+        parts = {str(x).strip().lower() for c in t.columns for x in (c if isinstance(c, tuple) else (c,))}
+        if parts & {"added", "removed", "date", "reason"}:  # (a changes log, not the member list)
+            continue
+        cols = [re.sub(r"\[.*?\]", "", str(c[-1] if isinstance(c, tuple) else c)).strip() for c in t.columns]
+        t.columns = cols
+        col = next((c for c in cols if c.lower().startswith(("symbol", "ticker"))), None)
+        if col and len(t) >= 90:
+            best = (t, col)
+            break
+    if best is None:
+        for t in tabs:
+            print(f"[universe] {name}: table {len(t)} rows, columns {list(t.columns)[:8]}", flush=True)
+        raise RuntimeError(f"no constituents table found at {url}")
+    t, col = best
+    syms = sorted({yahoo_sym(re.sub(r"\[.*?\]", "", str(x))) for x in t[col] if isinstance(x, str) and x.strip()})
+    if not (90 <= len(syms) <= 520):
+        raise RuntimeError(f"{name}: implausible count {len(syms)}")
+    return syms
 
 
 def do_fetch(cache):
