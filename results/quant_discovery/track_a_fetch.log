@@ -1,12 +1,30 @@
 [universe] sp500: 503 symbols
+[universe] ndx: table 11 rows, columns ['0', '1']
+[universe] ndx: table 2 rows, columns ['Category', 'All-Time Highs', 'All-Time Highs.1']
+[universe] ndx: table 41 rows, columns ['Year', 'Closing level', 'Change in Index in Points', 'Change in Index in\xa0%']
+[universe] ndx: table 31 rows, columns ['Milestone (closing)', 'Date of Record (closing)', 'Trading Days']
+[universe] ndx: table 3 rows, columns ['Milestone (closing)', 'Date of Record (closing)', 'Trading Days']
+[universe] ndx: table 1 rows, columns ['vteList of NASDAQ-100 companies', 'vteList of NASDAQ-100 companies.1']
+[universe] ndx: table 4 rows, columns ['vteNasdaq, Inc.', 'vteNasdaq, Inc..1', 'vteNasdaq, Inc..2']
+[universe] ndx: table 34 rows, columns ['vteStock market indices', 'vteStock market indices.1']
+[universe] ndx: table 2 rows, columns ['0', '1']
+[universe] ndx: table 4 rows, columns ['0', '1']
+[universe] ndx: table 5 rows, columns ['0', '1']
+[universe] ndx: table 5 rows, columns ['0', '1']
+[universe] ndx: table 2 rows, columns ['0', '1']
+[universe] ndx: table 3 rows, columns ['0', '1']
+[universe] ndx: table 5 rows, columns ['0', '1']
+[universe] ndx: table 2 rows, columns ['0', '1']
+[universe] ndx: table 1 rows, columns ['vteMajor United States stock market indices', 'vteMajor United States stock market indices.1']
+[universe] ndx: table 8 rows, columns ['vteMajor stock market indices of the Americas', 'vteMajor stock market indices of the Americas.1']
 Traceback (most recent call last):
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1515, in <module>
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1518, in <module>
     main()
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1509, in main
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 1512, in main
     do_fetch(a.cache)
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 178, in do_fetch
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 181, in do_fetch
     U = fetch_constituents()
         ^^^^^^^^^^^^^^^^^^^^
-  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 162, in fetch_constituents
+  File "/home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py", line 165, in fetch_constituents
     raise RuntimeError(f"no constituents table found at {url}")
 RuntimeError: no constituents table found at https://en.wikipedia.org/wiki/Nasdaq-100
