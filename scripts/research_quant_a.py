@@ -149,16 +149,19 @@ def fetch_constituents():
             tabs = []
         tabs += pd.read_html(io.StringIO(html), flavor="lxml")
         best = None
-        for t in tabs:  # the first single-header table with a Symbol/Ticker column and >= 90 rows (not a changes log)
-            if isinstance(t.columns, pd.MultiIndex):
+        for t in tabs:  # the first table with a Symbol/Ticker column and >= 90 rows that is not a changes log
+            levels = [" ".join(str(x) for x in (c if isinstance(c, tuple) else (c,))) for c in t.columns]
+            if any(w in " ".join(levels).lower() for w in ("added", "removed", "date added")):
                 continue
-            cols = [str(c).strip() for c in t.columns]
+            cols = [re.sub(r"\[.*?\]", "", str(c[-1] if isinstance(c, tuple) else c)).strip() for c in t.columns]
             t.columns = cols
-            col = next((c for c in cols if c.lower() in ("symbol", "ticker", "ticker symbol")), None)
-            if col and len(t) >= 90 and not any(c.lower() in ("date", "added", "removed") for c in cols):
+            col = next((c for c in cols if c.lower().startswith(("symbol", "ticker"))), None)
+            if col and len(t) >= 90:
                 best = (t, col)
                 break
         if best is None:
+            for t in tabs:
+                print(f"[universe] {name}: table {len(t)} rows, columns {list(t.columns)[:8]}", flush=True)
             raise RuntimeError(f"no constituents table found at {url}")
         t, col = best
         syms = sorted({yahoo_sym(re.sub(r"\[.*?\]", "", str(x))) for x in t[col] if isinstance(x, str) and x.strip()})
