@@ -1,0 +1,833 @@
+{
+ "study": "Atlas Quant Discovery Suite (owner & advisor, 15.12.2026)",
+ "generated": "2026-12-15T20:00:06.488787+00:00",
+ "families": {
+  "A1": {
+   "selected": {
+    "key": "K5|MOC|regime_on|ts7",
+    "rank": "rsi2",
+    "cat_stop": 0.15,
+    "rsi_thr": 10.0,
+    "atr_mult": 2.0,
+    "sma_trend": 200,
+    "sma_exit": 5,
+    "gap_excl": 0.07,
+    "crash_ret": 0.06,
+    "crash_vol": 3.0,
+    "vix_thr": 32.0,
+    "adv_min": 50000000.0,
+    "px_min": 10.0,
+    "max_hold": null,
+    "K": 5,
+    "timing": "MOC",
+    "regime": true,
+    "time_stop": 7
+   },
+   "builder_verdict": "FAIL",
+   "gate": {
+    "excess_cagr_ge_1pct": {
+     "value": -0.07566991356435082,
+     "threshold": 0.01,
+     "pass": false
+    },
+    "sharpe_ge_bench": {
+     "value": 0.26794806037165025,
+     "bench": 0.6873361621183494,
+     "pass": false
+    },
+    "nw_alpha_t_ge_1_5": {
+     "value": -0.036828726388072566,
+     "threshold": 1.5,
+     "lags": 5,
+     "pass": false
+    },
+    "positive_in_OOS1": {
+     "value_excess_cagr": -0.008228669299784608,
+     "value_cagr": 0.05751625411274763,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "positive_in_OOS2": {
+     "value_excess_cagr": -0.1361526516541669,
+     "value_cagr": 0.042986550242890775,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "survives_2x_costs": {
+     "value_excess_cagr": -0.13612527175291744,
+     "sharpe": -0.0669711206746028,
+     "bench_sharpe": 0.6873361621183494,
+     "rule": "2x commissions+fees and 2x slippage: excess CAGR > 0 AND Sharpe >= bench Sharpe",
+     "pass": false
+    },
+    "survives_stress": {
+     "universe": "sp500_tail_stress",
+     "rule": "median MC draw (haircut -2%/yr + -40% shocks on 1% of OOS entries): excess CAGR > 0 AND Sharpe - bench Sharpe >= 0",
+     "pass": false
+    },
+    "no_cliff": {
+     "rule": "base OOS Sharpe > 0 and every +-20% perturbation keeps OOS Sharpe >= 50% of base (so the same sign)",
+     "base_sharpe": 0.26794806037165025,
+     "worst": {
+      "param": "sma_trend",
+      "value": 240.0,
+      "sharpe": 0.18052308256390118
+     },
+     "pass": true
+    }
+   },
+   "audit": {
+    "verdict": "FAIL",
+    "near": false,
+    "note": "Quant audit: 5 trades to the cent (incl. a split), engine/benchmark recomputed, no bug. Chaos: 0 of 16 grid configs beat the benchmark OOS; the -40% tail-stress gate is too harsh to reuse but did not decide the verdict (the base run fails)."
+   },
+   "hindsight_best": {
+    "key": "K5|MOC|regime_off|ts5",
+    "OOS_sharpe": 0.46562511658661027,
+    "OOS_cagr": 0.09645396122117411,
+    "OOS_excess_cagr": -0.028888032383290962,
+    "OOS_bench_sharpe": 0.6873361621183494,
+    "OOS_alpha_t": 0.1740776476450718,
+    "IS_sharpe": 0.6715589461158894,
+    "note": "best OOS Sharpe in the grid with hindsight: an upper bound, not a selectable result"
+   },
+   "splits": {
+    "IS": [
+     "2016-01-01",
+     "2020-12-31"
+    ],
+    "OOS": [
+     "2021-01-01",
+     "2026-12-14"
+    ],
+    "OOS1": [
+     "2021-01-01",
+     "2023-09-30"
+    ],
+    "OOS2": [
+     "2023-10-01",
+     "2026-12-14"
+    ]
+   }
+  },
+  "A2": {
+   "selected": {
+    "key": "g0.07|v3.0|h20|NXO",
+    "slots": 5,
+    "close_loc": 0.6,
+    "stop_cap": 0.1,
+    "ema_len": 10,
+    "hold": null,
+    "regime": "spy_sma",
+    "regime_sma": 200,
+    "adv_min": 20000000.0,
+    "px_min": 10.0,
+    "max_hold_ema": 60,
+    "g": 0.07,
+    "v": 3.0,
+    "exit": "h20",
+    "timing": "NXO"
+   },
+   "builder_verdict": "FAIL",
+   "gate": {
+    "excess_cagr_ge_1pct": {
+     "value": -0.041193469252701176,
+     "threshold": 0.01,
+     "pass": false
+    },
+    "sharpe_ge_bench": {
+     "value": 0.4604729812941266,
+     "bench": 0.6873361621183492,
+     "pass": false
+    },
+    "nw_alpha_t_ge_1_5": {
+     "value": 0.6385007660345292,
+     "threshold": 1.5,
+     "lags": 5,
+     "pass": false
+    },
+    "positive_in_OOS1": {
+     "value_excess_cagr": -0.02805630711160556,
+     "value_cagr": 0.03573454317521274,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "positive_in_OOS2": {
+     "value_excess_cagr": -0.05344540050364155,
+     "value_cagr": 0.1215953668527272,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "survives_2x_costs": {
+     "value_excess_cagr": -0.06069140243268123,
+     "sharpe": 0.3487265536661652,
+     "bench_sharpe": 0.6873361621183494,
+     "rule": "2x commissions+fees and 2x slippage: excess CAGR > 0 AND Sharpe >= bench Sharpe",
+     "pass": false
+    },
+    "survives_stress": {
+     "universe": "stripped_binding",
+     "rule": "minus NVDA AMD PLTR TSLA, -1.5%/yr haircut: excess CAGR > 0 AND Sharpe >= bench Sharpe",
+     "pass": false
+    },
+    "no_cliff": {
+     "rule": "base OOS Sharpe > 0 and every +-20% perturbation keeps OOS Sharpe >= 50% of base (so the same sign)",
+     "base_sharpe": 0.4604729812941266,
+     "worst": {
+      "param": "g",
+      "value": 0.084,
+      "sharpe": 0.21865219092987948
+     },
+     "pass": false
+    }
+   },
+   "audit": {
+    "verdict": "FAIL",
+    "near": false,
+    "note": "Quant audit: 5 trades to the cent, no bug. Chaos: 0 of 24 configs pass; beta-adjusted alpha +3.9%/yr but t 0.64, falls to 0.0% without NVDA/AMD/PLTR/TSLA and with the survivorship haircut."
+   },
+   "hindsight_best": {
+    "key": "g0.07|v3.0|h20|MOC",
+    "OOS_sharpe": 0.4973070784526036,
+    "OOS_cagr": 0.10812535907600518,
+    "OOS_excess_cagr": -0.017216634528459895,
+    "OOS_bench_sharpe": 0.6873361621183494,
+    "OOS_alpha_t": 1.1480719937696622,
+    "IS_sharpe": 0.1963102036194933,
+    "note": "best OOS Sharpe in the grid with hindsight: an upper bound, not a selectable result"
+   },
+   "splits": {
+    "IS": [
+     "2016-01-01",
+     "2020-12-31"
+    ],
+    "OOS": [
+     "2021-01-01",
+     "2026-12-14"
+    ],
+    "OOS1": [
+     "2021-01-01",
+     "2023-09-30"
+    ],
+    "OOS2": [
+     "2023-10-01",
+     "2026-12-14"
+    ]
+   }
+  },
+  "A3": {
+   "selected": {
+    "key": "T-2|trend_off|QQQ",
+    "exit_day": 3,
+    "trend_sma": 200,
+    "entry_off": 2,
+    "trend": false,
+    "sym": "QQQ"
+   },
+   "builder_verdict": "FAIL",
+   "gate": {
+    "excess_cagr_ge_1pct": {
+     "value": -0.05649524331884348,
+     "threshold": 0.01,
+     "pass": false
+    },
+    "sharpe_ge_bench": {
+     "value": 0.1417904947512867,
+     "bench": 0.6873361621183494,
+     "pass": false
+    },
+    "nw_alpha_t_ge_1_5": {
+     "value": -0.3499084287347064,
+     "threshold": 1.5,
+     "lags": 5,
+     "pass": false
+    },
+    "positive_in_OOS1": {
+     "value_excess_cagr": -0.0661606013082926,
+     "value_cagr": -0.029220635770313197,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "positive_in_OOS2": {
+     "value_excess_cagr": -0.047300590787393126,
+     "value_cagr": 0.07534809675410958,
+     "rule": "excess CAGR over the OOS-matched benchmark > 0",
+     "pass": false
+    },
+    "survives_2x_costs": {
+     "value_excess_cagr": -0.06931071082989626,
+     "sharpe": 0.01383387072621749,
+     "bench_sharpe": 0.6873361621183492,
+     "rule": "2x commissions+fees and 2x slippage: excess CAGR > 0 AND Sharpe >= bench Sharpe",
+     "pass": false
+    },
+    "survives_stress": {
+     "pass": true,
+     "note": "not applicable: ETF universe, no survivorship (A3)"
+    },
+    "no_cliff": {
+     "rule": "base OOS Sharpe > 0 and every +-20% perturbation keeps OOS Sharpe >= 50% of base (so the same sign)",
+     "base_sharpe": 0.1417904947512867,
+     "worst": {
+      "param": "exit_day",
+      "value": 4,
+      "sharpe": -0.11695896548377066
+     },
+     "pass": false
+    }
+   },
+   "audit": {
+    "verdict": "FAIL",
+    "near": false,
+    "note": "Quant audit: calendar exact (131 trades), no bug. The turn-of-month premium vanished OOS (QQQ 6.3 bp TOM days vs 5.9 bp other days). Overnight SPY +8.5% CAGR gross, -1.9% at 2 bps/side."
+   },
+   "hindsight_best": {
+    "key": "T-1|trend_off|SPY",
+    "OOS_sharpe": 0.2803735222926213,
+    "OOS_cagr": 0.03234789252645687,
+    "OOS_excess_cagr": -0.0261004549218804,
+    "OOS_bench_sharpe": 0.6873361621183494,
+    "OOS_alpha_t": 0.06864911574871921,
+    "IS_sharpe": 0.4046496834372928,
+    "note": "best OOS Sharpe in the grid with hindsight: an upper bound, not a selectable result"
+   },
+   "splits": {
+    "IS": [
+     "2016-01-01",
+     "2020-12-31"
+    ],
+    "OOS": [
+     "2021-01-01",
+     "2026-12-14"
+    ],
+    "OOS1": [
+     "2021-01-01",
+     "2023-09-30"
+    ],
+    "OOS2": [
+     "2023-10-01",
+     "2026-12-14"
+    ]
+   }
+  },
+  "B1": {
+   "selected": {
+    "config_id": 2,
+    "label": "te14:30_thr1.5%_x15:50_stop1%",
+    "config": {
+     "t_entry": "14:30",
+     "thr": 0.015,
+     "exit": "15:50",
+     "stop": 0.01,
+     "vwap": false
+    },
+    "is_sharpe": 0.899823
+   },
+   "builder_verdict": "FAIL",
+   "gate": {
+    "oos_sharpe": {
+     "value": 0.395313,
+     "threshold": ">= 1.0",
+     "pass": false
+    },
+    "expectancy": {
+     "value": {
+      "exp": 8.159618,
+      "t": 0.963294,
+      "trades": 241
+     },
+     "threshold": "exp >= $5.0, t >= 2.0, trades >= 100",
+     "pass": false
+    },
+    "random_control": {
+     "value": {
+      "observed": 8.159618,
+      "control_p95": 18.2135
+     },
+     "threshold": "observed > control 95th percentile",
+     "pass": false
+    },
+    "positive_recent": {
+     "value": {
+      "split": "Y2024_2026",
+      "net_usd": 1582.131203,
+      "trades": 195
+     },
+     "threshold": "> $0",
+     "pass": true
+    },
+    "cost_stress_2x": {
+     "value": {
+      "exp": 5.137461,
+      "t": 0.606481
+     },
+     "threshold": "exp > 0 with t >= 2.0",
+     "pass": false
+    },
+    "no_cliff": {
+     "value": {
+      "base": 0.395313,
+      "worst_ratio": -0.405078,
+      "failing": [
+       "te14:30_thr1.5%_x15:59_stop1%"
+      ]
+     },
+     "threshold": ">= 50% of base, base > 0",
+     "pass": false
+    }
+   },
+   "audit": {
+    "verdict": "FAIL",
+    "near": false,
+    "note": "Quant audit: all 3,092 Track B trades recomputed to the cent. OOS Sharpe 0.40, t 0.96, loses to random control; the 15:50->15:59 move reverses OOS."
+   },
+   "hindsight_best": {
+    "config_id": 0,
+    "label": "te14:30_thr1%_x15:50_stop1%",
+    "oos_sharpe": 0.731562,
+    "oos_exp": 9.765798,
+    "oos_t": 1.731983,
+    "is_sharpe": 0.570495,
+    "note": "upper-bound diagnostic only: chosen with OOS knowledge, never a result"
+   },
+   "splits": {
+    "IS": {
+     "range": "2016-01-04..2022-12-30",
+     "sessions": 1762
+    },
+    "OOS": {
+     "range": "2023-01-03..2026-12-14",
+     "sessions": 991
+    },
+    "Y2024_2026": {
+     "range": "2024-01-02..2026-12-14",
+     "sessions": 741
+    }
+   }
+  },
+  "B2": {
+   "selected": {
+    "config_id": 3,
+    "label": "k1_reentry_skip_chop_lb14_rv0.1_gap0.0015",
+    "config": {
+     "k": 1.0,
+     "reentry": true,
+     "regime": "skip_chop",
+     "lookback": 14,
+     "rv_thr": 0.1,
+     "gap_thr": 0.0015
+    },
+    "is_sharpe": 0.990126
+   },
+   "builder_verdict": "PASS",
+   "gate": {
+    "oos_sharpe": {
+     "value": 1.075158,
+     "threshold": ">= 1.0",
+     "pass": true
+    },
+    "expectancy": {
+     "value": {
+      "exp": 20.005518,
+      "t": 2.441532,
+      "trades": 873
+     },
+     "threshold": "exp >= $5.0, t >= 2.0, trades >= 200",
+     "pass": true
+    },
+    "random_control": {
+     "value": {
+      "observed": 20.005518,
+      "control_p95": 13.394532
+     },
+     "threshold": "observed > control 95th percentile",
+     "pass": true
+    },
+    "positive_recent": {
+     "value": {
+      "split": "OOS_post",
+      "net_usd": 11141.475366,
+      "trades": 573
+     },
+     "threshold": "> $0",
+     "pass": true
+    },
+    "cost_stress_2x": {
+     "value": {
+      "exp": 16.887512,
+      "t": 2.060804
+     },
+     "threshold": "exp > 0 with t >= 2.0",
+     "pass": true
+    },
+    "no_cliff": {
+     "value": {
+      "base": 1.075158,
+      "worst_ratio": 0.63793,
+      "failing": []
+     },
+     "threshold": ">= 50% of base, base > 0",
+     "pass": true
+    }
+   },
+   "audit": {
+    "verdict": "BORDERLINE / FAIL on the cost stress after audit",
+    "near": true,
+    "note": "No engine bug, no look-ahead. The builder's gate used per-trade t; clustered by day (MNQ and MES trades on the same day, re-entries): 1x t 2.13 (passes), 2x costs t 1.79 (< 2.0: fails), 2x Sharpe 0.91. All MNQ (MES alone Sharpe 0.34); post-publication Sharpe 0.89 t 1.62; top 10 days = 96% of OOS net; without 2025-04-09 Sharpe 0.95. Family-wise p ~0.08 over five families. Shadow-worthy on MNQ only, not live."
+   },
+   "hindsight_best": {
+    "config_id": 2,
+    "label": "k1_reentry_all_lb14",
+    "oos_sharpe": 1.129452,
+    "oos_exp": 12.41428,
+    "oos_t": 2.682841,
+    "is_sharpe": 0.769139,
+    "note": "upper-bound diagnostic only: chosen with OOS knowledge, never a result"
+   },
+   "splits": {
+    "IS": {
+     "range": "2016-01-04..2022-12-30",
+     "sessions": 1762
+    },
+    "OOS": {
+     "range": "2023-01-03..2026-12-14",
+     "sessions": 991
+    },
+    "OOS_pre": {
+     "range": "2023-01-03..2024-05-31",
+     "sessions": 355
+    },
+    "OOS_post": {
+     "range": "2024-06-03..2026-12-14",
+     "sessions": 636
+    },
+    "Y2024_2026": {
+     "range": "2024-01-02..2026-12-14",
+     "sessions": 741
+    }
+   }
+  }
+ },
+ "b2_post_publication": {
+  "BOOK": {
+   "fixed_1x": {
+    "trades": 573,
+    "days": 636,
+    "exp_per_contract": 19.444111,
+    "t_stat": 1.622471,
+    "win_rate": 0.38918,
+    "net_usd": 11141.475366,
+    "contracts": 573.0,
+    "sharpe": 0.887258,
+    "ann_ret_pct": 5.518184,
+    "ann_vol_pct": 6.219364,
+    "max_dd_usd": -4564.84291,
+    "long_trades": 291,
+    "short_trades": 282,
+    "exp_long": 1.536055,
+    "exp_short": 37.9237,
+    "stops": 0
+   },
+   "fixed_2x": {
+    "trades": 573,
+    "days": 636,
+    "exp_per_contract": 16.313186,
+    "t_stat": 1.361113,
+    "win_rate": 0.387435,
+    "net_usd": 9347.455366,
+    "contracts": 573.0,
+    "sharpe": 0.744318,
+    "ann_ret_pct": 4.629636,
+    "ann_vol_pct": 6.21997,
+    "max_dd_usd": -4999.22291,
+    "long_trades": 291,
+    "short_trades": 282,
+    "exp_long": -1.60257,
+    "exp_short": 34.800721,
+    "stops": 0
+   },
+   "voltarget_1x": {
+    "trades": 573,
+    "days": 636,
+    "exp_per_contract": 19.444111,
+    "t_stat": 1.622471,
+    "win_rate": 0.38918,
+    "net_usd": 11146.787755,
+    "contracts": 593.0,
+    "sharpe": 0.880752,
+    "ann_ret_pct": 5.520815,
+    "ann_vol_pct": 6.268296,
+    "max_dd_usd": -4692.138537,
+    "long_trades": 291,
+    "short_trades": 282,
+    "exp_long": 1.536055,
+    "exp_short": 37.9237,
+    "stops": 0
+   },
+   "voltarget_2x": {
+    "trades": 573,
+    "days": 636,
+    "exp_per_contract": 16.313186,
+    "t_stat": 1.361113,
+    "win_rate": 0.387435,
+    "net_usd": 9277.967755,
+    "contracts": 593.0,
+    "sharpe": 0.732884,
+    "ann_ret_pct": 4.59522,
+    "ann_vol_pct": 6.270052,
+    "max_dd_usd": -5145.218537,
+    "long_trades": 291,
+    "short_trades": 282,
+    "exp_long": -1.60257,
+    "exp_short": 34.800721,
+    "stops": 0
+   }
+  },
+  "MNQ": {
+   "fixed_1x": {
+    "trades": 349,
+    "days": 636,
+    "exp_per_contract": 29.600726,
+    "t_stat": 1.6294,
+    "win_rate": 0.404011,
+    "net_usd": 10330.653545,
+    "contracts": 349.0,
+    "sharpe": 1.098984,
+    "ann_ret_pct": 5.116597,
+    "ann_vol_pct": 4.655753,
+    "max_dd_usd": -2389.217556,
+    "long_trades": 175,
+    "short_trades": 174,
+    "exp_long": 6.148598,
+    "exp_short": 53.187637,
+    "stops": 0
+   },
+   "fixed_2x": {
+    "trades": 349,
+    "days": 636,
+    "exp_per_contract": 26.860726,
+    "t_stat": 1.478574,
+    "win_rate": 0.404011,
+    "net_usd": 9374.393545,
+    "contracts": 349.0,
+    "sharpe": 0.997222,
+    "ann_ret_pct": 4.642978,
+    "ann_vol_pct": 4.655912,
+    "max_dd_usd": -2564.636622,
+    "long_trades": 175,
+    "short_trades": 174,
+    "exp_long": 3.408598,
+    "exp_short": 50.447637,
+    "stops": 0
+   },
+   "voltarget_1x": {
+    "trades": 349,
+    "days": 636,
+    "exp_per_contract": 29.600726,
+    "t_stat": 1.6294,
+    "win_rate": 0.404011,
+    "net_usd": 10330.653545,
+    "contracts": 349.0,
+    "sharpe": 1.098984,
+    "ann_ret_pct": 5.116597,
+    "ann_vol_pct": 4.655753,
+    "max_dd_usd": -2389.217556,
+    "long_trades": 175,
+    "short_trades": 174,
+    "exp_long": 6.148598,
+    "exp_short": 53.187637,
+    "stops": 0
+   },
+   "voltarget_2x": {
+    "trades": 349,
+    "days": 636,
+    "exp_per_contract": 26.860726,
+    "t_stat": 1.478574,
+    "win_rate": 0.404011,
+    "net_usd": 9374.393545,
+    "contracts": 349.0,
+    "sharpe": 0.997222,
+    "ann_ret_pct": 4.642978,
+    "ann_vol_pct": 4.655912,
+    "max_dd_usd": -2564.636622,
+    "long_trades": 175,
+    "short_trades": 174,
+    "exp_long": 3.408598,
+    "exp_short": 50.447637,
+    "stops": 0
+   }
+  },
+  "MES": {
+   "fixed_1x": {
+    "trades": 224,
+    "days": 636,
+    "exp_per_contract": 3.61974,
+    "t_stat": 0.308016,
+    "win_rate": 0.366071,
+    "net_usd": 810.821821,
+    "contracts": 224.0,
+    "sharpe": 0.195918,
+    "ann_ret_pct": 0.401586,
+    "ann_vol_pct": 2.049772,
+    "max_dd_usd": -2819.086804,
+    "long_trades": 116,
+    "short_trades": 108,
+    "exp_long": -5.422522,
+    "exp_short": 13.3318,
+    "stops": 0
+   },
+   "fixed_2x": {
+    "trades": 224,
+    "days": 636,
+    "exp_per_contract": -0.12026,
+    "t_stat": -0.010233,
+    "win_rate": 0.361607,
+    "net_usd": -26.938179,
+    "contracts": 224.0,
+    "sharpe": -0.006491,
+    "ann_ret_pct": -0.013342,
+    "ann_vol_pct": 2.055457,
+    "max_dd_usd": -3237.966804,
+    "long_trades": 116,
+    "short_trades": 108,
+    "exp_long": -9.162522,
+    "exp_short": 9.5918,
+    "stops": 0
+   },
+   "voltarget_1x": {
+    "trades": 224,
+    "days": 636,
+    "exp_per_contract": 3.61974,
+    "t_stat": 0.308016,
+    "win_rate": 0.366071,
+    "net_usd": 816.13421,
+    "contracts": 244.0,
+    "sharpe": 0.190105,
+    "ann_ret_pct": 0.404217,
+    "ann_vol_pct": 2.12628,
+    "max_dd_usd": -2946.382431,
+    "long_trades": 116,
+    "short_trades": 108,
+    "exp_long": -5.422522,
+    "exp_short": 13.3318,
+    "stops": 0
+   },
+   "voltarget_2x": {
+    "trades": 224,
+    "days": 636,
+    "exp_per_contract": -0.12026,
+    "t_stat": -0.010233,
+    "win_rate": 0.361607,
+    "net_usd": -96.42579,
+    "contracts": 244.0,
+    "sharpe": -0.02238,
+    "ann_ret_pct": -0.047758,
+    "ann_vol_pct": 2.134003,
+    "max_dd_usd": -3383.962431,
+    "long_trades": 116,
+    "short_trades": 108,
+    "exp_long": -9.162522,
+    "exp_short": 9.5918,
+    "stops": 0
+   }
+  }
+ },
+ "correlation_oos_common": {
+  "window": [
+   "2023-01-03",
+   "2026-12-14"
+  ],
+  "matrix": {
+   "A1": {
+    "A1": 1.0,
+    "A2": 0.2262,
+    "A3": 0.172,
+    "B1": 0.0773,
+    "B2": -0.0955
+   },
+   "A2": {
+    "A1": 0.2262,
+    "A2": 1.0,
+    "A3": 0.1503,
+    "B1": 0.0726,
+    "B2": -0.0431
+   },
+   "A3": {
+    "A1": 0.172,
+    "A2": 0.1503,
+    "A3": 1.0,
+    "B1": 0.0569,
+    "B2": -0.0085
+   },
+   "B1": {
+    "A1": 0.0773,
+    "A2": 0.0726,
+    "A3": 0.0569,
+    "B1": 1.0,
+    "B2": -0.0343
+   },
+   "B2": {
+    "A1": -0.0955,
+    "A2": -0.0431,
+    "A3": -0.0085,
+    "B1": -0.0343,
+    "B2": 1.0
+   }
+  }
+ },
+ "combo_all_five_equal_risk": {
+  "families": [
+   "A1",
+   "A2",
+   "A3",
+   "B1",
+   "B2"
+  ],
+  "weights_is_inverse_vol": {
+   "A1": 0.0452,
+   "A2": 0.0529,
+   "A3": 0.0705,
+   "B1": 0.5105,
+   "B2": 0.3209
+  },
+  "oos_window": [
+   "2023-01-03",
+   "2026-12-14"
+  ],
+  "cagr": 0.06734,
+  "vol": 0.02976,
+  "sharpe_excess_of_shy": 1.25,
+  "max_dd": -0.01405,
+  "bench_w_spy": 0.1613,
+  "bench_cagr": 0.05925,
+  "bench_sharpe_excess_of_shy": 0.91,
+  "excess_cagr": 0.00809,
+  "nw_alpha_t": 1.776,
+  "alpha_ann": 0.02245,
+  "beta": 0.35
+ },
+ "combo_near_pass": {
+  "families": [
+   "B2"
+  ],
+  "weights_is_inverse_vol": {
+   "B2": 1.0
+  },
+  "oos_window": [
+   "2023-01-03",
+   "2026-12-14"
+  ],
+  "cagr": 0.09324,
+  "vol": 0.05576,
+  "sharpe_excess_of_shy": 1.075,
+  "max_dd": -0.03734,
+  "bench_w_spy": 0.3526,
+  "bench_cagr": 0.08711,
+  "bench_sharpe_excess_of_shy": 0.91,
+  "excess_cagr": 0.00614,
+  "nw_alpha_t": 2.319,
+  "alpha_ann": 0.05628,
+  "beta": -0.015
+ },
+ "cash_and_benchmark_sources": "SHY daily from Track B (idle account), SPY total return from A1's 100% SPY benchmark"
+}

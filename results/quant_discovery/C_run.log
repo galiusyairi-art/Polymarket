@@ -1,0 +1,57 @@
+{
+ "zip": "results/quant_discovery/atlas-quant-discovery-20261215.zip",
+ "combo_all": {
+  "families": [
+   "A1",
+   "A2",
+   "A3",
+   "B1",
+   "B2"
+  ],
+  "weights_is_inverse_vol": {
+   "A1": 0.0452,
+   "A2": 0.0529,
+   "A3": 0.0705,
+   "B1": 0.5105,
+   "B2": 0.3209
+  },
+  "oos_window": [
+   "2023-01-03",
+   "2026-12-14"
+  ],
+  "cagr": 0.06734,
+  "vol": 0.02976,
+  "sharpe_excess_of_shy": 1.25,
+  "max_dd": -0.01405,
+  "bench_w_spy": 0.1613,
+  "bench_cagr": 0.05925,
+  "bench_sharpe_excess_of_shy": 0.91,
+  "excess_cagr": 0.00809,
+  "nw_alpha_t": 1.776,
+  "alpha_ann": 0.02245,
+  "beta": 0.35
+ },
+ "combo_near": {
+  "families": [
+   "B2"
+  ],
+  "weights_is_inverse_vol": {
+   "B2": 1.0
+  },
+  "oos_window": [
+   "2023-01-03",
+   "2026-12-14"
+  ],
+  "cagr": 0.09324,
+  "vol": 0.05576,
+  "sharpe_excess_of_shy": 1.075,
+  "max_dd": -0.03734,
+  "bench_w_spy": 0.3526,
+  "bench_cagr": 0.08711,
+  "bench_sharpe_excess_of_shy": 0.91,
+  "excess_cagr": 0.00614,
+  "nw_alpha_t": 2.319,
+  "alpha_ann": 0.05628,
+  "beta": -0.015
+ }
+}
