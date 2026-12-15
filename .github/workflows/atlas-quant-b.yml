@@ -1,0 +1,82 @@
+# Atlas Quant Discovery, Track B (B1, B2): a read-only intraday backtest (scripts/research_quant_b.py). It
+# downloads QQQ/SPY 1-minute bars from Alpaca Market Data (read-only data keys) and Yahoo daily/intraday series,
+# simulates, and commits only results/quant_discovery/{B1,B2,TRACK_B_NOTES.md,B_run.log} back to this branch with
+# [skip ci]. The raw minute bars stay in the Actions cache and are never committed. It never trades, never deploys.
+name: Atlas quant discovery B
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_quant_b.py", ".github/workflows/atlas-quant-b.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-quant-b
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install numpy and pandas
+        run: pip install numpy pandas
+
+      - name: Self-test (synthetic data, no network)
+        timeout-minutes: 20
+        run: python scripts/research_quant_b.py --selftest
+
+      - name: Restore the raw bar cache
+        uses: actions/cache@v4
+        with:
+          path: qd_cache
+          key: qd-b-bars-v1-${{ github.run_id }}
+          restore-keys: qd-b-bars-v1-
+
+      - name: Fetch (Alpaca minute bars month by month, Yahoo series)
+        timeout-minutes: 150
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: |
+          set -o pipefail
+          mkdir -p qd_cache results/quant_discovery
+          python scripts/research_quant_b.py --fetch --cache qd_cache 2>&1 | tee results/quant_discovery/B_fetch.log
+
+      - name: Run B1 and B2 (offline, from the cache)
+        timeout-minutes: 90
+        run: |
+          set -o pipefail
+          python scripts/research_quant_b.py --selftest --run --cache qd_cache --out results/quant_discovery 2>&1 | tee results/quant_discovery/B_run.log
+
+      - name: Commit results back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for p in results/quant_discovery/B1 results/quant_discovery/B2 results/quant_discovery/TRACK_B_NOTES.md results/quant_discovery/B_run.log results/quant_discovery/B_fetch.log; do
+            if [ -e "$p" ]; then git add -f "$p"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "No result changes to commit."
+            exit 0
+          fi
+          git commit -m "quant discovery track B results [skip ci]"
+          for i in 1 2 3 4 5; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --no-rebase --no-edit origin "${GITHUB_REF_NAME}" || true
+            sleep $((i * 5))
+          done
+          echo "Push failed after 5 attempts." >&2
+          exit 1
