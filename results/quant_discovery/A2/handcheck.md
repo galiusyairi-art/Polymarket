@@ -10,6 +10,7 @@ An independent function (`handcheck_trade`) re-reads the raw cached Yahoo file a
 | entry fill (adj) | 1.017767 | 1.017767 | +0.000000 |
 | split factor at entry | 40.000000 | 40.000000 | +0.000000 |
 | real shares bought | 389.000000 | 389.000000 | +0.000000 |
+| stop level (adj) | 0.975000 | 0.975000 | +0.000000 |
 | commission in (real shares) | 1.361500 | 1.361500 | +0.000000 |
 | exit raw price (adj) | 1.167000 | 1.167000 | +0.000000 |
 | exit fill (adj) | 1.165833 | 1.165833 | +0.000000 |
@@ -32,6 +33,7 @@ Shares: alloc / unadjusted fill, floored. Commission the audited bug would have 
 | entry fill (adj) | 129.581509 | 129.581509 | +0.000000 |
 | split factor at entry | 1.241000 | 1.241000 | +0.000000 |
 | real shares bought | 99.000000 | 99.000000 | +0.000000 |
+| stop level (adj) | 124.157936 | 124.157936 | +0.000000 |
 | commission in (real shares) | 0.350000 | 0.350000 | +0.000000 |
 | exit raw price (adj) | 133.223206 | 133.223206 | +0.000000 |
 | exit fill (adj) | 133.089982 | 133.089982 | +0.000000 |
@@ -54,6 +56,7 @@ Shares: alloc / unadjusted fill, floored. Commission the audited bug would have 
 | entry fill (adj) | 255.034779 | 255.034779 | +0.000000 |
 | split factor at entry | 1.000000 | 1.000000 | +0.000000 |
 | real shares bought | 63.000000 | 63.000000 | +0.000000 |
+| stop level (adj) | 239.080002 | 239.080002 | +0.000000 |
 | commission in (real shares) | 0.350000 | 0.350000 | +0.000000 |
 | exit raw price (adj) | 243.089996 | 243.089996 | +0.000000 |
 | exit fill (adj) | 242.846906 | 242.846906 | +0.000000 |
@@ -76,6 +79,7 @@ Shares: alloc / unadjusted fill, floored. Commission the audited bug would have 
 | entry fill (adj) | 67.717652 | 67.717652 | +0.000000 |
 | split factor at entry | 1.000000 | 1.000000 | +0.000000 |
 | real shares bought | 242.000000 | 242.000000 | +0.000000 |
+| stop level (adj) | 64.129997 | 64.129997 | +0.000000 |
 | commission in (real shares) | 0.847000 | 0.847000 | +0.000000 |
 | exit raw price (adj) | 63.060001 | 63.060001 | +0.000000 |
 | exit fill (adj) | 62.996941 | 62.996941 | +0.000000 |
@@ -98,6 +102,7 @@ Shares: alloc / unadjusted fill, floored. Commission the audited bug would have 
 | entry fill (adj) | 189.709524 | 189.709524 | +0.000000 |
 | split factor at entry | 1.000000 | 1.000000 | +0.000000 |
 | real shares bought | 84.000000 | 84.000000 | +0.000000 |
+| stop level (adj) | 184.100006 | 184.100006 | +0.000000 |
 | commission in (real shares) | 0.350000 | 0.350000 | +0.000000 |
 | exit raw price (adj) | 203.500000 | 203.500000 | +0.000000 |
 | exit fill (adj) | 203.296500 | 203.296500 | +0.000000 |
