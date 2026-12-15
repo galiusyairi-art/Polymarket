@@ -70,4 +70,13 @@ A3 overnight decomposition (2021-2026, CAGR; friction per side, two trades a day
 - Fees: the SEC rate and FINRA TAF are held at single values for 2016-2026; exchange/clearing pass-through fees are not modelled beyond the spec's tiered rate. No market impact beyond flat slippage; no partial fills.
 - A3 uses the exchange trading calendar (known in advance) to find T-2/T-1 and T+3.
 - A1's crash stress is very harsh by construction: with K slots each shock costs about 40%/K of equity.
+- Approximations: NextOpen sizing marks open positions at the previous close; the MC shock is applied as an equity factor on the exit day (not re-simulated); the survivorship haircuts are taken from every daily return, cash days included (conservative).
+- Path dependence: with a few slots competing for many signals, small rule changes reshuffle which trades are taken. In a development run on a partial universe, removing 9 same-day re-entries after stops moved A1's OOS P&L by about a third. Single-config numbers are noisy; the grids' spread in configs.csv shows how much.
+
+## Development history and bugs found (honest log)
+
+- The two audited bugs of research_owner_swing.py are fixed by design (unadjusted-share commissions; total-return valuation) and covered by the self-test and the hand checks.
+- Wikipedia's Nasdaq-100 article no longer carries the member table; the first Actions runs failed on it. The list is now read from 'List of NASDAQ-100 companies' (other sources coded as fallbacks). Only the lists, never the strategy, changed.
+- The first complete Actions run (49628834512) allowed a symbol stopped out intraday to be bought back at the same day's close (A1, MOC). That was changed (no same-day re-entry after any exit) before its real-data results were read; it had been seen to matter on a development run over the partial owner-swing cache. On the real data that run selected the same three configs, with A1 OOS Sharpe 0.30 (now 0.27), A2 and A3 identical and all three verdicts FAIL.
+- The hand check takes one input from the engine: the allocation (equity/slots at the decision), a whole-portfolio quantity; fills, real shares, stop levels, commissions, fees, dividends and P&L are recomputed from the raw files.
 

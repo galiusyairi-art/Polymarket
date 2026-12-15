@@ -8,16 +8,16 @@
 [A1] K3|NXO|regime_off|ts5: IS Sharpe 0.54 (1189 tr), OOS Sharpe 0.19 [2s]
 [A1] K3|NXO|regime_off|ts7: IS Sharpe 0.44 (1094 tr), OOS Sharpe 0.07 [2s]
 [A1] K5|MOC|regime_on|ts5: IS Sharpe 0.83 (1658 tr), OOS Sharpe 0.24 [2s]
-[A1] K5|MOC|regime_on|ts7: IS Sharpe 0.86 (1540 tr), OOS Sharpe 0.27 [3s]
+[A1] K5|MOC|regime_on|ts7: IS Sharpe 0.86 (1540 tr), OOS Sharpe 0.27 [2s]
 [A1] K5|MOC|regime_off|ts5: IS Sharpe 0.67 (1902 tr), OOS Sharpe 0.47 [3s]
 [A1] K5|MOC|regime_off|ts7: IS Sharpe 0.57 (1765 tr), OOS Sharpe 0.38 [3s]
 [A1] K5|NXO|regime_on|ts5: IS Sharpe 0.74 (1657 tr), OOS Sharpe 0.30 [3s]
-[A1] K5|NXO|regime_on|ts7: IS Sharpe 0.71 (1538 tr), OOS Sharpe 0.34 [4s]
+[A1] K5|NXO|regime_on|ts7: IS Sharpe 0.71 (1538 tr), OOS Sharpe 0.34 [3s]
 [A1] K5|NXO|regime_off|ts5: IS Sharpe 0.63 (1898 tr), OOS Sharpe 0.36 [4s]
 [A1] K5|NXO|regime_off|ts7: IS Sharpe 0.52 (1760 tr), OOS Sharpe 0.32 [4s]
 /home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:419: RuntimeWarning: invalid value encountered in divide
   score = I["ret3"].values / I["atrp"].values
-[A1] selected K5|MOC|regime_on|ts7: OOS Sharpe 0.27 vs bench 0.69, excess -7.57%, alpha t -0.04 -> FAIL [16s]
+[A1] selected K5|MOC|regime_on|ts7: OOS Sharpe 0.27 vs bench 0.69, excess -7.57%, alpha t -0.04 -> FAIL [15s]
 /home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: divide by zero encountered in divide
   relv = V / I["vsma20_prev"].values
 /home/runner/work/Polymarket/Polymarket/scripts/research_quant_a.py:429: RuntimeWarning: invalid value encountered in divide
