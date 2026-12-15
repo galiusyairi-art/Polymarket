@@ -150,8 +150,8 @@ def fetch_constituents():
         tabs += pd.read_html(io.StringIO(html), flavor="lxml")
         best = None
         for t in tabs:  # the first table with a Symbol/Ticker column and >= 90 rows that is not a changes log
-            levels = [" ".join(str(x) for x in (c if isinstance(c, tuple) else (c,))) for c in t.columns]
-            if any(w in " ".join(levels).lower() for w in ("added", "removed", "date added")):
+            parts = {str(x).strip().lower() for c in t.columns for x in (c if isinstance(c, tuple) else (c,))}
+            if parts & {"added", "removed", "date", "reason"}:  # (a changes log, not the member list)
                 continue
             cols = [re.sub(r"\[.*?\]", "", str(c[-1] if isinstance(c, tuple) else c)).strip() for c in t.columns]
             t.columns = cols
