@@ -144,10 +144,10 @@ def fetch_constituents():
     for name, url in WIKI.items():
         html = http_get(url).decode("utf-8", "replace")
         try:
-            tabs = pd.read_html(io.StringIO(html), attrs={"id": "constituents"})
-        except ValueError:
+            tabs = pd.read_html(io.StringIO(html), attrs={"id": "constituents"}, flavor="lxml")
+        except Exception:  # (no table with that id on this page)
             tabs = []
-        tabs += pd.read_html(io.StringIO(html))
+        tabs += pd.read_html(io.StringIO(html), flavor="lxml")
         best = None
         for t in tabs:  # the first single-header table with a Symbol/Ticker column and >= 90 rows (not a changes log)
             if isinstance(t.columns, pd.MultiIndex):
