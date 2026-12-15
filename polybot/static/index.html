@@ -64,6 +64,17 @@ a.btn { text-decoration: none; display: inline-block; }
 .kpi .value { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pos { color: var(--good); } .neg { color: var(--bad); } .muted { color: var(--muted); }
 /* (1.560) an open Deribit position's range: the most it can lose (left), zero (middle), the most it can win (right) */
+.modal-card.drb-win-card { width: min(820px, 100%); }
+.dw-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.dw-head h2 { margin: 0; margin-inline-end: auto; }
+.dw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.dw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
+.dw-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; align-content: start; }
+.dw-box.main { border: 2px solid var(--good); }
+.dw-box h3 { margin: 0 0 2px; font-size: 15px; }
+.dw-box .big { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dw-warn { border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); border-radius: 10px; padding: 8px 10px; margin-top: 10px; }
+.dw-books td, .dw-books th { text-align: center; font-variant-numeric: tabular-nums; }
 .drb-rng { direction: ltr; width: 160px; margin-top: 5px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .drb-rng .bar { position: relative; height: 6px; background: var(--line); border-radius: 3px; }
 .drb-rng .bar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
@@ -3045,6 +3056,9 @@ html.atlas-on .tk-fab { display: block; }
   </section>
 </div>
 
+<!-- (1.585: the 🐸 Deribit tab's window: one open position against both its books, live while open) -->
+<div class="modal hidden" id="drb-win" role="dialog" aria-modal="true" aria-label="חלון הטרייד"><div class="modal-card drb-win-card">
+  <div id="drb-win-body"></div><p id="drb-win-age" class="muted" style="font-size:12px;margin:8px 0 0"></p></div></div>
 <div class="modal hidden" id="modal" role="dialog" aria-modal="true">
   <div class="modal-card">
     <h2 id="m-title"></h2>
@@ -8353,6 +8367,7 @@ function drbExitItem(X, now) {
   const facts = `${lead}.<br><b>החזקה עד הסוף</b> (אותו תקציב): <b class="${H.pnl > 0 ? "pos" : H.pnl < 0 ? "neg" : ""}"><span dir="ltr">${signedUsd(H.pnl)}</span></b> על ${H.taken || 0} אותות${H.mean_cents == null ? "" : ` · ${H.mean_cents}¢ לחוזה, t ${H.t == null ? "–" : H.t}`}
     <div style="overflow-x:auto;margin-top:6px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>כלל</th><th>רווח (נלקחו)</th><th>יתרון</th><th>סיכוי ≤0</th><th>שני החצאים</th><th>בלי הקבוצה הטובה</th><th>בלי ימי תנועה &gt;${Math.round((N.big_move || 0.05) * 100)}%</th><th>אפשר למכור</th><th>הכרעה</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="muted" style="font-size:12px;margin:6px 0 0">הכללים נקבעו מראש: הכרעה אחרי ${N.n} אותות שהוכרעו, ${N.groups} קבוצות של מטבע ומועד ו-${N.days} ימים. עובר: יתרון חיובי, סיכוי של עד ${Math.round((N.p_go || 0.1) * 100)}% שהוא ≤0, חיובי בשני החצאים, לא שלילי בלי הקבוצה הכי טובה ובלי ימים שביטקוין זז בהם יותר מ-${Math.round((N.big_move || 0.05) * 100)}%, ולפחות ${Math.round((N.fill || 0.8) * 100)}% מהפעמים אפשר היה באמת למכור הכול. נכשל: יתרון ≤0 או סיכוי מעל ${Math.round((N.p_fail || 0.25) * 100)}%. אחרת מוארך פעם אחת עד ${N.n_max}.</p>
+    ${R.some((r) => r.split) ? `<p style="margin:6px 0 0;font-size:12.5px"><b>לפי הזמן שנשאר במכירה</b> (המחקר של 15.12: מכירה מוקדמת יכולה לעזור רק רחוק מההכרעה): ${R.filter((r) => r.split).map((r) => `${rl(r)}: יותר מיום לפני <span dir="ltr">${signedUsd(r.split.far.adv)}</span> (${r.split.far.n}) · פחות מיום <span dir="ltr">${signedUsd(r.split.near.adv)}</span> (${r.split.near.n})`).join(" · ")}. דיווח בלבד, לא כלל.</p>` : ""}
     ${(X.sold || []).length ? `<p style="margin:6px 0 0;font-size:13px"><b>נמכרו בכסף אמיתי:</b> ${X.sold.map((x) => `${x.rule === "hand" ? "ביד" : x.rule} · <span dir="ltr">${signedUsd(x.pnl)}</span>`).join(" · ")}</p>` : ""}`;
   const win = R.find((r) => r.key === X.winner);
   const tag = X.live_rule ? `<span class="rc-chip live">💵 כלל ${esc(X.live_rule)} מוכר בכסף האמיתי</span> <button class="btn small" data-drb-exit="">⏹ להפסיק למכור מוקדם</button>`
@@ -8390,6 +8405,151 @@ document.addEventListener("click", async (e) => {
   if (await post("/api/deribit/exit", { rule, confirm: !!rule })) { toast(rule ? `🚀 כלל ${rule} מוכר מוקדם בכסף האמיתי` : "⏹ המכירה המוקדמת כבויה"); if (currentTab === "deribit") drbLoad(); else paperLoad(); }
   b.disabled = false;
 });
+// (1.585, the owner, 15.12.2026: "build the window and the two shadow cards") The late salvage and the re-signal: the
+//  research of 15.12's two shadow cards, rules set before their data; shown as the early sale's is.
+const DS_V = { collecting: ["run", "🔬 אוסף נתונים"], extend: ["run", "⏳ ממשיך לאסוף"], go: ["ok", "✅ הוכח"], drop: ["bad", "✗ לא עבר"] };
+const dsOk = (b) => b ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>';
+const dsPct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+function drbSalvItem(X, now) {
+  const v = DS_V[X.verdict] || DS_V.collecting, N = X.need || {}, done = X.verdict === "go" || X.verdict === "drop", O = X.ok || {};
+  const lead = !X.fires ? `עוד לא היה טרייד שירד ${Math.round((1 - (N.down || 0.7)) * 100)}% בשעה האחרונה שלו (${X.watching || 0} בשעה האחרונה עכשיו, ${X.checks || 0} קריאות של הספר)`
+    : `מכירה בהצעה האמיתית מול החזקה: <b class="${X.gain > 0 ? "pos" : X.gain < 0 ? "neg" : ""}"><span dir="ltr">${signedUsd(X.gain)}</span></b> (${X.sales} מכירות מתוך ${X.fires} פעמים שנדלק)`;
+  const row = (name, val, ok) => `<tr><td>${name}</td><td dir="ltr">${val}</td><td>${ok == null ? "" : dsOk(ok)}</td></tr>`;
+  const facts = `${lead}.<br><b>החזקה עד הסוף</b> (אותו תקציב): <span dir="ltr">${signedUsd((X.hold || {}).pnl || 0)}</span> על ${(X.hold || {}).taken || 0} טריידים
+    <div style="overflow-x:auto;margin-top:6px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>בדיקה</th><th>עכשיו</th><th></th></tr></thead><tbody>
+      ${row("רווח מול החזקה", signedUsd(X.gain), O.gain)}${row("סיכוי שהרווח ≤0", X.p == null ? "–" : dsPct(X.p), X.p == null ? null : O.p)}
+      ${row("שני החצאים", X.halves ? X.halves.map(signedUsd).join(" / ") : "–", X.halves ? O.halves : null)}
+      ${row("בלי הקבוצה הכי טובה", X.drop_best == null ? "–" : signedUsd(X.drop_best), X.drop_best == null ? null : O.drop_best)}
+      ${row(`בלי ימים שביטקוין זז יותר מ-${Math.round((N.big_move || 0.05) * 100)}%`, X.no_big == null ? "–" : signedUsd(X.no_big), X.no_big == null ? null : O.no_big)}
+      ${row("מכרנו משהו שהיה מנצח", X.won == null ? "–" : dsPct(X.won), X.won == null ? null : O.won)}
+      ${row("ההצעה הכי טובה כיסתה את כל המניות", X.cover == null ? "–" : dsPct(X.cover), X.cover == null ? null : O.cover)}
+      ${row("ההצעה האמיתית מתחת לאמצע הספר (חציון)", X.gap_cents == null ? "–" : X.gap_cents + "¢", X.gap_cents == null ? null : O.gap)}</tbody></table></div>
+    ${(X.recent || []).length ? `<p style="margin:6px 0 0;font-size:12.5px"><b>נדלק לאחרונה:</b> ${X.recent.map((r) => `${r.cur} ${r.side === "yes" ? "כן" : "לא"} · הצעה ${(r.bid * 100).toFixed(1)}¢${r.mid != null ? ` (אמצע ${(r.mid * 100).toFixed(1)}¢)` : ""}${r.cover ? "" : " · לא כיסתה"}${r.outcome == null ? "" : r.outcome ? " · ⚠️ היה מנצח" : " · היה מפסיד"}`).join(" · ")}</p>` : ""}
+    <p class="muted" style="font-size:12px;margin:6px 0 0">הכללים נקבעו מראש (המחקר של 15.12): הכרעה אחרי ${N.n} פעמים שנדלק על טריידים שהוכרעו, ${N.groups} קבוצות של מטבע ומועד ו-${N.days} ימים. עובר רק אם הכול מתקיים: רווח מעל 0, סיכוי של עד ${dsPct(N.p_go)} שהוא ≤0, חיובי בשני החצאים, לא שלילי בלי הקבוצה הכי טובה ובלי ימי תנועה גדולה, עד ${dsPct(N.won_go)} מהמכירות של מנצחים, ההצעה כיסתה את המניות לפחות ב-${dsPct(N.cover)}, וההצעה האמיתית לכל היותר ${Math.round((N.gap_go || 0.02) * 100)}¢ מתחת לאמצע. נכשל: רווח ≤0, יותר מ-${dsPct(N.won_drop)} מנצחים שנמכרו, או הצעה של יותר מ-${Math.round((N.gap_drop || 0.03) * 100)}¢ מתחת לאמצע.</p>`;
+  const step = done ? "הוכרע" : !X.since ? "מתחיל עכשיו" : `${X.fires}/${N.n} פעמים · ${X.groups}/${N.groups} קבוצות · יום ${Math.min(N.days, Math.floor(X.days) + 1)} מתוך ${N.days}`;
+  return { id: "drb:salvage", src: "🐸 דרביט · בצל", name: "הצלה מאוחרת", decided: done, kind: X.verdict === "go" ? "push" : X.verdict === "drop" ? "hold" : "",
+    what: "המחקר של 15.12: בשעה האחרונה לפני ההכרעה, טרייד שירד 30% ומעלה כמעט אף פעם לא חוזר (מניות של 1-15¢ בשלוש השעות האחרונות ניצחו 0 מתוך 45). מכירה שלו מצילה את מה שנשאר: +$20.6 בנתונים, אבל לפי מחירי הגרף, לא לפי הצעות אמיתיות. כאן, בצל: פעם בדקה, בשעה האחרונה של כל טרייד, נקראת ההצעה הכי טובה בספר והכמות שלה. כשהמניות שוות 70% ממה ששולם או פחות, נרשם מה מכירה הייתה מביאה. שום דבר לא נמכר.",
+    chip: `<span class="rc-chip ${v[0]}">${v[1]}</span>`, progress: done ? 1 : X.progress || 0, tone: X.verdict === "go" ? "good" : X.verdict === "drop" ? "bad" : "",
+    ends: X.ends || now + 21 * 86400, step, live: false, find: lead + ".", facts, tag: '<span class="rc-chip">🔬 רק בצל, המסחר לא משתנה</span>' };
+}
+function drbResigItem(X, now) {
+  const v = DS_V[X.verdict] || DS_V.collecting, N = X.need || {}, done = X.verdict === "go" || X.verdict === "drop", O = X.ok || {};
+  const lead = !X.n ? `עוד אין אות חוזר שהוכרע (${X.logged || 0} נרשמו, ${X.open || 0} מחכים להכרעה)`
+    : `קנייה של $${N.stake || 5} בכל אות חוזר: <b class="${X.total > 0 ? "pos" : X.total < 0 ? "neg" : ""}"><span dir="ltr">${signedUsd(X.total)}</span></b> על ${X.n} אותות${X.mean_cents == null ? "" : ` (${X.mean_cents > 0 ? "+" : ""}${X.mean_cents}¢ לדולר)`}`;
+  const row = (name, val, ok) => `<tr><td>${name}</td><td dir="ltr">${val}</td><td>${ok == null ? "" : dsOk(ok)}</td></tr>`;
+  const facts = `${lead}.
+    <div style="overflow-x:auto;margin-top:6px"><table class="tbl" style="font-size:12.5px"><thead><tr><th>בדיקה</th><th>עכשיו</th><th></th></tr></thead><tbody>
+      ${row("הסכום", signedUsd(X.total), O.total)}${row("סיכוי שהוא מעל 0", X.p == null ? "–" : dsPct(X.p), X.p == null ? null : O.p)}
+      ${row("שני החצאים", X.halves ? X.halves.map(signedUsd).join(" / ") : "–", X.halves ? O.halves : null)}
+      ${row("בלי הקבוצה הכי טובה", X.drop_best == null ? "–" : signedUsd(X.drop_best), X.drop_best == null ? null : O.drop_best)}
+      ${row(`עוד $${N.stake || 5} במחיר אחרי 10 שניות`, X.fill == null ? "–" : `${dsPct(X.fill)} (${X.checked})`, X.fill == null ? null : O.fill)}</tbody></table></div>
+    ${(X.recent || []).length ? `<p style="margin:6px 0 0;font-size:12.5px"><b>אחרונים:</b> ${X.recent.map((r) => `${r.cur} מעל ${usd(r.strike)} ${r.side === "yes" ? "כן" : "לא"} ב-${(r.price * 100).toFixed(1)}¢ (פער ${r.gap}¢)${r.fill == null ? "" : r.fill ? " ✓" : " ✕"}${r.pnl == null ? " ⏳" : ` · <span dir="ltr">${signedUsd(r.pnl)}</span>`}`).join(" · ")}</p>` : ""}
+    <p class="muted" style="font-size:12px;margin:6px 0 0">הכללים נקבעו מראש (המחקר של 15.12): הכרעה אחרי ${N.n} אותות חוזרים שהוכרעו, ${N.groups} קבוצות של מטבע ומועד ו-${N.days} ימים. עובר רק אם הכול מתקיים: סכום מעל 0 עם סיכוי של לפחות ${dsPct(N.p_go)} שהוא מעל 0, חיובי בשני החצאים ובלי הקבוצה הכי טובה, ולפחות ${dsPct(N.fill)} מהפעמים עוד היו $${N.stake || 5} במחיר אחרי 10 שניות. אז אשאל אותך אם להוסיף $${N.stake || 5} בתוך התקרות הקיימות. נכשל: סיכוי מתחת ל-${dsPct(N.p_drop)} אחרי ${N.n}, או ${N.n_max} בלי מעבר.</p>`;
+  const step = done ? "הוכרע" : !X.since ? "מתחיל עם האות החוזר הראשון" : `${X.n}/${X.verdict === "extend" ? N.n_max : N.n} אותות · ${X.groups}/${N.groups} קבוצות · יום ${Math.min(N.days, Math.floor(X.days) + 1)} מתוך ${N.days}`;
+  return { id: "drb:resignal", src: "🐸 דרביט · בצל", name: "אות חוזר: להוסיף?", decided: done, kind: X.verdict === "go" ? "push" : X.verdict === "drop" ? "hold" : "",
+    what: "המחקר של 15.12: כשהפער מול Deribit נפתח שוב (המודל מעל המחיר ב-5¢ ומעלה) בשוק שכבר קיבל אות, ופחות מ-24 שעות להכרעה, קנייה נוספת של $5 הרוויחה +$64 על 93 קניות. אבל זה על מודל משוחזר ועל מחירי גרף, והיום המערכת בכלל לא רואה אותות כאלה (אות אחד לכל שוק). כאן, בצל: כל אות חוזר כזה נרשם (אחד בכל 6 שעות לכל שוק, אותו צד), עם בדיקה אחרי 10 שניות אם עוד אפשר לקנות. שום דבר לא נקנה.",
+    chip: `<span class="rc-chip ${v[0]}">${v[1]}</span>`, progress: done ? 1 : X.progress || 0, tone: X.verdict === "go" ? "good" : X.verdict === "drop" ? "bad" : "",
+    ends: X.ends || now + 14 * 86400, step, live: false, find: lead + ".", facts, tag: '<span class="rc-chip">🔬 רק בצל, המסחר לא משתנה</span>' };
+}
+// (1.585, the owner, 15.12.2026: "a window like we had before": one open position against both its books, live while open;
+//  the research of 15.12: locking is selling to the cent, so the one real action is the sale, by a confirmed click)
+let DRBW = null;
+function drbWinOpen(id) {
+  drbWinClose();
+  DRBW = { id, timer: null, data: null, busy: false, hold: false, at: 0 };
+  $("drb-win").classList.remove("hidden");
+  setHtml($("drb-win-body"), '<p class="muted">קורא את שני הספרים…</p>');
+  $("drb-win-age").textContent = "";
+  drbWinTick();
+  DRBW.timer = setInterval(drbWinTick, 2000);
+}
+function drbWinClose() {
+  if (DRBW && DRBW.timer) clearInterval(DRBW.timer);
+  DRBW = null;
+  const m = $("drb-win"); if (m) m.classList.add("hidden");
+}
+async function drbWinTick() {
+  const W = DRBW;
+  if (!W) return;
+  if (W.at) $("drb-win-age").textContent = `מתעדכן כל 2 שניות כל עוד החלון פתוח · נקרא לפני ${Math.max(0, Math.round((Date.now() - W.at) / 1000))} שניות`;
+  if (W.busy || W.hold || document.hidden) return;
+  W.busy = true;
+  try {
+    const r = await fetch(`/api/deribit/window?id=${encodeURIComponent(W.id)}`, { credentials: "same-origin" });
+    const j = await r.json().catch(() => ({ error: "התשובה לא נקראה" }));
+    if (DRBW !== W) return;
+    if (j.error && W.data && !W.data.error && r.status !== 400) { W.miss = (W.miss || 0) + 1; }
+    else { W.data = j; W.at = Date.now(); W.miss = 0; }
+    drbWinRender();
+  } catch (e) {
+    if (DRBW === W) { W.miss = (W.miss || 0) + 1; drbWinRender(); }
+  } finally { W.busy = false; }
+}
+function drbWinRender() {
+  const W = DRBW; if (!W) return;
+  const D = W.data, el = $("drb-win-body");
+  const head = (t) => `<div class="dw-head"><h2>${t}</h2><button class="btn" data-drb-win-close aria-label="סגור">✕ סגור</button></div>`;
+  if (!D || D.error) { setHtml(el, head("🔍 חלון הטרייד") + `<p class="${D && D.error ? "neg" : "muted"}">${esc((D && D.error) || "קורא…")}</p>`); return; }
+  const sd = (x) => x === "yes" ? "כן" : "לא", side = sd(D.side), oside = sd(D.side === "yes" ? "no" : "yes");
+  const c = (x) => x == null ? "–" : `${(x * 100).toFixed(1)}¢`, pc = (x) => x == null ? "–" : `${Math.round(x * 100)}%`;
+  const S = D.sell, L = D.lock, H = D.hold || {}, A = D.add, B = D.books || {};
+  const hl = D.hours_left >= 48 ? `${(D.hours_left / 24).toFixed(1)} ימים` : `${D.hours_left.toFixed(1)} שעות`;
+  const chips = `<div class="dw-chips"><span class="chip">בארנק: <b>${D.held == null ? "לא ידוע" : D.held.toFixed(2)}</b> מניות${D.held != null && Math.abs(D.held - D.shares) > 0.01 ? ` (ברשומה ${D.shares.toFixed(2)})` : ""}</span>
+    <span class="chip">שילמנו <b>${usd(D.paid)}</b> · ${c(D.paid / D.shares)} למניה</span><span class="chip">⏳ עוד <b>${hl}</b></span>
+    <span class="chip">Deribit עכשיו: <b>${pc(D.model)}</b></span><span class="chip">השוק (אמצע): <b>${pc(D.mid)}</b>${D.pnl_mid == null ? "" : ` · <b class="${cls(D.pnl_mid)}">${signedUsd(D.pnl_mid)}</b>`}</span>
+    ${D.held_other > 0.01 ? `<span class="chip bad">יש בארנק גם ${D.held_other.toFixed(2)} מניות של "${oside}"</span>` : ""}</div>`;
+  const bk = (x) => x && x.best != null ? `${c(x.best)} <small class="muted">× ${x.shares}</small>` : "–";
+  const dp = (x) => x && x.best != null ? `$${x.d1} / $${x.d2}` : "–";
+  const books = `<div style="overflow-x:auto"><table class="tbl dw-books" style="font-size:13px"><thead><tr><th></th><th>קונים (הצעה)</th><th>עומק 1¢ / 2¢</th><th>מוכרים (מבוקש)</th><th>עומק 1¢ / 2¢</th></tr></thead><tbody>
+    <tr><td><b>${side}</b> (שלנו)</td><td>${bk((B.own || {}).bid)}</td><td dir="ltr">${dp((B.own || {}).bid)}</td><td>${bk((B.own || {}).ask)}</td><td dir="ltr">${dp((B.own || {}).ask)}</td></tr>
+    <tr><td><b>${oside}</b> (הצד השני)</td><td>${bk((B.other || {}).bid)}</td><td dir="ltr">${dp((B.other || {}).bid)}</td><td>${bk((B.other || {}).ask)}</td><td dir="ltr">${dp((B.other || {}).ask)}</td></tr></tbody></table></div>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">המבוקש של "${oside}" = 1 פחות ההצעה של "${side}": אלה אותן הוראות בספר אחד, באותה כמות.</p>`;
+  const sellBox = S ? `<div class="dw-box main"><h3>🔒 למכור עכשיו</h3><div class="big ${cls(S.pnl)}">${signedUsd(S.pnl)}</div>
+      <div>מקבלים <b>${usd(S.got)}</b> על ${D.n} מניות (עמלה ${usd(S.fee)}) · מחיר מינימום ${c(S.limit)}</div>
+      <button class="btn ${S.pnl >= 0 ? "primary" : "danger"}" data-drb-wsell="1" ${W.miss > 2 ? "disabled" : ""}>🔒 למכור הכול עכשיו</button>
+      <small class="muted">הוראה של הכול או כלום. הספר נקרא שוב ברגע הלחיצה, ואם צריך לרדת מתחת ל-${c(S.limit)}, לא נמכר.</small></div>`
+    : `<div class="dw-box"><h3>🔒 למכור עכשיו</h3><p class="muted" style="margin:0">${D.n > 0 ? "אין בספר מספיק קונים לכל המניות עכשיו." : "אין מניות שלו בארנק."}</p></div>`;
+  const lockBox = L ? `<div class="dw-box"><h3>🔐 לנעול בשני הצדדים</h3><div class="big ${cls(L.locked)}">${signedUsd(L.locked)}</div>
+      <div>קונים ${D.n} מניות "${oside}" ב-<b>${usd(L.cost)}</b> (עמלה ${usd(L.fee)}, עד ${c(L.limit)}), ומאחדים כל זוג ל-$1: <b>${usd(L.merge)}</b> במזומן עכשיו.</div>
+      <div>${L.vs_sell == null ? "" : `= מכירה עכשיו <b dir="ltr">${L.vs_sell >= 0 ? "+" : "−"}$${Math.abs(L.vs_sell).toFixed(2)}</b>`}</div>
+      ${L.under_min ? '<small class="neg">קנייה של פחות מ-$1: פולימרקט תסרב. רק מכירה.</small>' : ""}
+      <small class="muted">נעילה ומכירה הן אותו הדבר לסנט (אותן הוראות). המכירה עושה את זה בהוראה אחת, בלי סיכון שרק חצי יתמלא.</small></div>`
+    : `<div class="dw-box"><h3>🔐 לנעול בשני הצדדים</h3><p class="muted" style="margin:0">אין בספר מספיק מוכרים של "${oside}".</p></div>`;
+  const holdBox = `<div class="dw-box"><h3>⏳ להחזיק עד ההכרעה</h3>
+      <div>לפי Deribit: <b class="${cls(H.model)}">${H.model == null ? "–" : signedUsd(H.model)}</b> · לפי השוק: <b class="${cls(H.market)}">${H.market == null ? "–" : signedUsd(H.market)}</b></div>
+      <div>בהכרעה: <span class="pos">${signedUsd(H.win)}</span> או <span class="neg">${signedUsd(H.lose)}</span></div>
+      <small class="muted">${H.near ? "פחות מ-24 שעות להכרעה: בנתונים, מכירה או נעילה של טרייד מרוויח עלו כסף (−$58, P 0.02). להחזיק." : `יותר מ-24 שעות: אין רווח מוכח למכירה מוקדמת. כרטיס המכירה המוקדמת: ${(DX_V[D.exit] || DX_V.collecting)[1]}.`}</small></div>`;
+  const addBox = A ? `<div class="dw-box"><h3>➕ להוסיף עוד</h3>
+      <div>מבוקש ${c(A.ask)} (${A.shares} מניות) · Deribit פחות המבוקש: <b class="${cls(A.edge)}">${A.edge == null ? "–" : `${A.edge >= 0 ? "+" : ""}${(A.edge * 100).toFixed(1)}¢`}</b>${A.edge_fee == null ? "" : ` · אחרי עמלה ${(A.edge_fee * 100).toFixed(1)}¢`}</div>
+      <div>מקום בתקרות: <b>${usd(A.room)}</b></div>
+      <small class="muted">מחקר: כרטיס "אות חוזר", עוד לא הוכח (${(DS_V[A.card] || DS_V.collecting)[1]}). בלי כפתור עד שהכרטיס יעבור.</small></div>` : "";
+  const warn = L && L.locked < 0 ? `<div class="dw-warn"><b class="neg">⚠️ נעילה של טרייד מפסיד לא הופכת אותו לרווח:</b> היא קובעת הפסד של ${usd(-L.locked)}, בדיוק כמו מכירה עכשיו.
+      להחזיק משאיר סיכוי של ${pc(D.model)} (Deribit) / ${pc(D.mid)} (השוק) ל-${signedUsd(H.win)}.${D.hours_left <= 1 ? " (בשעה האחרונה: כרטיס \"הצלה מאוחרת\" בודק בצל אם כדאי למכור כאן.)" : ""}</div>` : "";
+  setHtml(el, head(`🔍 ${esc(D.cur)} מעל ${usd(D.strike)} · ${side}`) + chips + books + warn + `<div class="dw-grid">${sellBox}${lockBox}${holdBox}${addBox}</div>`
+    + (W.miss ? `<p class="neg" style="font-size:12px;margin:6px 0 0">הקריאה האחרונה נכשלה (${W.miss}), מציג את הקודמת.</p>` : ""));
+}
+document.addEventListener("click", async (e) => {
+  const o = e.target.closest("[data-drb-win]");
+  if (o) { e.preventDefault(); drbWinOpen(Number(o.dataset.drbWin)); return; }
+  if (e.target.closest("[data-drb-win-close]") || e.target.id === "drb-win") { drbWinClose(); return; }
+  const b = e.target.closest("[data-drb-wsell]");
+  if (!b || !DRBW || !DRBW.data || !DRBW.data.sell) return;
+  e.preventDefault();
+  const W = DRBW, D = W.data, S = D.sell;
+  if (Date.now() - W.at > 6000) { toast("המחירים בחלון ישנים, מחכה לקריאה חדשה"); return; }
+  W.hold = true;
+  const ok = await confirmDialog(`למכור עכשיו: ${D.cur} מעל ${usd(D.strike)} · ${D.side === "yes" ? "כן" : "לא"}?`,
+    `<p>${D.n} מניות יימכרו עכשיו בכסף אמיתי לקונים שיש בספר, בהוראה של הכול או כלום, במחיר של לפחות <b>${(S.limit * 100).toFixed(1)}¢</b>.</p>
+     <p>לפי הספר לפני רגע: מקבלים <b>${usd(S.got)}</b> (אחרי עמלה ${usd(S.fee)}), <b class="${cls(S.pnl)}">${signedUsd(S.pnl)}</b> מול ${usd(D.paid)} ששילמנו.</p>
+     <p class="muted">הספר נקרא שוב ברגע הלחיצה. אם המחיר ירד מתחת למינימום, לא נמכר כלום.</p>`, { okText: "כן, למכור עכשיו", okClass: "danger" });
+  if (DRBW === W) W.hold = false;
+  if (!ok || DRBW !== W) return;
+  b.disabled = true;
+  const res = await post("/api/deribit/sell", { id: D.id, confirm: true, limit: S.limit });
+  if (res) { toast(`🔒 נמכר: ${res.shares} מניות ב-${usd(res.got)} · ${signedUsd(res.pnl)}`); drbWinClose(); drbLoad(); }
+  else { b.disabled = false; drbWinTick(); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").classList.contains("hidden") && DRBW) drbWinClose(); }, { capture: true });
 // The cards of the research, one shape for all: the brain's ideas, the shadow's guards and the safe way.
 function rzItems(w, now) {
   const V = w.brain || {}, C = V.compare || {}, U = V.use || {}, S = w.safe_card, out = [];
@@ -8428,6 +8588,8 @@ function rzItems(w, now) {
       tag: K.proven && !S.on ? '<button class="btn primary" data-safe="on">🛡️ דחוף את הגרסה הבטוחה</button>' : "" });
   }
   if (w.drb_exit) out.push(drbExitItem(w.drb_exit, now));
+  if (w.drb_salv) out.push(drbSalvItem(w.drb_salv, now));  // (1.585)
+  if (w.drb_resig) out.push(drbResigItem(w.drb_resig, now));
   return out;
 }
 // The upcoming cards by their decision date: days close to each other together ("6–8.12"), and a later month by its name.
@@ -9091,7 +9253,7 @@ function drbRender() {
       D.open.slice().sort((x, y) => x.expiry - y.expiry || x.id - y.id).map((r) => { const m = r.mark; return `<tr><td class="nowrap">${when(r.ts)}</td><td>${r.cur} מעל ${usd(r.strike)} · <b>${side(r.side)}</b></td><td>${usd(r.paid)}</td><td>${c(r.price)}</td>
         <td>${m && m.price != null ? c(m.price) : "–"}${m && m.src === "last" ? ' <small class="muted">(עסקה אחרונה)</small>' : ""}</td><td>${m && m.value != null ? usd(m.value) : "–"}</td>
         <td class="nowrap">${r.expiry <= D.now ? final(r) : `${verdict(m)}${pct(m, r.paid)}${m && m.sell_now != null ? `<br><small class="muted">אם מוכרים עכשיו: ${signedUsd(m.sell_now)}</small>` : ""}${range(m, r)}`}</td><td class="nowrap">${when(r.expiry)}${r.expiry > D.now ? `<div class="drb-clk" data-from="${r.ts}" data-to="${r.expiry}">${drbClock(r.ts, r.expiry)}</div>` : ""}</td>
-        <td>${r.expiry <= D.now ? '<span class="muted">הוכרע</span>' : m && m.sell_now != null ? `<button class="btn small ${m.sell_now >= 0 ? "" : "danger"}" data-drb-sell="${r.id}" data-amount="${m.sell_now}" data-what="${esc(`${r.cur} מעל ${usd(r.strike)} · ${side(r.side)}`)}">🔒 סגור עכשיו</button>` : '<span class="muted">–</span>'}</td></tr>`; }))
+        <td class="nowrap">${r.expiry <= D.now ? '<span class="muted">הוכרע</span>' : `${m && m.sell_now != null ? `<button class="btn small ${m.sell_now >= 0 ? "" : "danger"}" data-drb-sell="${r.id}" data-amount="${m.sell_now}" data-what="${esc(`${r.cur} מעל ${usd(r.strike)} · ${side(r.side)}`)}">🔒 סגור עכשיו</button>` : ""} <button class="btn small" data-drb-win="${r.id}" title="שני הצדדים של הספר, חי: למכור, לנעול, להחזיק או להוסיף">🔍 חלון</button>`}</td></tr>`; }))
       + '<p class="help" style="margin:8px 0 0">"מחיר עכשיו" הוא אמצע הספר בפולימרקט ברגע שפתחת את הטאב (מתעדכן כל 15 שניות). בהכרעה כל מניה שווה $1 אם צדקנו ו-$0 אם לא, כך שהרווח האמיתי נקבע רק אז. האחוז שליד הרווח הוא הרווח או ההפסד מתוך מה ששמנו. הפס מתחת: באמצע אפס, משמאל ההפסד המקסימלי (כל מה ששמנו), מימין הרווח המקסימלי (מספר המניות פחות מה ששמנו), והצבע מראה כמה מהדרך כבר עברנו.</p>'
     : '<p class="muted" style="margin:8px 0 0">אין כרגע טריידים פתוחים.</p>'}</div>`;
   const stLbl = (r) => r.status === "filled" ? (r.pnl == null ? '<span class="chip">⏳ פתוח</span>' : `<b class="${cls(r.pnl)}">${signedUsd(r.pnl)}</b>${r.redeemed ? (r.redeem_error === "auto" ? ' · <span title="פולימרקט פדתה את הזכייה אוטומטית, והכסף חזר לארנק">נפדה אוטומטית</span>' : " · נפדה") : r.redeem_error ? ` · <span class="neg" title="${esc(r.redeem_error)}">פדיון נכשל</span>` : ""}`)
@@ -9124,7 +9286,8 @@ function drbRender() {
         <div style="font-size:13px"><b>הכלל:</b> ${esc(k.rule)}</div>
         <div style="font-size:13px;margin-top:4px"><b>עכשיו:</b> <span dir="auto">${val(k)}</span> · ${k.n} ${k.key === "live" ? "הוראות" : "אותות"}${k.pass ? ' · <span class="pos">עומד בכלל</span>' : ""}</div></div>`).join("")}
     </div></div>`;
-  const exitCard = D.exit ? `<div class="card"><h2 style="margin:0 0 8px">🧪 מכירה מוקדמת · מחקר בצל</h2>${rzRow(drbExitItem(D.exit, D.now), D.now)}</div>` : "";
+  // (1.585: the research of 15.12's two shadow cards beside the early sale's, the same shape)
+  const exitCard = D.exit || D.salvage || D.resignal ? `<div class="card"><h2 style="margin:0 0 8px">🧪 מחקר בצל · מכירה, הצלה, הוספה</h2>${D.exit ? rzRow(drbExitItem(D.exit, D.now), D.now) : ""}${D.salvage ? rzRow(drbSalvItem(D.salvage, D.now), D.now) : ""}${D.resignal ? rzRow(drbResigItem(D.resignal, D.now), D.now) : ""}</div>` : "";
   if (real) {  // (1.526: real money above, from the day it went on; the research, paper and all, at the very bottom)
     const research = `<div class="drb-research"><h2 style="margin:24px 0 4px">🔬 המחקר (על הנייר, ברקע)</h2>
       <p class="help" style="margin:0 0 10px">ממשיך לרוץ ברקע ולא משפיע על המספרים שלמעלה, שהם רק של הכסף האמיתי.</p>

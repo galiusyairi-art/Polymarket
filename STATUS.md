@@ -1,8 +1,38 @@
 # Polybot: where things stand
 
-Last updated 15.12.2026, at version 1.584 (+ the Deribit research of 15.12). The owner is in Vienna. Polymarket pays the
+Last updated 15.12.2026, at version 1.585. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.585 (15.12.2026): the Deribit position window and two shadow cards (the owner's yes of 15.12 to (a)-(c) below)
+Real trading unchanged: the stake stays $5, nothing new buys or sells by itself. The shadow cards' rules are the
+research's, set before their data (the scratchpad's drb1512/exits and lock reports).
+- The window (🐸 tab, "🔍 חלון" by each open trade; GET /api/deribit/window, read only, refreshed every 2 s only
+  while open): the shares in the wallet, what was paid, hours left, Deribit's chance now, the book's middle; both
+  sides' best bid/ask with shares and the $ within 1c/2c; "sell now" (the bids walked: $ received, fee, P&L, the
+  lowest price); "lock" (the other side's asks walked + merge) beside it, always "= sell now ± $0.00"; a red warning
+  when a lock locks a loss; "hold" (at the model and at the market, with the <24 h / >24 h line of the data); "add
+  more" (model - ask, after the fee, the room left in the caps): a number only, no button until the re-signal card
+  says GO. The one real action: "sell everything now", by a confirmed click, fill-or-kill, never under the price the
+  window showed (sell_now's new `limit`: the book read again at the click; moved lower: nothing sold). No lock-buy or
+  merge button: a lock is the sale to the cent, in two orders instead of one (a half fill would leave a naked leg).
+- Shadow card "late salvage" (table drb_salvage, its own thread paper-drb-salvage once a minute): in the last hour of
+  every shadow position (drb_exit: each signal, sized as the pilot buys it) the real best bid and its size; it fires
+  once when the shares at that bid are worth 70% of what was paid or less (a sale only if the bid's size covers every
+  share). Gate: 40 fires on settled positions, 15 coin x expiry groups, 21 days. GO only if all: gain vs hold > 0
+  (the pilot's budget replayed), bootstrap P(gain <= 0) <= 0.10, both halves > 0, without the best group >= 0,
+  without big-move days >= 0, sold winners <= 10%, covered >= 80%, the real bid's median <= 2c under the middle.
+  DROP at the gate: gain <= 0, sold winners > 15%, or the real bid > 3c under the middle.
+- Shadow card "re-signal" (table drb_resignal; ladder_scan calls on_resignal when a market already signalled shows
+  its gap again): < 24 h left, the same side, the pilot's own filters, one a market in each 6 h from its first signal
+  (its own first 6 h aside), a would-be $5 buy, its book read again 10 s on. GO (then ask the owner: $5 inside the
+  existing caps) when all: 40 settled, 15 groups, 14 days, total > 0 with bootstrap P(>0) >= 0.90, both halves > 0,
+  > 0 without the best group, $5 still there 10 s on in >= 80%. DROP at 40 if P(>0) < 0.60, or at 80 without a GO.
+- The early-sale card: each rule's advantage split by more / less than a day left at the sale (a report, no rule).
+- Both new cards show in the 🐸 tab (with the early sale's) and in the research zone, with progress bars; a verdict,
+  once given, is kept (meta deribit_salvage / deribit_resignal).
+- Tests: tests/test_deribit_shadow.py (10: the watch's minute and real bid, both cards' verdicts and freezing, the
+  re-signal's rules and recheck, sell = lock to the cent for Yes and No, the click's limit, the page).
 
 ## 15.12.2026: the Deribit pilot: more money? a stop-loss? lock both sides? (the team's research; read only, nothing changed)
 The owner (15.12): how to put much more money in; sell sooner at a small loss (direction, hours left, or a $1 stop);
@@ -26,9 +56,8 @@ today's books. Reports and scripts: the session's scratchpad drb1512/{scale,exit
    left, locking early loses (-$58, CI -108..-2). The tab's "סגור עכשיו" is already the better path (a lock's buy is
    often under Polymarket's $1 minimum).
 5. Risk: the open book is one bet (8 of 9 open: BTC above $42-46k Yes, expiring 15-18.12): BTC -10% costs ~-71% of it.
-WAITING on the owner: (a) the "late salvage" shadow card; (b) a "re-signal" shadow card (the gap reopening, < 24 h);
-(c) the position window (both sides' book, sell = lock shown side by side, the model's value, a warning when a lock
-locks a loss; real actions only on the owner's click); (d) the stake stays $5.
+The owner (15.12): yes to (a) the "late salvage" shadow card, (b) the "re-signal" shadow card, (c) the position window:
+built in 1.585 (above). The stake stays $5.
 
 ## 1.584 (15.12.2026): the radar's black box and its 3 shadow arms (the owner & advisor's spec of 15.12.2026)
 - polybot/discovery.py, its own thread (atlas-discovery) and its own IBKR connection (client id +3, data only:

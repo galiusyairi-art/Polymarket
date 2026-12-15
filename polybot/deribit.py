@@ -82,6 +82,33 @@ EXIT_BIG_MOVE = 0.05  # a day Bitcoin moved more than this: the advantage must h
 EXIT_BOOT = 300
 EXIT_CARD_TTL = 300.0
 EXIT_RETRY = 600.0  # s: a refused real sale tried again after this
+EXIT_FAR = 86400.0  # (1.585, the research of 15.12: the early sale's report split by time left at the sale, over / under this)
+# (1.585, the owner, 15.12.2026: "build the window and the two shadow cards": the research of 15.12's two cards, rules set
+#  before their data; shadow only, nothing in them trades)
+SALV_LEFT = 3600.0  # s before the expiry: the late salvage's hour
+SALV_DOWN = 0.70  # the shares at the best bid worth this share of what was paid or less: it fires
+SALV_EVERY = 60.0  # s: the best bid and its size read once a minute in that hour
+SALV_N = 40  # fires on settled positions, at least, for a verdict
+SALV_CLUSTERS = 15  # coin-and-expiry groups among them, at least
+SALV_DAYS = 21
+SALV_P_GO = 0.10  # the bootstrap's chance the gain is <= 0, at most, for GO
+SALV_WON_GO = 0.10  # sales of what would have won, at most this share of the sales, for GO
+SALV_WON_DROP = 0.15  # over it: DROP
+SALV_COVER = 0.80  # of the fires, at least this share had the best bid's size cover every share
+SALV_GAP_GO = 0.02  # the real best bid's median distance under the book's middle, at most, for GO
+SALV_GAP_DROP = 0.03  # over it: DROP (the research's break-even, 3.2c)
+RESIG_LEFT = 86400.0  # s: a re-signal counts with less than this to the expiry
+RESIG_WINDOW = 6 * 3600.0  # one a market in each 6 h from its first signal (the first 6 h are the signal's own)
+RESIG_STAKE = 5.0  # $ the would-be buy
+RESIG_N = 40
+RESIG_N_MAX = 80
+RESIG_CLUSTERS = 15
+RESIG_DAYS = 14
+RESIG_P_GO = 0.90  # the bootstrap's chance the total is > 0, at least, for GO
+RESIG_P_DROP = 0.60  # under it at the gate: DROP
+RESIG_FILL = 0.80  # of the rechecked, $5 still there at the price 10 s on, at least
+RESIG_BOOT = 2000
+WIN_SMILE_TTL = 60.0  # s: the window's Deribit smile read again at most this often
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS drb_live (id INTEGER PRIMARY KEY, ts REAL, sig_id INTEGER, cid TEXT, cur TEXT, strike REAL,
@@ -92,6 +119,11 @@ CREATE TABLE IF NOT EXISTS drb_recheck (sig_id INTEGER PRIMARY KEY, ts REAL, bes
 CREATE TABLE IF NOT EXISTS drb_exit (sig_id INTEGER PRIMARY KEY, ts REAL, cid TEXT, cur TEXT, expiry REAL, side TEXT, price REAL,
     fee REAL, token TEXT, want REAL, shares REAL, checks INTEGER DEFAULT 0, last_check REAL, last_bid REAL,
     a_seen REAL, a_ts REAL, a_bid REAL, a_size REAL, a_got REAL, b_seen REAL, b_ts REAL, b_bid REAL, b_size REAL, b_got REAL);
+CREATE TABLE IF NOT EXISTS drb_salvage (sig_id INTEGER PRIMARY KEY, checks INTEGER DEFAULT 0, last_check REAL, last_bid REAL,
+    last_size REAL, ts REAL, bid REAL, size REAL, ask REAL, mid REAL, value REAL, got REAL, cover INTEGER);
+CREATE TABLE IF NOT EXISTS drb_resignal (id INTEGER PRIMARY KEY, ts REAL, sig_id INTEGER, cid TEXT, cur TEXT, strike REAL,
+    expiry REAL, side TEXT, price REAL, size REAL, model REAL, gap REAL, fee REAL, token TEXT, win INTEGER, want REAL,
+    r_ts REAL, r_best REAL, r_shares REAL, r_ok INTEGER, UNIQUE (cid, win));
 """
 
 
@@ -174,6 +206,10 @@ class Deribit:
         self._exit_card = (0.0, None)
         self._big = (0.0, None)
         self._sell_tried = {}
+        self._salv_card = (0.0, None)  # (1.585: the two new shadow cards, worked out as the early sale's is)
+        self._resig_card = (0.0, None)
+        self._salv_busy = threading.Lock()
+        self._smile = {}  # (1.585: the window's model: cur -> (read at, the smiles, the index))
 
     # --- the owner's settings ---
     def settings(self):
@@ -362,11 +398,11 @@ class Deribit:
         if now - self._redeemed_at >= REDEEM_EVERY:
             self._redeemed_at = now
             self._redeem(now)
-        for step in (self.exit_enroll, self.exit_watch, self.exit_live, self.exit_judge):
+        for step in (self.exit_enroll, self.exit_watch, self.exit_live, self.exit_judge, self.salvage_judge, self.resig_judge):
             try:
                 step(now)
             except Exception:
-                log.exception("deribit: the early sale's %s", step.__name__)
+                log.exception("deribit: the shadow's %s", step.__name__)
 
     def _redeem(self, now):
         t = self.T.trader
@@ -586,12 +622,13 @@ class Deribit:
         days = max(0.0, (now - since) / 86400) if since else 0.0
         grp = lambda r: (r[2], round(r[3]))
 
-        def item(r, k):
+        def item(r, k, only=None):
             win = win_of(r[4], r[15])
             hold = r[8] * win - r[7] - r[8] * (r[6] or 0.0)
             if k is not None:
                 ts, got = (r[10], r[11]) if k == "A" else (r[13], r[14])
-                if ts is not None and ts < r[3]:
+                # (1.585: only=far / near, the report's split: the sale counted only with more / less than a day left)
+                if ts is not None and ts < r[3] and (only is None or (r[3] - ts > EXIT_FAR) == (only == "far")):
                     return (r[1], grp(r), r[7], ts, got - r[7] - r[8] * (r[6] or 0.0))
             return (r[1], grp(r), r[7], r[3], hold)
 
@@ -645,9 +682,15 @@ class Deribit:
                 v = "drop"
             else:
                 v = "extend"
+            # (1.585, the research of 15.12: selling early can only help far from the expiry; the report, not a rule)
+            split = {}
+            for only in ("far", "near"):
+                ts_k = (lambda r: r[10]) if k == "A" else (lambda r: r[13])
+                split[only] = {"adv": round(replay([item(r, k, only) for r in settled], budget, per_exp)[0] - hold_pnl, 2),
+                               "n": sum(1 for r in fired if (r[3] - ts_k(r) > EXIT_FAR) == (only == "far"))}
             rules.append({"key": k, "x": x, "pnl": round(pnl, 2), "taken": n_taken, "adv": round(a, 2), "p": p, "halves": halves,
                           "drop_best": drop_best, "no_big": no_big, "fired": len(fired), "seen": len(seen),
-                          "fill": None if fill is None else round(fill, 3), "ok": ok, "verdict": v})
+                          "fill": None if fill is None else round(fill, 3), "ok": ok, "verdict": v, "split": split})
         frozen = st.get("verdict") or {}
         for r in rules:  # (a verdict once given stays)
             if r["key"] in frozen:
@@ -749,7 +792,7 @@ class Deribit:
             if getattr(t, "_balance", None):
                 t._balance = None
 
-    def sell_now(self, pid, now=None):
+    def sell_now(self, pid, now=None, limit=None):
         """(1.558, the owner, 11.12.2026: a button by each open trade, "close it and lock the profit") one real position
         sold now, by the owner's click: all its shares held (rounded down) into the bids there are, fill-or-kill at the
         lowest bid that walk reaches, never below; the book read just before. A loss is sold too: what the click says."""
@@ -777,6 +820,8 @@ class Deribit:
         walk = walk_bids(self._books([tok]).get(tok) or [], n, self._rate(price, fee))
         if not walk:
             return {"error": "אין בספר מספיק קונים לכל המניות עכשיו"}
+        if limit is not None and walk[1] < float(limit) - 1e-9:  # (1.585: the window's click: never under the price it showed)
+            return {"error": f"המחיר זז: כדי למכור הכול צריך לרדת עד {walk[1] * 100:.1f}¢, מתחת ל-{float(limit) * 100:.1f}¢ שהחלון הראה. לא נמכר"}
         self._sell_tried[i] = now
         status, got, sold, err = t.sell(tok, n, walk[1])
         if status != "filled":
@@ -791,6 +836,420 @@ class Deribit:
             t._balance = None
         log.warning("DERIBIT sale by hand: position %s, %.2f shares for $%.2f (paid $%.2f)", i, sold, got, paid)
         return {"ok": True, "id": i, "shares": round(sold, 2), "got": round(got, 2), "pnl": round(got - paid, 2)}
+
+    # --- (1.585) the late salvage: its shadow card (the research of 15.12) ---
+    def _full_books(self, tokens):
+        """{token: (bids, asks)}, each [(price, size)], from Polymarket's public books."""
+        out = {}
+        for i in range(0, len(tokens), 100):
+            for b in self.T.get(f"{CLOB}/books", [{"token_id": t} for t in tokens[i:i + 100]], timeout=10) or []:
+                out[b.get("asset_id")] = ([(float(x["price"]), float(x["size"])) for x in b.get("bids") or []],
+                                          [(float(x["price"]), float(x["size"])) for x in b.get("asks") or []])
+        return out
+
+    def _card_state(self, key):
+        r = self._read("SELECT value FROM meta WHERE key=?", (key,))
+        return (json.loads(r[0][0]) if r else None) or {}
+
+    def _card_since(self, key, now):
+        st = self._card_state(key)
+        if not st.get("since"):
+            st = self._card_save(key, lambda x: x.setdefault("since", now))
+        return st
+
+    def _card_save(self, key, change):
+        with self.lock:
+            st = self.T.meta(key, {}) or {}
+            change(st)
+            self.T.set_meta(key, st)
+        return st
+
+    def salvage_watch(self, now=None):
+        """Once a minute, in the last hour of each shadow position (the early sale's: every signal, sized as the pilot buys
+        it): the real best bid and its size. It fires, once, when the shares at that bid are worth SALV_DOWN of what was
+        paid or less: what a sale at that bid would bring, whether the bid's size covered every share, and the book's
+        middle then (the research's chart). Shadow only: nothing is sold."""
+        now = now or time.time()
+        if not self._salv_busy.acquire(blocking=False):
+            return
+        try:
+            self._card_since("deribit_salvage", now)
+            with self.lock:
+                rows = self.db.execute(
+                    "SELECT e.sig_id, e.token, e.price, e.fee, e.want, e.shares FROM drb_exit e LEFT JOIN drb_salvage v ON v.sig_id = e.sig_id "
+                    "WHERE e.expiry > ? AND e.expiry - ? <= ? AND e.want >= ? AND e.token IS NOT NULL AND v.ts IS NULL "
+                    "AND (v.last_check IS NULL OR ? - v.last_check >= ?)", (now, now, SALV_LEFT, MIN_BUY, now, SALV_EVERY - 5)).fetchall()
+            if not rows:
+                return
+            books = self._full_books(sorted({r[1] for r in rows}))
+            with self.lock:
+                for sid, tok, price, fee, want, sh in rows:
+                    if tok not in books:
+                        continue
+                    bids, asks = books[tok]
+                    best = max(bids, default=None)
+                    ask = min((p for p, _ in asks), default=None)
+                    self.db.execute("INSERT OR IGNORE INTO drb_salvage (sig_id) VALUES (?)", (sid,))
+                    self.db.execute("UPDATE drb_salvage SET checks = checks + 1, last_check = ?, last_bid = ?, last_size = ? WHERE sig_id = ?",
+                                    (now, best[0] if best else None, best[1] if best else None, sid))
+                    b = best[0] if best else 0.0
+                    if sh * b > SALV_DOWN * want + 1e-9:
+                        continue
+                    rate = self._rate(price, fee)
+                    self.db.execute("UPDATE drb_salvage SET ts = ?, bid = ?, size = ?, ask = ?, mid = ?, value = ?, got = ?, cover = ? WHERE sig_id = ?",
+                                    (now, b, best[1] if best else 0.0, ask, (b + ask) / 2 if best and ask is not None else None,
+                                     sh * b, sh * (b - rate * b * (1 - b)), int(bool(best) and best[1] >= sh - 1e-9), sid))
+                self.db.commit()
+        finally:
+            self._salv_busy.release()
+
+    def salvage_loop(self, stop):
+        """(1.585) its own minute, apart from the research's two-minute pass."""
+        while not stop.is_set():
+            t0 = time.time()
+            try:
+                self.salvage_watch(t0)
+            except Exception:
+                log.exception("deribit: the late salvage's watch")
+            stop.wait(max(5.0, SALV_EVERY - (time.time() - t0)))
+
+    def salvage_rows(self):
+        return self._read("SELECT e.sig_id, e.ts, e.cur, e.expiry, e.side, e.price, e.fee, e.want, e.shares, s.outcome, v.ts, v.bid, "
+                          "v.size, v.mid, v.got, v.cover, v.checks FROM drb_exit e JOIN ld_signals s ON s.id = e.sig_id "
+                          "LEFT JOIN drb_salvage v ON v.sig_id = e.sig_id WHERE e.want >= ? ORDER BY e.ts", (MIN_BUY,))
+
+    def salvage_card(self, now=None, fresh=False, kept=False):
+        """The late salvage's card: the pilot's budget replayed on the settled shadow positions, holding against selling at
+        the real best bid when it fired (a sale only when that bid's size covered every share), and the verdict by the
+        rules set beforehand (the research of 15.12)."""
+        now = now or time.time()
+        at, card = self._salv_card
+        if card is not None and not fresh and (kept or now - at < EXIT_CARD_TTL):
+            return card
+        st = self._card_state("deribit_salvage")
+        s = self.settings()
+        budget, per_exp = s["budget"], s["per_expiry"]
+        rows = self.salvage_rows()
+        since = st.get("since")
+        days = max(0.0, (now - since) / 86400) if since else 0.0
+        # (only what had its last hour watched: the positions whose expiry came after the watch began)
+        rows = [r for r in rows if since and r[3] > since]
+        settled = [r for r in rows if r[9] is not None]
+        grp = lambda r: (r[2], round(r[3]))
+        fired = lambda r: r[10] is not None and r[10] < r[3]
+        sold = lambda r: fired(r) and bool(r[15])
+
+        def item(r, salvage):
+            hold = r[8] * win_of(r[4], r[9]) - r[7] - r[8] * (r[6] or 0.0)
+            if salvage and sold(r):
+                return (r[1], grp(r), r[7], r[10], (r[14] or 0.0) - r[7] - r[8] * (r[6] or 0.0))
+            return (r[1], grp(r), r[7], r[3], hold)
+
+        def gain(rs):
+            return replay([item(r, True) for r in rs], budget, per_exp)[0] - replay([item(r, False) for r in rs], budget, per_exp)[0]
+        fires = [r for r in settled if fired(r)]
+        sales = [r for r in fires if r[15]]
+        f_groups = sorted({grp(r) for r in fires})
+        groups = sorted({grp(r) for r in settled})
+        gate = len(fires) >= SALV_N and len(f_groups) >= SALV_CLUSTERS and days >= SALV_DAYS
+        g = gain(settled) if settled else 0.0
+        p = halves = drop_best = no_big = None
+        if len(groups) >= 2:
+            by = {}
+            for r in settled:
+                by.setdefault(grp(r), []).append(r)
+            if gate:
+                rng = random.Random(13)
+                le0 = 0
+                for _ in range(EXIT_BOOT):
+                    draws = [groups[rng.randrange(len(groups))] for _ in groups]
+                    pick = [(r, j) for j, gg in enumerate(draws) for r in by[gg]]
+                    its = lambda sv: [(x[0], (x[1], j), *x[2:]) for x, j in ((item(r, sv), j) for r, j in pick)]
+                    le0 += replay(its(True), budget, per_exp)[0] - replay(its(False), budget, per_exp)[0] <= 0
+                p = le0 / EXIT_BOOT
+            half = len(settled) // 2
+            halves = [round(gain(settled[:half]), 2), round(gain(settled[half:]), 2)]
+            drop_best = round(min(gain([r for r in settled if grp(r) != gg]) for gg in groups), 2)
+        big = self._big_days(now) if settled else set()
+        if big is not None:
+            span = lambda r: {time.strftime("%Y-%m-%d", time.gmtime(t)) for t in range(int(r[1]), int(r[3]) + 1, 86400)} | \
+                {time.strftime("%Y-%m-%d", time.gmtime(r[3]))}
+            no_big = round(gain([r for r in settled if not (span(r) & big)]), 2)
+        won = sum(1 for r in sales if win_of(r[4], r[9]) > 0.5) / len(sales) if sales else None
+        cover = len(sales) / len(fires) if fires else None
+        gaps = sorted(r[13] - r[11] for r in fires if r[13] is not None and r[11] is not None)
+        med = (gaps[len(gaps) // 2] if len(gaps) % 2 else (gaps[len(gaps) // 2 - 1] + gaps[len(gaps) // 2]) / 2) if gaps else None
+        ok = {"gain": g > 0, "p": p is not None and p <= SALV_P_GO, "halves": bool(halves) and min(halves) > 0,
+              "drop_best": drop_best is not None and drop_best >= 0, "no_big": no_big is not None and no_big >= 0,
+              "won": won is not None and won <= SALV_WON_GO, "cover": cover is not None and cover >= SALV_COVER,
+              "gap": med is not None and med <= SALV_GAP_GO}
+        if not gate or big is None:  # (Bitcoin's candles not read: no verdict this pass, never a DROP for it)
+            v = "collecting"
+        elif all(ok.values()):
+            v = "go"
+        elif g <= 0 or (won is not None and won > SALV_WON_DROP) or (med is not None and med > SALV_GAP_DROP):
+            v = "drop"
+        else:
+            v = "extend"
+        frozen = st.get("verdict")
+        if frozen:
+            v = frozen["verdict"]
+        done = v in ("go", "drop")
+        progress = 1.0 if done else min(len(fires) / SALV_N, len(f_groups) / SALV_CLUSTERS, days / SALV_DAYS if since else 0.0, 1.0)
+        open_ = [r for r in rows if r[9] is None and r[3] > now]
+        hold_pnl, hold_n = replay([item(r, False) for r in settled], budget, per_exp)
+        card = {"since": since, "days": round(days, 2), "now": now, "n": len(settled), "fires": len(fires), "sales": len(sales),
+                "groups": len(f_groups), "watching": sum(1 for r in open_ if r[3] - now <= SALV_LEFT), "open": len(open_),
+                "checks": sum(r[16] or 0 for r in rows), "gain": round(g, 2), "hold": {"pnl": round(hold_pnl, 2), "taken": hold_n},
+                "p": p, "halves": halves, "drop_best": drop_best, "no_big": no_big, "big_unread": big is None,
+                "won": None if won is None else round(won, 3), "cover": None if cover is None else round(cover, 3),
+                "gap_cents": None if med is None else round(med * 100, 2), "ok": ok, "verdict": v, "at": (frozen or {}).get("at"),
+                "progress": round(progress, 4), "ends": (since + SALV_DAYS * 86400) if since else None,
+                "need": {"n": SALV_N, "groups": SALV_CLUSTERS, "days": SALV_DAYS, "p_go": SALV_P_GO, "won_go": SALV_WON_GO,
+                         "won_drop": SALV_WON_DROP, "cover": SALV_COVER, "gap_go": SALV_GAP_GO, "gap_drop": SALV_GAP_DROP,
+                         "down": SALV_DOWN, "left": SALV_LEFT, "big_move": EXIT_BIG_MOVE},
+                "recent": [{"id": r[0], "cur": r[2], "expiry": r[3], "side": r[4], "at": r[10], "bid": r[11], "mid": r[13],
+                            "cover": bool(r[15]), "outcome": None if r[9] is None else bool(win_of(r[4], r[9]) > 0.5)}
+                           for r in rows if r[10] is not None][-8:][::-1]}
+        self._salv_card = (now, card)
+        return card
+
+    def salvage_judge(self, now):
+        """The card worked out every EXIT_CARD_TTL; a GO or a DROP, once given, kept."""
+        c = self.salvage_card(now)
+        if c["verdict"] in ("go", "drop") and not c.get("at"):
+            then = {k: c[k] for k in ("gain", "p", "halves", "drop_best", "no_big", "won", "cover", "gap_cents", "fires", "groups")}
+            self._card_save("deribit_salvage", lambda x: x.setdefault("verdict", {"verdict": c["verdict"], "at": now, "then": then}))
+            self._salv_card = (0.0, None)
+            log.warning("DERIBIT late salvage's verdict: %s %s", c["verdict"], then)
+
+    # --- (1.585) the re-signal: its shadow card (the research of 15.12) ---
+    def on_resignal(self, sig, now=None):
+        """The ladder found its gap again on a market it already signalled (the research records one signal a market): with
+        less than RESIG_LEFT to go, on the same side, one in each RESIG_WINDOW from the first signal (its own first window
+        aside), and what the pilot itself would buy. A would-be $5 buy, never a real one; its book read again 10 s on."""
+        now = now or time.time()
+        if not sig.get("cid") or not now < sig["expiry"] < now + RESIG_LEFT:
+            return None
+        model = sig.get("model")
+        if (sig.get("gap") or 0.0) > MAX_GAP or model is None or not MODEL_RANGE[0] <= model <= MODEL_RANGE[1]:
+            return None
+        self._card_since("deribit_resignal", now)
+        want = math.floor(min(RESIG_STAKE, (sig.get("size") or 0.0) * sig["price"]) * 100) / 100
+        with self.lock:
+            first = self.db.execute("SELECT id, ts, side FROM ld_signals WHERE cid=?", (sig["cid"],)).fetchone()
+            if not first or first[2] != sig["side"]:
+                return None
+            w = int((now - first[1]) // RESIG_WINDOW)
+            if w < 1:
+                return None
+            c = self.db.execute("INSERT OR IGNORE INTO drb_resignal (ts, sig_id, cid, cur, strike, expiry, side, price, size, model, gap, fee, "
+                                "token, win, want) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (now, first[0], sig["cid"], sig["cur"], sig.get("strike"), sig["expiry"], sig["side"], sig["price"],
+                                 sig.get("size"), model, sig.get("gap"), sig.get("fee") or 0.0, sig.get("token"), w, want))
+            self.db.commit()
+            rid = c.lastrowid if c.rowcount else None
+        if rid and sig.get("token"):
+            timer = threading.Timer(RECHECK_AFTER, self._resig_recheck, (rid, sig["token"], sig["price"]))
+            timer.daemon = True
+            timer.start()
+        return rid
+
+    def _resig_recheck(self, rid, token, price, now=None):
+        now = now or time.time()
+        try:
+            b = self.T.get(f"{CLOB}/book?token_id={token}", timeout=10) or {}
+            asks = [(float(x["price"]), float(x["size"])) for x in b.get("asks") or []]
+            best = min((p for p, _ in asks), default=None)
+            sh = sum(z for p, z in asks if p <= price + 1e-9)
+            ok = int(sh * price >= RESIG_STAKE - 1e-9)
+        except Exception:
+            best, sh, ok = None, 0.0, 0
+        try:
+            with self.lock:
+                self.db.execute("UPDATE drb_resignal SET r_ts=?, r_best=?, r_shares=?, r_ok=? WHERE id=?", (now, best, sh, ok, rid))
+                self.db.commit()
+        except Exception:
+            log.exception("deribit: the re-signal's recheck")
+
+    def resig_card(self, now=None, fresh=False, kept=False):
+        now = now or time.time()
+        at, card = self._resig_card
+        if card is not None and not fresh and (kept or now - at < EXIT_CARD_TTL):
+            return card
+        st = self._card_state("deribit_resignal")
+        since = st.get("since")
+        days = max(0.0, (now - since) / 86400) if since else 0.0
+        rows = self._read("SELECT r.id, r.ts, r.cur, r.expiry, r.side, r.price, r.fee, r.want, r.r_ok, s.outcome, r.strike, r.gap, r.r_ts "
+                          "FROM drb_resignal r JOIN ld_signals s ON s.cid = r.cid WHERE r.want >= ? ORDER BY r.ts", (MIN_BUY,))
+        settled = [r for r in rows if r[9] is not None]
+        pnl = lambda r: (r[7] / r[5]) * (win_of(r[4], r[9]) - (r[6] or 0.0)) - r[7]
+        grp = lambda r: (r[2], round(r[3]))
+        xs = [pnl(r) for r in settled]
+        total = sum(xs)
+        by = {}
+        for r, x in zip(settled, xs):
+            by[grp(r)] = by.get(grp(r), 0.0) + x
+        gate = len(settled) >= RESIG_N and len(by) >= RESIG_CLUSTERS and days >= RESIG_DAYS
+        p = halves = drop_best = None
+        if len(by) >= 2:
+            sums = list(by.values())
+            rng = random.Random(17)
+            p = sum(sum(sums[rng.randrange(len(sums))] for _ in sums) > 0 for _ in range(RESIG_BOOT)) / RESIG_BOOT
+            half = len(xs) // 2
+            halves = [round(sum(xs[:half]), 2), round(sum(xs[half:]), 2)]
+            drop_best = round(total - max(sums), 2)
+        chk = [r for r in rows if r[12] is not None]
+        fill = sum(1 for r in chk if r[8]) / len(chk) if chk else None
+        ok = {"total": total > 0, "p": p is not None and p >= RESIG_P_GO, "halves": bool(halves) and min(halves) > 0,
+              "drop_best": drop_best is not None and drop_best > 0, "fill": fill is not None and fill >= RESIG_FILL}
+        if not gate:
+            v = "collecting"
+        elif all(ok.values()):
+            v = "go"
+        elif (p is not None and p < RESIG_P_DROP) or len(settled) >= RESIG_N_MAX:
+            v = "drop"
+        else:
+            v = "extend"
+        frozen = st.get("verdict")
+        if frozen:
+            v = frozen["verdict"]
+        done = v in ("go", "drop")
+        need = RESIG_N_MAX if v == "extend" else RESIG_N
+        progress = 1.0 if done else min(len(settled) / need, len(by) / RESIG_CLUSTERS, days / RESIG_DAYS if since else 0.0, 1.0)
+        card = {"since": since, "days": round(days, 2), "now": now, "n": len(settled), "logged": len(rows), "open": len(rows) - len(settled),
+                "groups": len(by), "total": round(total, 2), "mean_cents": round(total / sum(r[7] for r in settled) * 100, 2) if settled else None,
+                "p": p, "halves": halves, "drop_best": drop_best, "fill": None if fill is None else round(fill, 3), "checked": len(chk),
+                "ok": ok, "verdict": v, "at": (frozen or {}).get("at"), "progress": round(progress, 4),
+                "ends": (since + RESIG_DAYS * 86400) if since else None,
+                "need": {"n": RESIG_N, "n_max": RESIG_N_MAX, "groups": RESIG_CLUSTERS, "days": RESIG_DAYS, "p_go": RESIG_P_GO,
+                         "p_drop": RESIG_P_DROP, "fill": RESIG_FILL, "stake": RESIG_STAKE, "left": RESIG_LEFT, "window": RESIG_WINDOW},
+                "recent": [{"id": r[0], "ts": r[1], "cur": r[2], "strike": r[10], "expiry": r[3], "side": r[4], "price": r[5],
+                            "gap": None if r[11] is None else round(r[11] * 100, 1), "fill": None if r[12] is None else bool(r[8]),
+                            "pnl": None if r[9] is None else round(pnl(r), 2)} for r in rows[-8:]][::-1]}
+        self._resig_card = (now, card)
+        return card
+
+    def resig_judge(self, now):
+        c = self.resig_card(now)
+        if c["verdict"] in ("go", "drop") and not c.get("at"):
+            then = {k: c[k] for k in ("total", "p", "halves", "drop_best", "fill", "n", "groups")}
+            self._card_save("deribit_resignal", lambda x: x.setdefault("verdict", {"verdict": c["verdict"], "at": now, "then": then}))
+            self._resig_card = (0.0, None)
+            log.warning("DERIBIT re-signal's verdict: %s %s", c["verdict"], then)
+
+    # --- (1.585) the position's window: sell, lock, hold, add (the owner, 15.12.2026: "a window like we had before") ---
+    def _pair(self, cid):
+        if cid not in self._tokens:
+            for closed in ("", "&closed=true"):
+                for m in self.T.get(f"{GAMMA}/markets?limit=5{closed}&condition_ids={cid}", timeout=10) or []:
+                    try:
+                        toks = json.loads(m.get("clobTokenIds") or "[]")
+                    except (ValueError, TypeError):
+                        continue
+                    if m.get("conditionId") == cid and len(toks) == 2:
+                        self._tokens[cid] = (toks[0], toks[1])
+                if cid in self._tokens:
+                    break
+        return self._tokens.get(cid)
+
+    def _model_now(self, cur, strike, expiry, now):
+        """Deribit's chance, now, that cur is above strike at expiry (the ladder's own model); the smile kept a minute."""
+        from .papertests import smiles, digital
+        at, sms, spot = self._smile.get(cur, (0.0, None, None))
+        if sms is None or now - at > WIN_SMILE_TTL:
+            try:
+                sms = smiles(self.T.get(f"{DERIBIT}/get_book_summary_by_currency?currency={cur}&kind=option", timeout=10)["result"])
+                spot = self.T.get(f"{DERIBIT}/get_index_price?index_name={cur.lower()}_usd", timeout=10)["result"]["index_price"]
+                self._smile[cur] = (now, sms, spot)
+            except Exception as e:
+                log.warning("deribit: the window's model (%s): %s", cur, e)
+                if sms is None:
+                    return None
+        try:
+            return digital(sms, now, expiry, strike, spot) if sms else None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _walk(levels, shares, rate, buy):
+        """shares bought from the asks (buy) or sold into the bids, best first: (dollars before the fee, the fee, the
+        worst price reached), or None when the book doesn't hold them all."""
+        left, gross, fee, worst = shares, 0.0, 0.0, None
+        for p, z in sorted(levels, reverse=not buy):
+            if left <= 1e-9:
+                break
+            take = min(left, z)
+            gross += take * p
+            fee += take * rate * p * (1 - p)
+            left -= take
+            worst = p
+        return None if left > 1e-9 or worst is None else (gross, fee, worst)
+
+    def window(self, pid, now=None):
+        """One open real position against both its books now, for the window that refreshes while it is open. Reads
+        only: the sale is sell_now's, by the owner's click."""
+        now = now or time.time()
+        r = self._read("SELECT d.id, d.cid, d.cur, d.strike, d.expiry, d.side, d.price, d.shares, d.paid, d.fee, s.token, d.ts "
+                       "FROM drb_live d LEFT JOIN ld_signals s ON s.id = d.sig_id WHERE d.id=? AND d.status='filled' AND d.pnl IS NULL "
+                       "AND d.sold IS NULL", (pid,))
+        if not r:
+            return {"error": "הטרייד כבר לא פתוח (נמכר, הוכרע או שעבר המועד)"}
+        i, cid, cur, K, T, side, price, shares, paid, fee, tok, ts = r[0]
+        pair = self._pair(cid)
+        if not pair:
+            return {"error": "לא הצלחתי לקרוא את השוק מפולימרקט, נסה שוב"}
+        own, oth = (pair[0], pair[1]) if side == "yes" else (pair[1], pair[0])
+        books = self._full_books([own, oth])
+        if own not in books or oth not in books:
+            return {"error": "הספר לא נקרא, נסה שוב"}
+        t = self.T.trader
+        held = t.token_balance(own) if t and t.configured() and hasattr(t, "token_balance") else None
+        held_oth = t.token_balance(oth) if t and t.configured() and hasattr(t, "token_balance") else None
+        n = math.floor(min(shares or 0.0, held if held is not None else shares or 0.0) * 100 + 1e-9) / 100
+        rate = self._rate(price, fee)
+        p_yes = self._model_now(cur, K, T, now) if T > now else None
+        p = None if p_yes is None else (p_yes if side == "yes" else 1 - p_yes)
+
+        def book(levels, asks):
+            if not levels:
+                return {"best": None, "shares": 0.0, "d1": 0.0, "d2": 0.0}
+            best = min(p for p, _ in levels) if asks else max(p for p, _ in levels)
+            near = lambda c: round(sum(p * z for p, z in levels if abs(p - best) <= c + 1e-9), 2)
+            return {"best": best, "shares": round(sum(z for p, z in levels if abs(p - best) < 1e-9), 2), "d1": near(0.01), "d2": near(0.02)}
+        ob, oa = books[own]
+        xb, xa = books[oth]
+        bid = max((p for p, _ in ob), default=None)
+        ask = min((p for p, _ in oa), default=None)
+        mid = round((bid + ask) / 2, 4) if bid is not None and ask is not None else None
+        sw = self._walk(ob, n, rate, False) if n > 0 else None
+        sell = None if not sw else {"gross": round(sw[0], 2), "fee": round(sw[1], 2), "got": round(sw[0] - sw[1], 2),
+                                    "pnl": round(sw[0] - sw[1] - paid, 2), "limit": sw[2]}
+        lw = self._walk(xa, n, rate, True) if n > 0 else None
+        lock = None
+        if lw:
+            cost = lw[0] + lw[1]
+            locked = n - paid - cost
+            lock = {"cost": round(cost, 2), "fee": round(lw[1], 2), "limit": lw[2], "merge": round(n, 2), "locked": round(locked, 2),
+                    "vs_sell": None if not sell else round(locked - sell["pnl"], 2), "under_min": cost < MIN_BUY}
+        s = self.settings()
+        used = max(0.0, -self.realised()) + self.open_cost()
+        room = max(0.0, min(s["budget"] - used, s["per_expiry"] - self.open_cost(cur, T), s["per_hour"] - self.open_cost(None, T)))
+        resig = (self._resig_card[1] or {}).get("verdict")
+        add = None if ask is None else {"ask": ask, "shares": book(oa, True)["shares"],
+                                        "edge": None if p is None else round(p - ask, 4),
+                                        "edge_fee": None if p is None else round(p - ask - rate * ask * (1 - ask), 4),
+                                        "room": round(room, 2), "card": resig or "collecting"}
+        left = T - now
+        return {"id": i, "now": now, "cur": cur, "strike": K, "expiry": T, "side": side, "entered": ts, "price": price,
+                "shares": shares, "paid": paid, "held": held, "held_other": held_oth, "n": n, "hours_left": round(left / 3600, 2),
+                "model": None if p is None else round(p, 4), "mid": mid,
+                "pnl_mid": None if mid is None else round(n * mid - paid, 2),
+                "books": {"own": {"bid": book(ob, False), "ask": book(oa, True)}, "other": {"bid": book(xb, False), "ask": book(xa, True)}},
+                "sell": sell, "lock": lock,
+                "hold": {"model": None if p is None else round(n * p - paid, 2), "market": None if mid is None else round(n * mid - paid, 2),
+                         "win": round(n - paid, 2), "lose": round(-paid, 2), "near": left < EXIT_FAR},
+                "exit": (self._exit_card[1] or {}).get("verdict"), "add": add}
 
     # --- the tab ---
     def wins(self, now=None, days=2):
@@ -1011,6 +1470,8 @@ class Deribit:
             "signals": recent_sig,
             "cards": self.cards(now),
             "exit": self.exit_card(now, kept=True),
+            "salvage": self.salvage_card(now, kept=True),  # (1.585: the research of 15.12's two shadow cards)
+            "resignal": self.resig_card(now, kept=True),
             "scan": {"last": st.get("last"), "error": st.get("error") if (st.get("error_at") or 0) > (st.get("last") or 0) else None},
             "rules": {"stake": STAKE, "budget": BUDGET, "per_expiry": PER_EXPIRY, "recheck_s": RECHECK_AFTER},
         }

@@ -3099,6 +3099,14 @@ class PaperTests:
                     self.db.commit()
                     found += c.rowcount
                     sid = c.lastrowid
+                if not c.rowcount and self.deribit is not None:
+                    # (1.585: the gap again on a market already signalled: the re-signal's shadow card, never a buy)
+                    try:
+                        self.deribit.on_resignal({"cid": m.get("conditionId"), "cur": cur, "strike": K, "expiry": T, "side": side,
+                                                  "price": price, "size": size, "model": p, "gap": (p - ask) if side == "yes" else (bid - p),
+                                                  "fee": rate * price * (1 - price), "token": token}, now)
+                    except Exception:
+                        log.exception("deribit: a re-signal")
                 if c.rowcount and self.deribit is not None:
                     # (1.504: real money for the ladder goes only through the 🐸 Deribit tab's capped pilot; the winner's
                     #  uncapped path is closed, see winner_set)
@@ -3240,6 +3248,8 @@ class PaperTests:
             threading.Thread(target=fn, args=(stop,), daemon=True, name=name).start()
         threading.Thread(target=lambda: asyncio.run(self._ws(stop)), daemon=True, name="paper-mm-ws").start()
         threading.Thread(target=self.arbx.loop, args=(stop,), daemon=True, name="paper-arbx").start()
+        if self.deribit is not None:  # (1.585: the late salvage's minute)
+            threading.Thread(target=self.deribit.salvage_loop, args=(stop,), daemon=True, name="paper-drb-salvage").start()
 
     def _note(self, which, ok, err=None):
         st = self.status.setdefault(which, {})
@@ -5789,6 +5799,8 @@ class PaperTests:
                 out["brain"] = self.brain_view(now)  # (1.553: its own pieces behind the lock)
                 if getattr(self, "deribit", None) is not None:  # (1.548: the early sale's shadow card, in the research zone too)
                     out["drb_exit"] = self.deribit._exit_card[1]  # (1.549: only the one kept: never worked out behind this lock)
+                    out["drb_salv"] = self.deribit._salv_card[1]  # (1.585: the two new ones, the same way)
+                    out["drb_resig"] = self.deribit._resig_card[1]
             with self.lock:
                 real = self.live_real(key, now)
             with self.lock:
