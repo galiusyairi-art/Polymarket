@@ -146,6 +146,30 @@ class TestSalvage(Base):
         self.assertGreater(c["won"], 0.15)
         self.assertEqual(c["verdict"], "drop")
 
+    def test_eighty_without_a_go_is_a_drop(self):
+        # (1.586, the owner: "yes, add a limit of 80") a gain, but the bid never covered the shares: neither GO nor DROP at 40
+        D = self.D
+        since = NOW - 60 * 86400
+        D._card_since("deribit_salvage", since)
+        D._exit_save(lambda x: x.setdefault("since", since))
+        D.set(budget=1000, per_expiry=500, per_hour=1000)
+
+        def add(i):
+            exp = since + 86400 + i * 50000
+            sid = self.signal(f"y{i}", exp - 20 * 3600, exp, outcome=0.0, cur="BTC" if i % 2 else "ETH")
+            D.exit_enroll(NOW)
+            self.T.db.execute("INSERT INTO drb_salvage (sig_id, checks, ts, bid, size, mid, value, got, cover) VALUES (?,?,?,?,?,?,?,?,?)",
+                              (sid, 30, exp - 1800, 0.20, 50, 0.205, 2.0, 2.0, 1 if i % 3 else 0))
+            self.T.db.commit()
+        for i in range(45):
+            add(i)
+        c = D.salvage_card(NOW, fresh=True)
+        self.assertEqual(c["verdict"], "extend")  # (cover 2/3 < 80%)
+        for i in range(45, 80):
+            add(i)
+        c = D.salvage_card(NOW, fresh=True)
+        self.assertEqual((c["fires"], c["verdict"]), (80, "drop"))
+
     def test_too_few_is_still_collecting(self):
         D = self.D
         D._card_since("deribit_salvage", NOW - 86400)

@@ -89,6 +89,7 @@ SALV_LEFT = 3600.0  # s before the expiry: the late salvage's hour
 SALV_DOWN = 0.70  # the shares at the best bid worth this share of what was paid or less: it fires
 SALV_EVERY = 60.0  # s: the best bid and its size read once a minute in that hour
 SALV_N = 40  # fires on settled positions, at least, for a verdict
+SALV_N_MAX = 80  # (1.586, the owner, 15.12.2026: "yes, add a limit of 80") neither GO nor DROP by then: DROP
 SALV_CLUSTERS = 15  # coin-and-expiry groups among them, at least
 SALV_DAYS = 21
 SALV_P_GO = 0.10  # the bootstrap's chance the gain is <= 0, at most, for GO
@@ -989,7 +990,7 @@ class Deribit:
             v = "collecting"
         elif all(ok.values()):
             v = "go"
-        elif g <= 0 or (won is not None and won > SALV_WON_DROP) or (med is not None and med > SALV_GAP_DROP):
+        elif g <= 0 or (won is not None and won > SALV_WON_DROP) or (med is not None and med > SALV_GAP_DROP) or len(fires) >= SALV_N_MAX:
             v = "drop"
         else:
             v = "extend"
@@ -997,7 +998,7 @@ class Deribit:
         if frozen:
             v = frozen["verdict"]
         done = v in ("go", "drop")
-        progress = 1.0 if done else min(len(fires) / SALV_N, len(f_groups) / SALV_CLUSTERS, days / SALV_DAYS if since else 0.0, 1.0)
+        progress = 1.0 if done else min(len(fires) / (SALV_N_MAX if v == "extend" else SALV_N), len(f_groups) / SALV_CLUSTERS, days / SALV_DAYS if since else 0.0, 1.0)
         open_ = [r for r in rows if r[9] is None and r[3] > now]
         hold_pnl, hold_n = replay([item(r, False) for r in settled], budget, per_exp)
         card = {"since": since, "days": round(days, 2), "now": now, "n": len(settled), "fires": len(fires), "sales": len(sales),
@@ -1007,7 +1008,7 @@ class Deribit:
                 "won": None if won is None else round(won, 3), "cover": None if cover is None else round(cover, 3),
                 "gap_cents": None if med is None else round(med * 100, 2), "ok": ok, "verdict": v, "at": (frozen or {}).get("at"),
                 "progress": round(progress, 4), "ends": (since + SALV_DAYS * 86400) if since else None,
-                "need": {"n": SALV_N, "groups": SALV_CLUSTERS, "days": SALV_DAYS, "p_go": SALV_P_GO, "won_go": SALV_WON_GO,
+                "need": {"n": SALV_N, "n_max": SALV_N_MAX, "groups": SALV_CLUSTERS, "days": SALV_DAYS, "p_go": SALV_P_GO, "won_go": SALV_WON_GO,
                          "won_drop": SALV_WON_DROP, "cover": SALV_COVER, "gap_go": SALV_GAP_GO, "gap_drop": SALV_GAP_DROP,
                          "down": SALV_DOWN, "left": SALV_LEFT, "big_move": EXIT_BIG_MOVE},
                 "recent": [{"id": r[0], "cur": r[2], "expiry": r[3], "side": r[4], "at": r[10], "bid": r[11], "mid": r[13],

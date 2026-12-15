@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 15.12.2026, at version 1.585. The owner is in Vienna. Polymarket pays the
+Last updated 15.12.2026, at version 1.586. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -22,7 +22,8 @@ research's, set before their data (the scratchpad's drb1512/exits and lock repor
   share). Gate: 40 fires on settled positions, 15 coin x expiry groups, 21 days. GO only if all: gain vs hold > 0
   (the pilot's budget replayed), bootstrap P(gain <= 0) <= 0.10, both halves > 0, without the best group >= 0,
   without big-move days >= 0, sold winners <= 10%, covered >= 80%, the real bid's median <= 2c under the middle.
-  DROP at the gate: gain <= 0, sold winners > 15%, or the real bid > 3c under the middle.
+  DROP at the gate: gain <= 0, sold winners > 15%, or the real bid > 3c under the middle. (1.586, the owner's yes of
+  15.12: neither by then, it goes on to 80 fires; still no GO at 80: DROP.)
 - Shadow card "re-signal" (table drb_resignal; ladder_scan calls on_resignal when a market already signalled shows
   its gap again): < 24 h left, the same side, the pilot's own filters, one a market in each 6 h from its first signal
   (its own first 6 h aside), a would-be $5 buy, its book read again 10 s on. GO (then ask the owner: $5 inside the
