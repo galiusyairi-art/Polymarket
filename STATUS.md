@@ -4,6 +4,45 @@ Last updated 15.12.2026, at version 1.586. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 15.12.2026: Atlas Quant Discovery Suite (the owner & advisor's letter of 15.12; offline, read only)
+Branch claude/atlas-research only, GitHub Actions; nothing live touched. Package: results/quant_discovery/
+atlas-quant-discovery-20261215.zip there (README with a Hebrew summary). Scripts research_quant_a/b/c.py.
+- Verdicts after the mandatory quant + chaos audit (5+ trades a family to the cent, causality tests, no engine bug):
+  A1 mean reversion FAIL, A2 gap drift FAIL, A3 turn of month FAIL (0 of 52 Track A configs beat SPY OOS); B1 EOD
+  lev-ETF flow FAIL; B2 30-min noise area + VWAP BORDERLINE: builder PASS (OOS 2023-26 Sharpe 1.075, $20/contract),
+  but day-clustered t at 2x costs 1.79 < 2.0; all MNQ (MES Sharpe 0.34); post-pub Sharpe 0.89; top 10 days 96%.
+- Both audited owner_swing bugs fixed (commission on unadjusted shares, total-return valuation).
+- IBKR MNQ/MES history not used (only behind the live server): parity vs Yahoo NQ=F/ES=F instead (0.99+).
+- Waiting on the owner: a B2 shadow card, MNQ only, after 18.12 (spec in the README: 60-90 sessions, GO/DROP set).
+
+## 15.12.2026: Raz's calls, an automatable strategy? (the team's research; read only, nothing changed)
+The owner asked whether Raz's entry/exit messages hide a strategy to automate, for us and the
+advisor. Data: his 107 messages 03.12-15.12 (no earlier exist), 51 lots, the 33 real orders,
+Yahoo 5m/1m prices. Three researchers + chaos. Advisor doc: claude.ai/artifact/BLcyNksPtZFzJoigSw8cTH.
+- Verdict: NO automatable edge shown. Plain template -0.17R/lot (-8.5R), with his management
+  +0.01R (+0.7R); only 14 independent ideas (7/14 won, p=0.60); "always short" beat him; a
+  random side beat him in 92% of draws at 24h. No trade ever reached his target. No loss posts.
+- His style: continuation (84% with the last hour), near the day's extreme, half in NY hours.
+  33 rule variants tried; the best (his entries + a fixed management rule) is ~0R.
+- The copier (real money, +$167.91): the three misreadings of 07-08.12 (msg 28's "limit 49,850,
+  not now" sent at market, -$3,133 vs exact copying; msg 45 "reduce half" opened a TQQQ short;
+  msg 31 closed the wrong gold lot) were ALREADY fixed by 1.527 (09.12) and tested. A replay of
+  all 107 messages through today's parser: every difference is before 1.527; none since. The
+  owner said yes to fixing them (15.12); nothing was left to change. Also: GDX entered after his
+  cancel (-$364): fixed in 1.510 (04.12's exact night replayed in MentorRealDaysTest); the night
+  of 09.12 (proxy stops filled at the pre-market gap, -$336): the team's 09.12 review BLOCKED
+  night stops; his night messages are on the 1.533 shadow card (15.12: 6 night messages,
+  IBKR quoted all 6, 4 compared, night order +$154.77 vs 04:00; collecting, gate 20 / 14 days).
+- RAZ-RULES (the owner, 15.12: "build it if the team approves"): the team (statistician, engineer,
+  chaos) said BUILD-REDUCED, not the card as proposed: Track B forward would near-certainly DROP;
+  Track A's lots already exist in the mirror book; no live code during the freeze. Done instead:
+  Track B (rule R2 + R3 exits, GC/NQ/BTC) pre-registered (PREREG sha256 ddd103b8...f14ee) and
+  tested ONCE offline on unused data: 1h bars 08.2024-11.2026, 1,093 clusters, -0.58R/cluster
+  after costs (90% CI -0.63..-0.52), worse than a random side (-0.14R): NO-GO on all 6 checks;
+  5m 10-11.2026, 54 clusters, -0.67R: NO-GO. Track B is closed. Open, after 18.12: his messages
+  are kept only 300 deep (mentor.py KEEP, ~33 days): an append-only archive needs live code, to
+  be asked of the owner then. The statistician flags: the copier trades real money on no shown edge.
+
 ## 1.585 (15.12.2026): the Deribit position window and two shadow cards (the owner's yes of 15.12 to (a)-(c) below)
 Real trading unchanged: the stake stays $5, nothing new buys or sells by itself. The shadow cards' rules are the
 research's, set before their data (the scratchpad's drb1512/exits and lock reports).
