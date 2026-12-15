@@ -578,6 +578,7 @@ def simulate(P, sig, score, ex, struct, ecfg, start=BT_START, end=OOS_END):
                 buy(j, i, O[i, j], eq_open / slots, si, "open")
             pend_in = []
         # intraday: resting stops
+        done = set()  # (symbols sold today are not bought back the same day)
         for j in list(pos):
             p = pos[j]
             if p["stop"] is None or not np.isfinite(L[i, j]) or (p["how"] == "close" and p["i_e"] == i):
@@ -585,8 +586,8 @@ def simulate(P, sig, score, ex, struct, ecfg, start=BT_START, end=OOS_END):
             if L[i, j] <= p["stop"]:
                 sell(j, i, min(O[i, j], p["stop"]) if np.isfinite(O[i, j]) else p["stop"], "stop", "stop")
                 pend_out.pop(j, None)
+                done.add(j)
         # close: exit rules, then new entries
-        done = set()
         for j in list(pos):
             p = pos[j]
             if not np.isfinite(C[i, j]):
@@ -818,7 +819,7 @@ def relevant(fam, cfg, p):
 
 # ------------------------------------------------------------------------------------------------------------------
 # hand check: an independent recomputation from the raw cache files (not the panel, not the engine)
-def handcheck_trade(cache, t, slip_bps, cost_mult=1.0):
+def handcheck_trade(cache, t, slip_bps, cost_mult=1.0, stop_rule=None):
     raw = pd.read_csv(os.path.join(cache, fname(t["symbol"])), index_col=0, parse_dates=True)
     spl = json.load(open(os.path.join(cache, "splits.json"))).get(t["symbol"], [])
     sfac = lambda d: float(np.prod([s["ratio"] for s in spl if pd.Timestamp(s["date"]) > pd.Timestamp(d)] or [1.0]))
@@ -839,8 +840,14 @@ def handcheck_trade(cache, t, slip_bps, cost_mult=1.0):
     comm = lambda n, px: min(max(0.35, 0.0035 * n), 0.01 * n * px)
     c_in = comm(sh_real, e_unadj) * cost_mult
     sh_adj = sh_real * sf_e
+    # the stop level, recomputed: A1 catastrophe stop = fill x (1 - cat); A2 = max(signal-day low, fill x (1 - cap))
+    stop = np.nan
+    if stop_rule and stop_rule[0] == "cat" and stop_rule[1]:
+        stop = e_fill * (1 - stop_rule[1])
+    elif stop_rule and stop_rule[0] == "cap":
+        stop = max(raw.loc[pd.Timestamp(t["signal_day"]), "low"], e_fill * (1 - stop_rule[1]))
     if t["exit_how"] == "stop":
-        x_raw = min(raw.loc[xd, "open"], t["stop"])
+        x_raw = min(raw.loc[xd, "open"], stop)
     else:
         x_raw = raw.loc[xd, "open" if t["exit_how"] == "open" else "close"]
     x_fill = x_raw * (1 - s)
@@ -852,14 +859,14 @@ def handcheck_trade(cache, t, slip_bps, cost_mult=1.0):
     gross = sh_adj * x_fill * k_x / k_e
     basis = sh_adj * e_fill + c_in
     pnl = gross - c_out - basis
-    return dict(symbol=t["symbol"], entry_day=str(ed.date()), exit_day=str(xd.date()), entry_raw=e_raw, entry_fill=e_fill,
+    return dict(symbol=t["symbol"], entry_day=str(ed.date()), exit_day=str(xd.date()), entry_raw=e_raw, entry_fill=e_fill, stop=stop,
                 sf_entry=sf_e, real_shares=sh_real, shares_note=sh_real_note, comm_in=c_in, exit_raw=x_raw, exit_fill=x_fill,
                 sf_exit=sf_x, real_shares_exit=sh_x, k_entry=k_e, k_exit=k_x, comm_out=c_out, gross_exit=gross,
                 cost_basis=basis, pnl=pnl, buggy_comm_in_adjusted_shares=min(max(0.35, 0.0035 * sh_adj), 0.01 * sh_adj * e_fill) * cost_mult,
                 price_only_gross=sh_adj * x_fill)
 
 
-def write_handcheck(cache, T, slip, path, fam):
+def write_handcheck(cache, T, slip, path, fam, stop_rule=None):
     if not len(T):
         open(path, "w").write(f"# {fam} hand check\n\nNo trades.\n")
         return True
@@ -891,22 +898,28 @@ def write_handcheck(cache, T, slip, path, fam):
     ok_all = True
     for ix in picks:
         t = T.loc[ix]
-        h = handcheck_trade(cache, t, slip)
+        h = handcheck_trade(cache, t, slip, stop_rule=stop_rule)
         lines.append(f"## {t['symbol']} {t['entry_day']} -> {t['exit_day']} ({t['entry_how']} in, {t['exit_how']} out, {t['reason']})")
         lines.append("")
         lines.append("| item | hand | engine | diff |")
         lines.append("|---|---:|---:|---:|")
         for name, hv, evv in (("entry raw price (adj)", h["entry_raw"], t["entry_raw"]), ("entry fill (adj)", h["entry_fill"], t["entry_fill"]),
                               ("split factor at entry", h["sf_entry"], t["sf_entry"]), ("real shares bought", h["real_shares"], t["shares_unadj_entry"]),
+                              ("stop level (adj)", h["stop"], t["stop"] if pd.notna(t["stop"]) else np.nan),
                               ("commission in (real shares)", h["comm_in"], t["comm_in"]), ("exit raw price (adj)", h["exit_raw"], t["exit_raw"]),
                               ("exit fill (adj)", h["exit_fill"], t["exit_fill"]), ("split factor at exit", h["sf_exit"], t["sf_exit"]),
                               ("real shares sold", h["real_shares_exit"], t["shares_unadj_exit"]), ("K entry", h["k_entry"], t["k_entry"]),
                               ("K exit", h["k_exit"], t["k_exit"]), ("commission+SEC+TAF out", h["comm_out"], t["comm_out"]),
                               ("exit value (total return)", h["gross_exit"], t["gross_exit"]), ("cost basis", h["cost_basis"], t["cost_basis"]),
                               ("P&L", h["pnl"], t["pnl"])):
+            if not (np.isfinite(hv) or np.isfinite(evv)):
+                continue
             lines.append(f"| {name} | {hv:.6f} | {evv:.6f} | {hv - evv:+.6f} |")
         d = max(abs(h["pnl"] - t["pnl"]), abs(h["comm_in"] - t["comm_in"]), abs(h["comm_out"] - t["comm_out"]),
-                abs(h["gross_exit"] - t["gross_exit"]))
+                abs(h["gross_exit"] - t["gross_exit"]), abs(h["entry_fill"] - t["entry_fill"]) * h["real_shares"] * h["sf_entry"],
+                abs(h["real_shares"] - t["shares_unadj_entry"]))
+        if np.isfinite(h["stop"]) or pd.notna(t["stop"]):
+            d = max(d, abs(h["stop"] - t["stop"]) * h["real_shares"] * h["sf_entry"]) if np.isfinite(h["stop"]) and pd.notna(t["stop"]) else 1.0
         ok = d < 0.005
         ok_all &= ok
         lines += ["", f"Shares: {h['shares_note']}. Commission the audited bug would have charged on adjusted shares: "
@@ -1130,7 +1143,8 @@ def study(fam, P, cache, out, unis):
     eqc.round(2).to_csv(os.path.join(out, "equity_curves.csv"))
     pd.DataFrame({"date": r.index.date, "ret": r.values}).to_csv(os.path.join(out, "daily_returns.csv"), index=False, float_format="%.8g")
     T.to_csv(os.path.join(out, "trades.csv"), index=False, float_format="%.8g")
-    hc_ok = write_handcheck(cache, T, slip, os.path.join(out, "handcheck.md"), fam)
+    rule = ("cat", c["cat_stop"]) if fam == "A1" else (("cap", c["stop_cap"]) if fam == "A2" else None)
+    hc_ok = write_handcheck(cache, T, slip, os.path.join(out, "handcheck.md"), fam, rule)
     c_ok, ctext = causality_real(fam, P, c, members)
     open(os.path.join(out, "causality.txt"), "w").write(ctext)
     extra = {}

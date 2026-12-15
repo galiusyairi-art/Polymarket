@@ -1,0 +1,28 @@
+Causality (zero look-ahead) tests, family B2, selected config k1_reentry_skip_chop_lb14_rv0.1_gap0.0015
+
+Prefix test on REAL data: for random cut points tau = (session, minute) in the last 260 sessions
+(half of them exactly at a decision minute, plus one cut before a whole session), every bar after
+tau is replaced by an unrelated random walk (later sessions' futures levels and dividends by noise),
+all derived series (prior close, VWAP, sigma, realized vol, 20-day vol) are recomputed from the
+truncated data, and the decisions (entries, exits, stops) made at or before tau must equal those
+made on the full data.
+Shift test on REAL data: dropping the first 7 sessions must shift every decision after a 40-session
+warm-up by exactly 7 sessions (nothing depends on the absolute row index).
+
+MNQ: prefix 13 checks, 0 mismatches; shift 1 checks, 0 mismatches
+MES: prefix 13 checks, 0 mismatches; shift 1 checks, 0 mismatches
+
+The synthetic self-test (--selftest) runs the same prefix test on every grid config and checks that a
+planted look-ahead (B1: signal read one bar late; B2: sigma window holding the next session) IS caught.
+
+Synthetic self-test results:
+B1 MNQ: prefix 231 checks, 0 mismatches
+B1 MNQ: shift 21 checks, 0 mismatches
+B1 MES: prefix 231 checks, 0 mismatches
+B1 MES: shift 21 checks, 0 mismatches
+B1 planted look-ahead: 10/124 mismatches (must be > 0)
+B2 MNQ: prefix 88 checks, 0 mismatches
+B2 MNQ: shift 8 checks, 0 mismatches
+B2 MES: prefix 88 checks, 0 mismatches
+B2 MES: shift 8 checks, 0 mismatches
+B2 planted look-ahead: 42/124 mismatches (must be > 0)

@@ -1,0 +1,117 @@
+self-test: cost math to the cent
+  [ok] MNQ long 500.00 -> 501.25 at NQ 20000: gross $100.00 - 100.000000
+  [ok] MNQ net 1x $97.26
+  [ok] MNQ net 2x $94.52
+  [ok] MES short 600 -> 597 at ES 6000: gross $150.00, net $146.26, 2x $142.52
+  [ok] MNQ long 400.00 -> 399.90 at 18000: gross -$9.00, net -$11.74
+  [ok] SPEC costs: MNQ 1.24 + 0.50pt*$2 + 0.25pt*$2 = 2.74; MES 1.24 + 0.25pt*$5 + 0.25pt*$5 = 3.74
+self-test: grids are pre-registered and within budget
+  [ok] B1 grid has 18 configs, B2 has 8 (<= 24 each)
+self-test: synthetic data
+  [ok] 13:00 closes = the calendar's - 9 vs 9
+  [ok] no session dropped - []
+  [ok] dividends applied to the prior close - 22
+self-test: VWAP
+  [ok] VWAP through bars 0, 9, 299 equals sum(tp*v)/sum(v)
+  [ok] VWAP at bar 9 unchanged when later bars change
+self-test: B2 sigma uses strictly prior sessions
+  [ok] sigma[d] = mean over sessions d-14..d-1 (manual)
+  [ok] sigma[d] unchanged when session d and later are garbage
+  [ok] planted leak (sigma incl. the next session) IS detected
+  [ok] vol20, prior-day RV and the prior close unchanged by garbage from session d (the dividend of day d is announced in advance; the test garbles it too, so pc[d] is checked before the dividend) - 0.18990244267700557 0.18990244267700557 0.22473958159672042 0.22473958159672042
+self-test: causality (prefix) and shift tests on synthetic data, all grid configs
+  [ok] B1 MNQ prefix test: 231 checks
+  [ok] B1 MNQ shift test: 21 checks
+  [ok] B1 MES prefix test: 231 checks
+  [ok] B1 MES shift test: 21 checks
+  [ok] B1 planted look-ahead caught by the prefix test - 10/124 mismatches
+  [ok] B2 MNQ prefix test: 88 checks
+  [ok] B2 MNQ shift test: 8 checks
+  [ok] B2 MES prefix test: 88 checks
+  [ok] B2 MES shift test: 8 checks
+  [ok] B2 planted look-ahead caught by the prefix test - 42/124 mismatches
+self-test: engine fills on a hand-made session
+  [ok] B1 entry = open of the 15:00 bar, exit = open of the 15:50 bar, side = sign(price at 15:00 vs prior close)
+  [ok] B1 stop fills at the stop (or the gap-through open) on the first touching bar - 1112 stops
+self-test: the full pipeline end to end on synthetic data (small control)
+  MNQ (QQQ): {'sessions': 1326, 'first': '2020-06-01', 'last': '2025-06-30', 'early_closes': 9, 'early_closes_data_only': [], 'dropped_sessions': [], 'filled_minutes': 503, 'dividends_applied': 22}
+  MES (SPY): {'sessions': 1326, 'first': '2020-06-01', 'last': '2025-06-30', 'early_closes': 9, 'early_closes_data_only': [], 'dropped_sessions': [], 'filled_minutes': 489, 'dividends_applied': 22}
+== family B1
+  B1 cfg  0 te14:30_thr1%_x15:50_stop1%: IS Sharpe -0.57 (MNQ -0.46, MES -0.36) trades 669
+  B1 cfg  1 te14:30_thr1%_x15:58_stop1%: IS Sharpe -0.38 (MNQ -0.29, MES -0.27) trades 669
+  B1 cfg  2 te14:30_thr1.5%_x15:50_stop1%: IS Sharpe -0.05 (MNQ 0.07, MES -0.23) trades 338
+  B1 cfg  3 te14:30_thr1.5%_x15:58_stop1%: IS Sharpe -0.16 (MNQ -0.03, MES -0.28) trades 338
+  B1 cfg  4 te14:30_thr2%_x15:50_stop1%: IS Sharpe -0.31 (MNQ 0.10, MES -1.11) trades 136
+  B1 cfg  5 te14:30_thr2%_x15:58_stop1%: IS Sharpe -0.11 (MNQ 0.29, MES -1.05) trades 136
+  B1 cfg  6 te15:00_thr1%_x15:50_stop1%: IS Sharpe -0.70 (MNQ -0.74, MES -0.12) trades 697
+  B1 cfg  7 te15:00_thr1%_x15:58_stop1%: IS Sharpe -0.40 (MNQ -0.47, MES 0.01) trades 697
+  B1 cfg  8 te15:00_thr1.5%_x15:50_stop1%: IS Sharpe -0.34 (MNQ -0.38, MES 0.01) trades 351
+  B1 cfg  9 te15:00_thr1.5%_x15:58_stop1%: IS Sharpe -0.32 (MNQ -0.33, MES -0.05) trades 351
+  B1 cfg 10 te15:00_thr2%_x15:50_stop1%: IS Sharpe -0.39 (MNQ -0.37, MES -0.14) trades 162
+  B1 cfg 11 te15:00_thr2%_x15:58_stop1%: IS Sharpe -0.40 (MNQ -0.34, MES -0.23) trades 162
+  B1 cfg 12 te15:15_thr1%_x15:50_stop1%: IS Sharpe -0.86 (MNQ -0.94, MES -0.14) trades 717
+  B1 cfg 13 te15:15_thr1%_x15:58_stop1%: IS Sharpe -0.50 (MNQ -0.56, MES -0.07) trades 717
+  B1 cfg 14 te15:15_thr1.5%_x15:50_stop1%: IS Sharpe -0.62 (MNQ -0.65, MES -0.11) trades 365
+  B1 cfg 15 te15:15_thr1.5%_x15:58_stop1%: IS Sharpe -0.55 (MNQ -0.40, MES -0.42) trades 365
+  B1 cfg 16 te15:15_thr2%_x15:50_stop1%: IS Sharpe -0.42 (MNQ -0.25, MES -0.49) trades 176
+  B1 cfg 17 te15:15_thr2%_x15:58_stop1%: IS Sharpe -0.43 (MNQ -0.23, MES -0.56) trades 176
+  B1: selected #2 te14:30_thr1.5%_x15:50_stop1% (IS Sharpe -0.05); hindsight best OOS #10
+  B1: verdict FAIL (2s)
+== family B2
+  B2 cfg  0 k1_once_all_lb14: IS Sharpe -0.82 (MNQ -0.84, MES -0.25) trades 1155
+  B2 cfg  1 k1_once_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe -0.80 (MNQ -0.51, MES -0.67) trades 767
+  B2 cfg  2 k1_reentry_all_lb14: IS Sharpe -1.00 (MNQ -0.95, MES -0.39) trades 1670
+  B2 cfg  3 k1_reentry_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe -0.49 (MNQ -0.32, MES -0.43) trades 1083
+  B2 cfg  4 k1.25_once_all_lb14: IS Sharpe -1.49 (MNQ -1.52, MES -0.36) trades 922
+  B2 cfg  5 k1.25_once_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe -1.10 (MNQ -1.17, MES -0.18) trades 608
+  B2 cfg  6 k1.25_reentry_all_lb14: IS Sharpe -1.17 (MNQ -1.24, MES -0.18) trades 1308
+  B2 cfg  7 k1.25_reentry_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe -0.64 (MNQ -0.59, MES -0.25) trades 859
+  B2: selected #3 k1_reentry_skip_chop_lb14_rv0.1_gap0.0015 (IS Sharpe -0.49); hindsight best OOS #4
+  B2: verdict FAIL (4s)
+  [ok] B1 outputs written
+  [ok] B1 hand check: 5 trades match to the cent - []
+  [ok] B1 real-data-path causality runs clean
+  [ok] B1 verdict on random walks is FAIL
+  [ok] B2 outputs written
+  [ok] B2 hand check: 5 trades match to the cent - []
+  [ok] B2 real-data-path causality runs clean
+  [ok] B2 verdict on random walks is FAIL
+  [ok] parity runs on synthetic futures bars (corr > 0.95) - {'n': 2127, 'corr': 0.9987483251808322, 'beta': 1.0003582915712521, 'te_bps': 2.763431374915461, 'te_annualized_pct': 1.0745449307203092, 'mean_abs_diff_bps': 2.182587633294311}
+  [ok] TRACK_B_NOTES.md written
+self-test PASSED in 28s
+  MNQ (QQQ): {'sessions': 2753, 'first': '2016-01-04', 'last': '2026-12-14', 'early_closes': 22, 'early_closes_data_only': [], 'dropped_sessions': [], 'filled_minutes': 115, 'dividends_applied': 43}
+  MES (SPY): {'sessions': 2753, 'first': '2016-01-04', 'last': '2026-12-14', 'early_closes': 22, 'early_closes_data_only': [], 'dropped_sessions': [], 'filled_minutes': 74, 'dividends_applied': 43}
+== family B1
+  B1 cfg  0 te14:30_thr1%_x15:50_stop1%: IS Sharpe 0.57 (MNQ 0.81, MES 0.12) trades 943
+  B1 cfg  1 te14:30_thr1%_x15:58_stop1%: IS Sharpe 0.47 (MNQ 0.77, MES -0.03) trades 943
+  B1 cfg  2 te14:30_thr1.5%_x15:50_stop1%: IS Sharpe 0.90 (MNQ 1.05, MES 0.47) trades 549
+  B1 cfg  3 te14:30_thr1.5%_x15:58_stop1%: IS Sharpe 0.83 (MNQ 1.01, MES 0.42) trades 549
+  B1 cfg  4 te14:30_thr2%_x15:50_stop1%: IS Sharpe 0.75 (MNQ 0.86, MES 0.39) trades 298
+  B1 cfg  5 te14:30_thr2%_x15:58_stop1%: IS Sharpe 0.78 (MNQ 0.93, MES 0.37) trades 298
+  B1 cfg  6 te15:00_thr1%_x15:50_stop1%: IS Sharpe 0.67 (MNQ 1.07, MES 0.00) trades 977
+  B1 cfg  7 te15:00_thr1%_x15:58_stop1%: IS Sharpe 0.57 (MNQ 1.00, MES -0.14) trades 977
+  B1 cfg  8 te15:00_thr1.5%_x15:50_stop1%: IS Sharpe 0.78 (MNQ 1.20, MES -0.02) trades 575
+  B1 cfg  9 te15:00_thr1.5%_x15:58_stop1%: IS Sharpe 0.69 (MNQ 1.12, MES -0.10) trades 575
+  B1 cfg 10 te15:00_thr2%_x15:50_stop1%: IS Sharpe 0.54 (MNQ 0.71, MES 0.15) trades 323
+  B1 cfg 11 te15:00_thr2%_x15:58_stop1%: IS Sharpe 0.61 (MNQ 0.78, MES 0.24) trades 323
+  B1 cfg 12 te15:15_thr1%_x15:50_stop1%: IS Sharpe 0.14 (MNQ 0.36, MES -0.21) trades 1006
+  B1 cfg 13 te15:15_thr1%_x15:58_stop1%: IS Sharpe 0.06 (MNQ 0.37, MES -0.41) trades 1006
+  B1 cfg 14 te15:15_thr1.5%_x15:50_stop1%: IS Sharpe 0.35 (MNQ 0.67, MES -0.20) trades 586
+  B1 cfg 15 te15:15_thr1.5%_x15:58_stop1%: IS Sharpe 0.27 (MNQ 0.49, MES -0.12) trades 586
+  B1 cfg 16 te15:15_thr2%_x15:50_stop1%: IS Sharpe 0.58 (MNQ 0.67, MES 0.31) trades 341
+  B1 cfg 17 te15:15_thr2%_x15:58_stop1%: IS Sharpe 0.58 (MNQ 0.65, MES 0.36) trades 341
+  B1: selected #2 te14:30_thr1.5%_x15:50_stop1% (IS Sharpe 0.90); hindsight best OOS #0
+  B1: verdict FAIL (3s)
+== family B2
+  B2 cfg  0 k1_once_all_lb14: IS Sharpe 0.71 (MNQ 0.90, MES 0.24) trades 2168
+  B2 cfg  1 k1_once_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe 0.97 (MNQ 1.01, MES 0.59) trades 965
+  B2 cfg  2 k1_reentry_all_lb14: IS Sharpe 0.77 (MNQ 0.96, MES 0.32) trades 3156
+  B2 cfg  3 k1_reentry_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe 0.99 (MNQ 1.02, MES 0.64) trades 1429
+  B2 cfg  4 k1.25_once_all_lb14: IS Sharpe 0.78 (MNQ 0.79, MES 0.56) trades 1726
+  B2 cfg  5 k1.25_once_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe 0.89 (MNQ 0.77, MES 0.78) trades 792
+  B2 cfg  6 k1.25_reentry_all_lb14: IS Sharpe 0.79 (MNQ 0.87, MES 0.51) trades 2462
+  B2 cfg  7 k1.25_reentry_skip_chop_lb14_rv0.1_gap0.0015: IS Sharpe 0.90 (MNQ 0.82, MES 0.74) trades 1154
+  B2: selected #3 k1_reentry_skip_chop_lb14_rv0.1_gap0.0015 (IS Sharpe 0.99); hindsight best OOS #2
+  B2: verdict PASS (6s)
+B1: FAIL selected te14:30_thr1.5%_x15:50_stop1%
+B2: PASS selected k1_reentry_skip_chop_lb14_rv0.1_gap0.0015
