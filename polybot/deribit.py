@@ -876,14 +876,14 @@ class Deribit:
             self._card_since("deribit_salvage", now)
             with self.lock:
                 rows = self.db.execute(
-                    "SELECT e.sig_id, e.token, e.price, e.fee, e.want, e.shares FROM drb_exit e LEFT JOIN drb_salvage v ON v.sig_id = e.sig_id "
+                    "SELECT e.sig_id, e.token, e.price, e.fee, e.want, e.shares, v.checks, v.last_bid FROM drb_exit e LEFT JOIN drb_salvage v ON v.sig_id = e.sig_id "
                     "WHERE e.expiry > ? AND e.expiry - ? <= ? AND e.want >= ? AND e.token IS NOT NULL AND v.ts IS NULL "
                     "AND (v.last_check IS NULL OR ? - v.last_check >= ?)", (now, now, SALV_LEFT, MIN_BUY, now, SALV_EVERY - 5)).fetchall()
             if not rows:
                 return
             books = self._full_books(sorted({r[1] for r in rows}))
             with self.lock:
-                for sid, tok, price, fee, want, sh in rows:
+                for sid, tok, price, fee, want, sh, checks, was in rows:
                     if tok not in books:
                         continue
                     bids, asks = books[tok]
@@ -894,6 +894,8 @@ class Deribit:
                                     (now, best[0] if best else None, best[1] if best else None, sid))
                     b = best[0] if best else 0.0
                     if sh * b > SALV_DOWN * want + 1e-9:
+                        continue
+                    if not best and not (checks and was is None):  # (an empty book: a glitch once, gone twice in a row)
                         continue
                     rate = self._rate(price, fee)
                     self.db.execute("UPDATE drb_salvage SET ts = ?, bid = ?, size = ?, ask = ?, mid = ?, value = ?, got = ?, cover = ? WHERE sig_id = ?",
@@ -932,8 +934,8 @@ class Deribit:
         rows = self.salvage_rows()
         since = st.get("since")
         days = max(0.0, (now - since) / 86400) if since else 0.0
-        # (only what had its last hour watched: the positions whose expiry came after the watch began)
-        rows = [r for r in rows if since and r[3] > since]
+        # (only what had its whole last hour after the watch began, and was read in it: a deploy's gap is not a "hold")
+        rows = [r for r in rows if since and r[3] > since + SALV_LEFT and ((r[16] or 0) > 0 or r[9] is None)]
         settled = [r for r in rows if r[9] is not None]
         grp = lambda r: (r[2], round(r[3]))
         fired = lambda r: r[10] is not None and r[10] < r[3]
@@ -1047,8 +1049,9 @@ class Deribit:
                                 "token, win, want) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (now, first[0], sig["cid"], sig["cur"], sig.get("strike"), sig["expiry"], sig["side"], sig["price"],
                                  sig.get("size"), model, sig.get("gap"), sig.get("fee") or 0.0, sig.get("token"), w, want))
-            self.db.commit()
             rid = c.lastrowid if c.rowcount else None
+            if rid:
+                self.db.commit()
         if rid and sig.get("token"):
             timer = threading.Timer(RECHECK_AFTER, self._resig_recheck, (rid, sig["token"], sig["price"]))
             timer.daemon = True
@@ -1156,7 +1159,7 @@ class Deribit:
     def _model_now(self, cur, strike, expiry, now):
         """Deribit's chance, now, that cur is above strike at expiry (the ladder's own model); the smile kept a minute."""
         from .papertests import smiles, digital
-        at, sms, spot = self._smile.get(cur, (0.0, None, None))
+        at, sms, spot = self._smile.get(cur, (0.0, None, None))[:3]
         if sms is None or now - at > WIN_SMILE_TTL:
             try:
                 sms = smiles(self.T.get(f"{DERIBIT}/get_book_summary_by_currency?currency={cur}&kind=option", timeout=10)["result"])
@@ -1164,6 +1167,7 @@ class Deribit:
                 self._smile[cur] = (now, sms, spot)
             except Exception as e:
                 log.warning("deribit: the window's model (%s): %s", cur, e)
+                self._smile[cur] = (now, sms, spot, at)  # (tried again a minute on, not on each refresh; read when: `at`)
                 if sms is None:
                     return None
         try:
@@ -1198,11 +1202,11 @@ class Deribit:
         i, cid, cur, K, T, side, price, shares, paid, fee, tok, ts = r[0]
         pair = self._pair(cid)
         if not pair:
-            return {"error": "לא הצלחתי לקרוא את השוק מפולימרקט, נסה שוב"}
+            return {"error": "לא הצלחתי לקרוא את השוק מפולימרקט, נסה שוב", "retry": True}
         own, oth = (pair[0], pair[1]) if side == "yes" else (pair[1], pair[0])
         books = self._full_books([own, oth])
         if own not in books or oth not in books:
-            return {"error": "הספר לא נקרא, נסה שוב"}
+            return {"error": "הספר לא נקרא, נסה שוב", "retry": True}
         t = self.T.trader
         held = t.token_balance(own) if t and t.configured() and hasattr(t, "token_balance") else None
         held_oth = t.token_balance(oth) if t and t.configured() and hasattr(t, "token_balance") else None
@@ -1210,6 +1214,8 @@ class Deribit:
         rate = self._rate(price, fee)
         p_yes = self._model_now(cur, K, T, now) if T > now else None
         p = None if p_yes is None else (p_yes if side == "yes" else 1 - p_yes)
+        sm = self._smile.get(cur) or ()
+        model_at = sm[3] if len(sm) > 3 else sm[0] if sm else None  # (when the smile was last really read)
 
         def book(levels, asks):
             if not levels:
@@ -1243,7 +1249,7 @@ class Deribit:
         left = T - now
         return {"id": i, "now": now, "cur": cur, "strike": K, "expiry": T, "side": side, "entered": ts, "price": price,
                 "shares": shares, "paid": paid, "held": held, "held_other": held_oth, "n": n, "hours_left": round(left / 3600, 2),
-                "model": None if p is None else round(p, 4), "mid": mid,
+                "model": None if p is None else round(p, 4), "model_age": None if model_at is None else round(now - model_at), "mid": mid,
                 "pnl_mid": None if mid is None else round(n * mid - paid, 2),
                 "books": {"own": {"bid": book(ob, False), "ask": book(oa, True)}, "other": {"bid": book(xb, False), "ask": book(xa, True)}},
                 "sell": sell, "lock": lock,

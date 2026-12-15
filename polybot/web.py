@@ -818,8 +818,8 @@ def make_handler(engine, password=None):
                     res = engine.papertests.deribit.window(pid)
                 except Exception as e:
                     log.warning("deribit window: %s", e)
-                    res = {"error": "הקריאה נכשלה, נסה שוב"}
-                self._send(400 if "error" in res else 200, res)
+                    res = {"error": "הקריאה נכשלה, נסה שוב", "retry": True}
+                self._send(200 if "error" not in res else 503 if res.get("retry") else 400, res)
             elif self.route == "/api/deribit":
                 # (the 🐸 Deribit tab: the ladder's real-money pilot, its money, its charts, its research cards; 04.12.2026)
                 self._send(200, engine.papertests.deribit.view())
@@ -1165,7 +1165,11 @@ def make_handler(engine, password=None):
                         res = {"error": "כסף אמיתי רק באישור"}
                     else:
                         lim = body.get("limit")  # (1.585: from the window: never under the price it showed)
-                        res = engine.papertests.deribit.sell_now(int(body["id"]), limit=float(lim) if lim not in (None, "") else None)
+                        lim = float(lim) if lim not in (None, "") else None
+                        if lim is not None and not (0.0 < lim < 1.0):  # (a NaN or a nonsense floor: nothing sold)
+                            res = {"error": "מחיר מינימום לא תקין"}
+                        else:
+                            res = engine.papertests.deribit.sell_now(int(body["id"]), limit=lim)
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/exit":
                     # (1.548: the early sale's push, after its shadow card's verdict; the owner's click is the confirmation)

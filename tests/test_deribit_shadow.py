@@ -97,6 +97,24 @@ class TestSalvage(Base):
         a = self.T.db.execute("SELECT v.checks, v.ts FROM drb_salvage v JOIN ld_signals s ON s.id = v.sig_id WHERE s.cid='a'").fetchone()
         self.assertEqual(a, (1, NOW))  # (fired once: not read again)
 
+    def test_an_empty_book_fires_only_twice_in_a_row(self):
+        D = self.D
+        D._card_since("deribit_salvage", NOW - 100)
+        D._exit_save(lambda x: x.setdefault("since", NOW - 86400))
+        self.signal("e", NOW - 3600, NOW + 1800)
+        D.exit_enroll(NOW)
+        self.book("te", bids=[], asks=[(0.9, 10)])
+        D.salvage_watch(NOW)
+        q = "SELECT v.checks, v.ts FROM drb_salvage v JOIN ld_signals s ON s.id = v.sig_id WHERE s.cid='e'"
+        self.assertEqual(self.T.db.execute(q).fetchone(), (1, None))  # (once: maybe a glitch)
+        self.book("te", bids=[(0.45, 100)], asks=[(0.47, 100)])
+        D.salvage_watch(NOW + 60)
+        self.book("te", bids=[], asks=[(0.9, 10)])
+        D.salvage_watch(NOW + 120)
+        self.assertEqual(self.T.db.execute(q).fetchone(), (3, None))  # (the read before had bids)
+        D.salvage_watch(NOW + 180)
+        self.assertEqual(self.T.db.execute(q).fetchone(), (4, NOW + 180))
+
     def test_its_verdict_by_the_rules_set_beforehand(self):
         D = self.D
         since = NOW - 30 * 86400

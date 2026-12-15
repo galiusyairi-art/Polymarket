@@ -8478,7 +8478,7 @@ async function drbWinTick() {
     const r = await fetch(`/api/deribit/window?id=${encodeURIComponent(W.id)}`, { credentials: "same-origin" });
     const j = await r.json().catch(() => ({ error: "התשובה לא נקראה" }));
     if (DRBW !== W) return;
-    if (j.error && W.data && !W.data.error && r.status !== 400) { W.miss = (W.miss || 0) + 1; }
+    if (j.error && W.data && !W.data.error && r.status !== 400) { W.miss = (W.miss || 0) + 1; }  // (a passing failure: the last good read stays)
     else { W.data = j; W.at = Date.now(); W.miss = 0; }
     drbWinRender();
   } catch (e) {
@@ -8496,7 +8496,7 @@ function drbWinRender() {
   const hl = D.hours_left >= 48 ? `${(D.hours_left / 24).toFixed(1)} ימים` : `${D.hours_left.toFixed(1)} שעות`;
   const chips = `<div class="dw-chips"><span class="chip">בארנק: <b>${D.held == null ? "לא ידוע" : D.held.toFixed(2)}</b> מניות${D.held != null && Math.abs(D.held - D.shares) > 0.01 ? ` (ברשומה ${D.shares.toFixed(2)})` : ""}</span>
     <span class="chip">שילמנו <b>${usd(D.paid)}</b> · ${c(D.paid / D.shares)} למניה</span><span class="chip">⏳ עוד <b>${hl}</b></span>
-    <span class="chip">Deribit עכשיו: <b>${pc(D.model)}</b></span><span class="chip">השוק (אמצע): <b>${pc(D.mid)}</b>${D.pnl_mid == null ? "" : ` · <b class="${cls(D.pnl_mid)}">${signedUsd(D.pnl_mid)}</b>`}</span>
+    <span class="chip">Deribit עכשיו: <b>${pc(D.model)}</b>${D.model_age > 120 ? ` <small class="neg">(נקרא לפני ${Math.round(D.model_age / 60)} דק')</small>` : ""}</span><span class="chip">השוק (אמצע): <b>${pc(D.mid)}</b>${D.pnl_mid == null ? "" : ` · <b class="${cls(D.pnl_mid)}">${signedUsd(D.pnl_mid)}</b>`}</span>
     ${D.held_other > 0.01 ? `<span class="chip bad">יש בארנק גם ${D.held_other.toFixed(2)} מניות של "${oside}"</span>` : ""}</div>`;
   const bk = (x) => x && x.best != null ? `${c(x.best)} <small class="muted">× ${x.shares}</small>` : "–";
   const dp = (x) => x && x.best != null ? `$${x.d1} / $${x.d2}` : "–";
@@ -8518,7 +8518,9 @@ function drbWinRender() {
   const holdBox = `<div class="dw-box"><h3>⏳ להחזיק עד ההכרעה</h3>
       <div>לפי Deribit: <b class="${cls(H.model)}">${H.model == null ? "–" : signedUsd(H.model)}</b> · לפי השוק: <b class="${cls(H.market)}">${H.market == null ? "–" : signedUsd(H.market)}</b></div>
       <div>בהכרעה: <span class="pos">${signedUsd(H.win)}</span> או <span class="neg">${signedUsd(H.lose)}</span></div>
-      <small class="muted">${H.near ? "פחות מ-24 שעות להכרעה: בנתונים, מכירה או נעילה של טרייד מרוויח עלו כסף (−$58, P 0.02). להחזיק." : `יותר מ-24 שעות: אין רווח מוכח למכירה מוקדמת. כרטיס המכירה המוקדמת: ${(DX_V[D.exit] || DX_V.collecting)[1]}.`}</small></div>`;
+      <small class="muted">${!H.near ? `יותר מ-24 שעות: אין רווח מוכח למכירה מוקדמת. כרטיס המכירה המוקדמת: ${(DX_V[D.exit] || DX_V.collecting)[1]}.`
+        : (D.pnl_mid || 0) > 0 ? "פחות מ-24 שעות להכרעה: בנתונים, מכירה או נעילה של טרייד מרוויח עלו כסף (−$58, P 0.02). להחזיק."
+        : "פחות מ-24 שעות, בהפסד: אין כלל מוכח. בשעה האחרונה כרטיס \"הצלה מאוחרת\" בודק בצל אם כדאי למכור טרייד שירד 30%."}</small></div>`;
   const addBox = A ? `<div class="dw-box"><h3>➕ להוסיף עוד</h3>
       <div>מבוקש ${c(A.ask)} (${A.shares} מניות) · Deribit פחות המבוקש: <b class="${cls(A.edge)}">${A.edge == null ? "–" : `${A.edge >= 0 ? "+" : ""}${(A.edge * 100).toFixed(1)}¢`}</b>${A.edge_fee == null ? "" : ` · אחרי עמלה ${(A.edge_fee * 100).toFixed(1)}¢`}</div>
       <div>מקום בתקרות: <b>${usd(A.room)}</b></div>
