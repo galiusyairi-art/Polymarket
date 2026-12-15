@@ -1,0 +1,7 @@
+{
+ "A1": {"verdict": "FAIL", "near": false, "note": "Quant audit: 5 trades to the cent (incl. a split), engine/benchmark recomputed, no bug. Chaos: 0 of 16 grid configs beat the benchmark OOS; the -40% tail-stress gate is too harsh to reuse but did not decide the verdict (the base run fails)."},
+ "A2": {"verdict": "FAIL", "near": false, "note": "Quant audit: 5 trades to the cent, no bug. Chaos: 0 of 24 configs pass; beta-adjusted alpha +3.9%/yr but t 0.64, falls to 0.0% without NVDA/AMD/PLTR/TSLA and with the survivorship haircut."},
+ "A3": {"verdict": "FAIL", "near": false, "note": "Quant audit: calendar exact (131 trades), no bug. The turn-of-month premium vanished OOS (QQQ 6.3 bp TOM days vs 5.9 bp other days). Overnight SPY +8.5% CAGR gross, -1.9% at 2 bps/side."},
+ "B1": {"verdict": "FAIL", "near": false, "note": "Quant audit: all 3,092 Track B trades recomputed to the cent. OOS Sharpe 0.40, t 0.96, loses to random control; the 15:50->15:59 move reverses OOS."},
+ "B2": {"verdict": "BORDERLINE / FAIL on the cost stress after audit", "near": true, "note": "No engine bug, no look-ahead. The builder's gate used per-trade t; clustered by day (MNQ and MES trades on the same day, re-entries): 1x t 2.13 (passes), 2x costs t 1.79 (< 2.0: fails), 2x Sharpe 0.91. All MNQ (MES alone Sharpe 0.34); post-publication Sharpe 0.89 t 1.62; top 10 days = 96% of OOS net; without 2025-04-09 Sharpe 0.95. Family-wise p ~0.08 over five families. Shadow-worthy on MNQ only, not live."}
+}

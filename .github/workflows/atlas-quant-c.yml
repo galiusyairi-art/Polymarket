@@ -1,0 +1,56 @@
+# Atlas Quant Discovery, Track C (scripts/research_quant_c.py): read-only. Combines the five families' committed
+# results (correlations, an equal-risk combination, the consolidated files), zips them with README.md and the
+# scripts, uploads the zip as an artifact and commits it back with [skip ci]. No network, never trades, never deploys.
+name: Atlas quant discovery C
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/research_quant_c.py", ".github/workflows/atlas-quant-c.yml", "results/quant_discovery/README.md",
+            "results/quant_discovery/audit.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-quant-c
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install numpy and pandas
+        run: pip install numpy pandas
+      - name: Self-test (no network)
+        run: python scripts/research_quant_c.py --selftest
+      - name: Build the package
+        run: |
+          set -o pipefail
+          rm -f results/quant_discovery/atlas-quant-discovery-*.zip
+          python scripts/research_quant_c.py --run results/quant_discovery 2>&1 | tee results/quant_discovery/C_run.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-quant-discovery
+          path: results/quant_discovery/atlas-quant-discovery-*.zip
+      - name: Commit the package back to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f results/quant_discovery/package results/quant_discovery/atlas-quant-discovery-*.zip results/quant_discovery/C_run.log
+          if git diff --cached --quiet; then echo "No result changes."; exit 0; fi
+          git commit -m "quant discovery Track C package [skip ci]"
+          for i in 1 2 3; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --no-rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+          exit 1
