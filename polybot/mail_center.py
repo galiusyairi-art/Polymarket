@@ -26,7 +26,7 @@ log = logging.getLogger("polybot.mail_center")
 VIENNA = ZoneInfo("Europe/Vienna")
 KEY = "mail_center"
 DEFAULTS = {"mentor_entry": True, "mentor_msgs": True, "deribit_entry": True, "daily": True, "daily_time": "22:15",
-            "alerts": False}
+            "alerts": False, "atlas_entry": True}
 LIVE_WAIT = 2 * 3600  # seconds the summary waits for a fresh reading of the IBKR account after its time
 RETRY_AFTER = 600  # seconds before a mail that failed is tried again
 COIN = {"BTC": "ביטקוין", "ETH": "את'ריום", "SOL": "סולנה"}
@@ -255,7 +255,7 @@ class MailCenter:
         if atlas._get("cost_mails"):
             atlas._set("cost_mails", [])
         self._mentor_msgs(now, can, s, A, atlas)
-        if not self._due("mentor_entry", now):
+        if not (self._due("mentor_entry", now) and self._due("atlas_entry", now)):
             return
         q = atlas.peek_mails()
         if not q:
@@ -267,9 +267,22 @@ class MailCenter:
                 if not rows:
                     continue
                 his = [t for t in rows if kind == "open" and mode == "live" and t.get("strategy") == "mentor"]
-                others = [t for t in rows if t not in his]
+                # (1.587, the owner 16.12.2026: "if my automatic bot enters a position I want a mail at once, only once it
+                #  is in": Atlas's own strategies' real-money entries, at the fill; never a manual or a test order)
+                own = [t for t in rows if kind == "open" and mode == "live" and t.get("strategy") not in ("mentor", "test")
+                       and not t.get("manual")]
+                others = [t for t in rows if t not in his and t not in own]
                 if others:
-                    atlas.record_mail(others, kind, False, "כבוי: נשלחים רק מיילי כניסה של המנטור")
+                    atlas.record_mail(others, kind, False, "כבוי: נשלחים רק מיילי כניסה בכסף אמיתי (המנטור, הבוט האוטומטי)")
+                for t in own:
+                    if not (s["atlas_entry"] and can):
+                        atlas.record_mail([t], kind, False, "מייל הכניסה של הבוט האוטומטי כבוי" if can else "המייל לא מוגדר")
+                        continue
+                    ok, why = self._send("atlas_entry", t["symbol"], lambda t=t: A.mail_opened([t], "live"), now)
+                    atlas.record_mail([t], kind, ok, why)
+                    if not ok:  # (back in the queue: tried again in RETRY_AFTER)
+                        atlas.queue_mails("live", [t], [], now)
+                    sent_any = sent_any or ok
                 for t in his:
                     if not (s["mentor_entry"] and can):
                         atlas.record_mail([t], kind, False, "מייל הכניסה של המנטור כבוי" if can else "המייל לא מוגדר")

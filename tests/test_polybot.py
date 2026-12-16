@@ -26488,7 +26488,7 @@ class MailCenterTest(unittest.TestCase):
             A, n, sent, engine = self._setup(tmp)
             self.assertIsNotNone(n.center)
             self.assertEqual(n.center.settings(), {"mentor_entry": True, "mentor_msgs": True, "deribit_entry": True, "daily": True,
-                                                   "daily_time": "22:15", "alerts": False})
+                                                   "daily_time": "22:15", "alerts": False, "atlas_entry": True})
             n.send("old mail", "<p>x</p>")  # (any mail outside the center: dropped)
             n.alert("🛑 Neon kill switch", "<p>x</p>")  # (an urgent alert: off by default)
             self.assertEqual(sent, [])
@@ -26505,7 +26505,7 @@ class MailCenterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             A, n, sent, engine = self._setup(tmp)
             n.center._daily = lambda *a: None
-            n.center.update({"mentor_msgs": False})  # (his messages' own mails: their own test)
+            n.center.update({"mentor_msgs": False, "atlas_entry": False})  # (his messages' own mails / the bot's: their own tests)
             now = time.time()
             other = dict(self._mentor_trade(), id="pullback:MSFT:1", strategy="pullback", symbol="MSFT", mentor_text=None)
             A.queue_mails("live", [self._mentor_trade(), other], [], now=now)
@@ -26526,6 +26526,45 @@ class MailCenterTest(unittest.TestCase):
             A.queue_mails("live", [dict(self._mentor_trade(), id="mentor:NVDA:2")], [], now=now)
             n.tick(now + 2)
             self.assertEqual(len(sent), 1)
+            engine.store.close()
+
+    def test_the_automatic_bots_real_money_entry_is_mailed_once_filled(self):
+        # (1.587, the owner 16.12.2026: a mail at once when Atlas's own strategy enters in real money, never a manual or a
+        #  test order, never the simulation's)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            n.center._daily = lambda *a: None
+            n.center.update({"mentor_msgs": False})
+            now = time.time()
+            gap = dict(self._mentor_trade(), id="gap:ORCL:2026-12-15", strategy="gap", symbol="ORCL", mentor_text=None,
+                       mentor_sig=None, entry=112.77, stop=102.88, shares=16, risk_usd=158.24)
+            A.queue_mails("live", [gap, dict(gap, id="gap:NET:x", symbol="NET", manual="add 100%"),
+                                   dict(gap, id="test:SPY", symbol="SPY", strategy="test")], [], now=now)
+            A.queue_mails("sim", [dict(gap, id="gap:AMD:sim", symbol="AMD")], [], now=now)
+            n.tick(now + 1)
+            self.assertEqual([x[0] for x in sent], ["📈 ORCL · כסף אמיתי"])
+            self.assertIn("112.77", sent[0][1])
+            st = A.mail_status()
+            self.assertTrue(st["gap:ORCL:2026-12-15"]["open"]["ok"])
+            self.assertFalse(st["gap:NET:x"]["open"]["ok"])
+            self.assertEqual(A.peek_mails(), [])
+            n.center.update({"atlas_entry": False})
+            A.queue_mails("live", [dict(gap, id="gap:ORCL:2")], [], now=now)
+            n.tick(now + 2)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(A.mail_status()["gap:ORCL:2"]["open"]["why"], "מייל הכניסה של הבוט האוטומטי כבוי")
+            engine.store.close()
+
+    def test_a_manual_live_order_carries_its_manual_mark_to_the_mail_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            o = {"key": "gap:NET:x", "strategy": "gap", "symbol": "NET", "mode": "live", "entry_day": "2026-12-16",
+                 "entry": 354.34, "stop": 307.99, "qty": 4, "filled": 4.0, "manual": "add 100%"}
+            A._live_mail(o, "open", time.time())
+            A._live_mail(dict(o, key="gap:NET:y", manual=None), "open", time.time())
+            q = {m["trade"]["id"]: m["trade"] for m in A.peek_mails()}
+            self.assertEqual(q["gap:NET:x"].get("manual"), "add 100%")
+            self.assertNotIn("manual", q["gap:NET:y"])
             engine.store.close()
 
     def _deribit(self, rows):

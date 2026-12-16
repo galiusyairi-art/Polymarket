@@ -834,7 +834,8 @@ class Atlas:
                       f"{equity.STRATEGIES.get(t['strategy'], {}).get('name', t['strategy'])} · {label}"
                       + (f" · {t['r']:+.2f}R" if t.get("r") is not None else ""), "good" if pnl > 0 else "bad", now)
         keep = ("id", "strategy", "symbol", "day", "in", "out", "entry", "exit", "stop", "stop0", "target", "shares",
-                "risk_usd", "pnl", "r", "why", "days", "side", "mentor_text", "mentor_of", "mentor_sig", "mentor_part")
+                "risk_usd", "pnl", "r", "why", "days", "side", "mentor_text", "mentor_of", "mentor_sig", "mentor_part",
+                "manual")
         with self._mail_lock:  # (the minute's loop adds, the mail loop takes: one at a time, nothing lost)
             q = self._get("mail_queue", [])
             his = {}
@@ -1624,6 +1625,8 @@ class Atlas:
         t = {"id": o["key"], "strategy": o["strategy"], "symbol": o["symbol"], "day": o.get("entry_day"), "in": o.get("entry_day"),
              "entry": o.get("entry"), "stop": o["stop"], "stop0": o.get("stop0", o["stop"]), "target": o.get("target"),
              "shares": o.get("filled") or o["qty"], "risk_usd": o.get("risk_usd"), "side": o.get("side") or "long"}
+        if o.get("manual") and o.get("manual") != "mentor":
+            t["manual"] = o["manual"]  # (the owner's own or a test: never the automatic bot's entry mail)
         his = o.get("exit_by") if kind == "close" else o.get("signal")
         if his and (o.get("manual") == "mentor" or o.get("strategy") == "mentor"):
             # (1.524, the owner, 08.12.2026: "write in the mail whether it's a long or a short, and his full message under

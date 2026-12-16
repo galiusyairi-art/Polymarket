@@ -1,8 +1,20 @@
 # Polybot: where things stand
 
-Last updated 15.12.2026, at version 1.586. The owner is in Vienna. Polymarket pays the
+Last updated 16.12.2026, at version 1.587. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.587 (16.12.2026): a mail when the automatic bot enters in real money (the owner's ask)
+- NET and ORCL appeared in the account: Atlas's own gap strategy (live lane "on", by "auto"; it filled CMG 29.10 and AMD
+  09.11 before). Signals of 15.12 after the close, buy-stops sent 22:26 Vienna, filled at the 16.12 open: ORCL 16 @
+  112.77, NET 4 @ 354.34. Sized by the risk rule (0.25% of the $100k simulation account = $250 to the stop from the
+  ceiling), not by live_size ($4,000 is only the cap a trade); IBKR's own TRAIL stop (ORCL $12.48, NET $62.47 behind
+  the high) and a 4R target. The owner: keep the gap lane live.
+- No mail came: since 1.573's reset only the mentor's real-money entries were mailed; Atlas's own were marked "off".
+  Now a mail center kind `atlas_entry` (on by default, Settings › התראות במייל): Atlas's own strategies' real-money
+  entries, sent at the fill (never when the order is sent), never a manual ("add"), test or simulation order. The same
+  card as the mentor's (price, stop, target, shares, risk, chart), subject "📈 ORCL · כסף אמיתי".
+- The B2 shadow card (built 16.12, the owner's yes) moves to 1.588, still pushed on 18.12 after the FairBot tasks.
 
 ## 15.12.2026: Atlas Quant Discovery Suite (the owner & advisor's letter of 15.12; offline, read only)
 Branch claude/atlas-research only, GitHub Actions; nothing live touched. Package: results/quant_discovery/
@@ -13,7 +25,7 @@ atlas-quant-discovery-20261215.zip there (README with a Hebrew summary). Scripts
   but day-clustered t at 2x costs 1.79 < 2.0; all MNQ (MES Sharpe 0.34); post-pub Sharpe 0.89; top 10 days 96%.
 - Both audited owner_swing bugs fixed (commission on unadjusted shares, total-return valuation).
 - IBKR MNQ/MES history not used (only behind the live server): parity vs Yahoo NQ=F/ES=F instead (0.99+).
-- Waiting on the owner: a B2 shadow card, MNQ only, after 18.12 (spec in the README: 60-90 sessions, GO/DROP set).
+- The B2 shadow card: built 16.12 (the owner's yes), to push as 1.588 on 18.12; the team's rules replace the README draft's.
 
 ## 15.12.2026: Raz's calls, an automatable strategy? (the team's research; read only, nothing changed)
 The owner asked whether Raz's entry/exit messages hide a strategy to automate, for us and the
