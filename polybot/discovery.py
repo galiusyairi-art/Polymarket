@@ -818,6 +818,12 @@ class Discovery:
         except Exception as e:
             self.broken = f"{type(e).__name__}: {e}"[:200]
             log.exception("Discovery: start")
+        self.b2 = None
+        try:  # (1.590: the B2 shadow card, b2shadow.py: its own failure never the black box's)
+            from .b2shadow import B2Shadow
+            self.b2 = B2Shadow(self)
+        except Exception:
+            log.exception("B2 shadow: start")
 
     # ---- settings ----
     def on(self):
@@ -929,6 +935,12 @@ class Discovery:
             self._on_minute(k, bar, lock_ts, now)
         self._forward(now)
         self._calibrate(gw, now)
+        if self.b2 is not None:
+            try:
+                self.b2.tick(now, gw)
+            except Exception as e:
+                self.b2.error = clean(f"{type(e).__name__}: {e}")
+                log.warning("B2 shadow: %s", e)
         return session
 
     @staticmethod
@@ -1238,9 +1250,17 @@ class Discovery:
                "stopped": dict(_copy(lambda: dict(self.books.stopped)) or {}), "lock_delay": self.lock_stats(),
                "rows": self._ro("SELECT record_type, tf, COUNT(*) FROM radar_discovery GROUP BY record_type, tf"),
                "unfilled": sum(1 for t in tr if t["status"] == "unfilled"),
-               "live_futures_enabled": _live_futures()}
+               "live_futures_enabled": _live_futures(), "b2": self._b2_view()}
         self._cache = (self.clock(), out)
         return out
+
+    def _b2_view(self):
+        if self.b2 is None:
+            return None
+        try:
+            return _copy(lambda: self.b2.view(self.clock()))
+        except Exception as e:
+            return {"error": clean(f"{type(e).__name__}: {e}")}
 
     def health(self, now=None):
         now = now or self.clock()

@@ -5799,8 +5799,23 @@ async function dcLoad() {
     setHtml(box, `<p>${h.error ? "⚠ " + esc(h.error) + " · " : ""}השהיית נעילה: ${L.n ? `חציון ${L.p50}s, 95% ${L.p95}s, מתחת ל-3s ${(L.under_3s * 100).toFixed(1)}% (${L.n} דקות)` : "עוד אין"} · חוזה: ${esc((h.contracts || {}).MNQ || "–")} · LIVE_FUTURES_ENABLED=${h.live_futures_enabled ? "True ⚠" : "False"}</p>
       <p class="small">${q || "אין עדיין ציטוטים"}</p>
       <table class="small"><tr><th>זרוע</th><th>עסקאות</th><th>ימים</th><th>נטו לעסקה</th><th>t</th><th>מול הביקורת (ברוטו)</th><th>סה״כ</th><th>עבר</th></tr>${Object.values(s.verdicts || {}).map(arm).join("")}</table>
-      <p class="small">פתוחות/ממתינות: ${(h.open || []).length} · לא מולאו: ${s.unfilled || 0}${Object.keys(h.stopped || {}).length ? " · נעצרו: " + esc(JSON.stringify(h.stopped)) : ""}</p>`);
+      <p class="small">פתוחות/ממתינות: ${(h.open || []).length} · לא מולאו: ${s.unfilled || 0}${Object.keys(h.stopped || {}).length ? " · נעצרו: " + esc(JSON.stringify(h.stopped)) : ""}</p>${dcB2(s.b2)}`);
   } catch (e) { setHtml(box, "אין תשובה מהשרת"); }
+}
+// (1.590) the B2 shadow card (b2shadow.py): execution and parity on MNQ, the rules set before the data; never an order
+function dcB2(b) {
+  if (!b) return "";
+  if (b.error && b.sessions == null) return `<h4>B2 (MNQ, צל)</h4><p class="small neg">${esc(b.error)}</p>`;
+  const f = (x, n = 2) => (x == null ? "–" : Number(x).toFixed(n));
+  const pc = (x) => (x == null ? "–" : (x * 100).toFixed(0) + "%");
+  const P = b.parity || {}, T = b.today || {}, N = T.next;
+  const vh = { GO: "✅ GO (הביצוע אושר; היתרון עדיין נשען על הבקטסט)", DROP: "❌ DROP", extend: "⏳ ממשיכים לאסוף", collecting: "⏳ אוסף" }[b.verdict] || esc(b.verdict || "–");
+  const dec = (b.today_decisions || []).map((d) => `${d.slot}′ ${esc(d.act)} ${d.side > 0 ? "לונג" : "שורט"}${d.live != null ? ` @ ${f(d.live)}` : d.late ? " (מאוחר)" : " (אין ציטוט)"}`).join(" · ");
+  return `<h4>B2 (MNQ, צל בלבד)</h4>
+    <p class="small">${vh}${(b.why || []).length ? " · " + esc(b.why.join("; ")) : ""} · סשנים ${b.sessions}/${(b.rules || {}).verdict_at || 90} (זכאים ${b.eligible}) · עסקאות ${b.trades} (עם מילוי חי ${b.live_trades})</p>
+    <p class="small">עלות אמיתית לסיבוב: ${f(b.cost_pts)} נק׳ (הבקטסט מניח 0.75) · מול מילוי הבקטסט: ${f(b.slip_vs_bt)} נק׳ · התאמה ל-QQQ: ימים ${pc(P.day_agree)} (${P.days || 0}), כניסות ${pc(P.entry_match)} (${P.entries || 0}) · P&L בקטסט ${f(b.pnl_bt, 0)}$${b.pnl_live != null ? `, חי ${f(b.pnl_live, 0)}$` : ""}</p>
+    <p class="small">היום: ${T.eligible ? "זכאי" : esc(T.why || "–")} · gap ${T.gap != null ? (T.gap * 100).toFixed(2) + "%" : "–"} · rv ${f(T.rvp)} · פוזיציה ${T.pos ? (T.pos > 0 ? "לונג" : "שורט") : "אין"}${N ? ` · הבדיקה הבאה ${N.slot}′: מעל ${N.upper} / מתחת ${N.lower}` : ""}${dec ? " · " + dec : ""} · ימים שמורים ${esc(JSON.stringify(b.days_kept || {}))}${b.error ? " · ⚠ " + esc(b.error) : ""}</p>
+    <details class="small"><summary>כללי הפסיקה (נקבעו מראש)</summary><p>${esc((b.rules || {}).text || "")}</p></details>`;
 }
 document.addEventListener("toggle", (e) => { if (e.target && e.target.id === "dc-card") dcLoad(); }, true);
 setInterval(dcLoad, 15000);

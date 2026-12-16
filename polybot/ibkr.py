@@ -1062,13 +1062,14 @@ class IbGateway:
             return out
         return self.call(go, timeout=15)
 
-    def disc_history(self, key, duration="5 D"):
-        """An instrument's 1-minute bars (TRADES, all hours) over `duration`, from IBKR: [(ts, o, h, l, c, v)]."""
+    def disc_history(self, key, duration="5 D", size="1 min"):
+        """An instrument's bars (TRADES, all hours; 1-minute, or `size`: the B2 shadow's 30 minutes) over `duration`,
+        from IBKR: [(ts, o, h, l, c, v)]."""
         def go(ib):
             x = getattr(self, "_disc", {}).get(key)
             if x is None:
                 return []
-            bars = ib.reqHistoricalData(x["contract"], "", duration, "1 min", "TRADES", False, 2, keepUpToDate=False,
+            bars = ib.reqHistoricalData(x["contract"], "", duration, size, "TRADES", False, 2, keepUpToDate=False,
                                         timeout=30)
             return [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close), float(b.volume or 0))
                     for b in bars or [] if hasattr(b.date, "timestamp")]

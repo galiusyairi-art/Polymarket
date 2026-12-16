@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 17.12.2026, at version 1.590. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -43,6 +43,24 @@ portfolio value until then.
   walk and by every share at its lowest bid. Checked every 15 s (thread paper-drb-take), only while the pilot is live;
   a refused sale tried again in 30 s. sold_rule "take85". The pushed rules A/B as before, under the same lock.
 
+## 1.591 (built 16.12.2026; renumbered to 1.591, pushed 18.12 after the FairBot review and the Neon ZIP): the B2 shadow card, MNQ (the owner's yes of 16.12)
+polybot/b2shadow.py, driven from the black box's loop (discovery.py, its own failure never the box's). Shadow only:
+no order path, reads the box's MNQ/QQQ 1-minute bars and MNQ's quote, and IBKR's 30-minute history (same data
+connection, `disc_history(k, "1 M", "30 mins")`) only while < 14 sessions are kept. Tables b2s_days/sessions/trades;
+its view in the black box's card and in ?view=discovery (summary.b2).
+- The team (statistician + chaos) changed the README draft's rules: at 60-90 sessions MNQ gives ~33-49 trades, the
+  P&L gate is reachable 14-19% of the time even with the backtest's edge real, and "expectancy <= 0 = DROP" fires
+  27-62% on a real edge. So the card tests the implementation, not the edge (that needs ~400 sessions). Verdict
+  BUILD-REDUCED, no Yahoo (shared 429 limit with the mentor's real-money reads).
+- Rules (set before the data, b2shadow.RULES): execution, the real round-trip cost vs the decision's price at IBKR's
+  bid/ask: <= 1.5 pt pass, > 3 pt DROP, else extend (>= 20 trades with both legs live). Parity, the same engine on
+  QQQ: days traded/skipped alike >= 95% (days near a chop threshold out: QQQ's dividend, the open auction), entries
+  matched (same day, side, within one checkpoint) >= 85% pass, < 75% DROP (>= 20 entries). P&L only a tripwire:
+  cumulative < -$1,208 at 60 sessions or < -$788 at 90 = DROP. Check at 60 (a fail stops early), verdict at 90.
+  GO = execution confirmed, the edge still rests on the backtest; the next step a paper test, not money.
+- Guards: a roll (MNQZ6 -> H7 around 18.12, again in March) waits for the new contract's own prior close; an early
+  close (24.12) decides until 12:30, flat 12:58; no fresh quote = no live fill (left out of the execution leg); a
+  restart replays the day from the bars and keeps every fill already taken.
 ## 1.589 (17.12.2026): a mentor message with several assets is split and done live (the owner's explicit ask)
 - His 16:24 message "נסדק יש לממש שליש מכל עסקה פתוחה / ביטקוין יש לממש שליש מכל עסקה פתוחה" was marked "❓ לא הובן ·
   כמה נכסים בהודעה" and only mailed (TQQQ 109 and BITX 974+961 were open). The owner: "לבנות מיד את היכולת להבין 2 נכסים
