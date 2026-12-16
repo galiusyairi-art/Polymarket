@@ -11004,6 +11004,38 @@ class Mentor1520Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+class Mentor1588Test(unittest.TestCase):
+    """(1.588, the owner 16.12.2026) His 19:53 and 19:54 messages, clear to a person, read as no asset: bitcoin in English
+    letters, and "ביטקןין" (one letter wrong). Now both his; a common word one letter from a name is not."""
+
+    def test_bitcoin_in_english_and_with_a_letter_off(self):
+        from polybot import mentor as M
+        r = M.parse("ביטקןין לונג \n\nסיכון 0.15 אחוז מהתיק \n\nכניסה מיידית \nSTOP\n42300\n\nטייק פרופיט\n55800\n\n@everyone")
+        self.assertEqual((r["kind"], r["symbol"], r["side"], r["stop"], r["tp"], r["risk_pct"]),
+                         ("enter", "BITX", "long", 42300.0, 55800.0, 0.15))
+        r = M.parse("BITCOIN יש לעדכן STOP ל \n44650\n\n@everyone")
+        self.assertEqual((r["kind"], r["symbol"], r["move"]["level"]), ("stop", "BITX", 44650.0))
+        for t in ("Bitcoin long", "והביטקןין", "בטקוין לונג", "ETHEREUM שורט"):
+            self.assertIn(M.tickers(M._clean(t))[0], ("BTC", "ETH"), t)
+
+    def test_never_a_common_word_or_a_short_name(self):
+        from polybot import mentor as M
+        for t in ("אתרים שורט", "באתרים", "ביטים", "נסדר", "זהו", "דאון", "נפטר"):
+            self.assertEqual(M.tickers(M._clean(t)), [], t)
+        self.assertEqual(M.tickers(M._clean("ביטקוין ואתריום")), ["BTC", "ETH"])
+        self.assertIsNone(M.fuzzy_asset("ביטקוין"[:5]))
+        for t in ("סוגר הכל באתריהם", "אתריים", "אטריום"):
+            self.assertEqual(M.tickers(M._clean(t)), [], t)
+
+    def test_a_typo_beside_another_asset_is_two_assets_never_one(self):
+        # (the chaos review: "BITCOIN ואתריון לונג" entered bitcoin alone; "נסדק וביטקןין" moved the NASDAQ stop)
+        from polybot import mentor as M
+        self.assertEqual(M.tickers(M._clean("BITCOIN ואתריון לונג")), ["BTC", "ETH"])
+        self.assertEqual(M.tickers(M._clean("נסדק וביטקןין: יש לעדכן STOP ל 44650")), ["NASDAQ", "BTC"])
+        self.assertEqual(M.parse("נסדק וביטקןין לונג")["kind"], "unclear")
+        self.assertEqual(M.tickers(M._clean("ביטקוין וביטקןין לונג")), ["BTC"])
+
+
 class Mentor1579Test(unittest.TestCase):
     """1.579 (the owner, 14.12.2026: "the mentor's gold, long or short: through GDX, not GLD"): a new gold lot in GDX; a lot
     of his still in GLD is closed in GLD, and gold stays in GLD while one is (never left behind)."""

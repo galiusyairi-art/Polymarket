@@ -144,6 +144,47 @@ ASSETS = {"ביטקוין": "BTC", "ביטקויין": "BTC", "ביטכוין": 
           "כסף מתכת": "SILVER", "נסדק": "NASDAQ", "נאסדק": "NASDAQ", "נאסדאק": "NASDAQ", 'נאסד"ק': "NASDAQ", "נסדאק": "NASDAQ",
           "אס אנד פי": "SPX", "אסנדפי": "SPX", "אס אנד פי 500": "SPX", "דאו": "DOW", "דאו ג'ונס": "DOW", "ראסל": "RUSSELL",
           "נפט": "OIL"}
+LATIN_ASSETS = {"BITCOIN": "BTC", "ETHEREUM": "ETH"}
+# (1.588) Only his long names (6 letters and more) are matched with a letter wrong: a short word is too near too many others
+FUZZY = {w: sym for w, sym in ASSETS.items() if " " not in w and len(w.replace("'", "").replace('"', "")) >= 6}
+FUZZY_NOT = {"אתריהם", "אתריים", "אטריום"}  # (real words one letter from a name: the chaos review's scan, 16.12.2026)
+
+
+def _within_one(a, b):
+    """a and b differ by at most one letter: one changed, one missing or one extra."""
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return False
+    if la == lb:
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if la > lb:
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i:] == b[i + 1:]
+
+
+def fuzzy_asset(word):
+    """(1.588) A Hebrew word that is one of his long asset names with one letter off (his prefixes "ו", "ב", "ה", "ל", "מ",
+    "ש", "כ" allowed): its symbol, when exactly one asset is that near; else None. An exact name is tickers()'s own."""
+    w = word.strip("'\"")
+    for cut in range(0, 4):
+        if cut and (len(w) <= cut or w[cut - 1] not in "ובהלמשכ"):
+            break
+        rest = w[cut:]
+        if rest in FUZZY_NOT:
+            return None
+        if len(rest) < 6:  # ("אתרים", sites, is one letter from "אתריום")
+            break
+        near = {sym for name, sym in FUZZY.items() if _within_one(rest, name)}
+        if len(near) == 1:
+            return near.pop()
+    return None
+
+
 FUTURES = {"BTC", "ETH", "GOLD", "SILVER", "NASDAQ", "SPX", "DOW", "RUSSELL", "OIL", "ES", "MES", "NQ", "MNQ", "YM",
            "MYM", "RTY", "M2K", "GC", "MGC", "SI", "CL", "MCL", "MBT", "XAUUSD", "BTCUSD", "US30", "NAS100", "SPX500",
            "US500", "US2000", "SP500"}
@@ -238,6 +279,14 @@ def tickers(text):
         # (1.520: a word of its own, with his prefixes ("בזהב", "והנסדק"); "נפטרתי" is no oil, "דאון" no Dow)
         m = re.search(r"(?<![א-ת])[ובהלמשכ]{0,3}" + re.escape(word) + r"(?![א-ת])", text)
         if m:
+            out.append((m.start(), sym))
+    # (1.588, the owner 16.12.2026: "BITCOIN יש לעדכן STOP" and "ביטקןין לונג" were clear to a person and read as no asset.
+    #  His names in English letters, and a long Hebrew name with one letter wrong, missing or extra)
+    for m in re.finditer(r"(?<![A-Za-z])(BITCOIN|ETHEREUM)(?![A-Za-z])", text, re.I):
+        out.append((m.start(), LATIN_ASSETS[m.group(1).upper()]))
+    for m in re.finditer(r"[א-ת'\"]+", text):  # (always: "BITCOIN ואתריון" is two assets, never bitcoin alone)
+        sym = fuzzy_asset(m.group(0))
+        if sym:
             out.append((m.start(), sym))
     # (1.520: a name with digits is one name, "NAS100" never the stock NAS, "US30" never US; "S&P" never S and P)
     for m in re.finditer(r"(?<![A-Za-z0-9])(M2K|US30|US100|US500|US2000|NAS100|SPX500|SP500)(?![A-Za-z0-9])", text, re.I):

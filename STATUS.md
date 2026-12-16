@@ -1,8 +1,19 @@
 # Polybot: where things stand
 
-Last updated 16.12.2026, at version 1.587. The owner is in Vienna. Polymarket pays the
+Last updated 16.12.2026, at version 1.588. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.588 (16.12.2026): the copier reads bitcoin in English and with a letter off (the owner's yes)
+- His 19:53 "BITCOIN יש לעדכן STOP ל 44650" and 19:54 "ביטקןין לונג, סיכון 0.15%, כניסה מיידית, STOP 42300, TP 55800"
+  were read as no asset (the first in English letters, the second ן for ו): nothing sent. The owner asked to enter both
+  by his rules; Claude has read-only access (no orders): the way is the mentor page's paste box.
+- mentor.tickers(): BITCOIN / ETHEREUM in Latin letters; a Hebrew word (6+ letters, his prefixes stripped) one letter
+  changed / missing / extra from one long asset name (ביטקוין, אתריום, נאסדאק, אסנדפי...) is that asset, only when one
+  asset is that near and no exact name was found ("אתרים", sites, stays nothing). Replayed on the 124 messages kept: only
+  those two change.
+- His 20:09 Nasdaq long never reached the server: the relay phone's last beat and message were 19:54 (silent since).
+- The B2 shadow card moves to 1.589 (pushed on 18.12 after the FairBot tasks).
 
 ## 1.587 (16.12.2026): a mail when the automatic bot enters in real money (the owner's ask)
 - NET and ORCL appeared in the account: Atlas's own gap strategy (live lane "on", by "auto"; it filled CMG 29.10 and AMD
@@ -14,7 +25,7 @@ portfolio value until then.
   Now a mail center kind `atlas_entry` (on by default, Settings › התראות במייל): Atlas's own strategies' real-money
   entries, sent at the fill (never when the order is sent), never a manual ("add"), test or simulation order. The same
   card as the mentor's (price, stop, target, shares, risk, chart), subject "📈 ORCL · כסף אמיתי".
-- The B2 shadow card (built 16.12, the owner's yes) moves to 1.588, still pushed on 18.12 after the FairBot tasks.
+- The B2 shadow card (built 16.12, the owner's yes) moves to 1.589, still pushed on 18.12 after the FairBot tasks.
 
 ## 15.12.2026: Atlas Quant Discovery Suite (the owner & advisor's letter of 15.12; offline, read only)
 Branch claude/atlas-research only, GitHub Actions; nothing live touched. Package: results/quant_discovery/
@@ -25,7 +36,7 @@ atlas-quant-discovery-20261215.zip there (README with a Hebrew summary). Scripts
   but day-clustered t at 2x costs 1.79 < 2.0; all MNQ (MES Sharpe 0.34); post-pub Sharpe 0.89; top 10 days 96%.
 - Both audited owner_swing bugs fixed (commission on unadjusted shares, total-return valuation).
 - IBKR MNQ/MES history not used (only behind the live server): parity vs Yahoo NQ=F/ES=F instead (0.99+).
-- The B2 shadow card: built 16.12 (the owner's yes), to push as 1.588 on 18.12; the team's rules replace the README draft's.
+- The B2 shadow card: built 16.12 (the owner's yes), to push as 1.589 on 18.12; the team's rules replace the README draft's.
 
 ## 15.12.2026: Raz's calls, an automatable strategy? (the team's research; read only, nothing changed)
 The owner asked whether Raz's entry/exit messages hide a strategy to automate, for us and the
