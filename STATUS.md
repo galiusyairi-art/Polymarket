@@ -1,8 +1,32 @@
 # Polybot: where things stand
 
-Last updated 16.12.2026, at version 1.588. The owner is in Vienna. Polymarket pays the
+Last updated 17.12.2026, at version 1.589. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.589 (17.12.2026): a mentor message with several assets is split and done live (the owner's explicit ask)
+- His 16:24 message "נסדק יש לממש שליש מכל עסקה פתוחה / ביטקוין יש לממש שליש מכל עסקה פתוחה" was marked "❓ לא הובן ·
+  כמה נכסים בהודעה" and only mailed (TQQQ 109 and BITX 974+961 were open). The owner: "לבנות מיד את היכולת להבין 2 נכסים
+  בהודעה אחת". The 1.530 shadow splitter (mentor_multi.would) is now live: each asset's exit / reduce / stop / cancel /
+  target / trigger move runs as a message naming it alone (Mentor._kids/_route); the parent signal is "split", one mail
+  with each part's outcome. Never an entry. Switch: mentor_multi_live (the splitter card on the mentor page; turning it on
+  in real money needs confirm_live).
+- Went live BEFORE the 1.530 card's rule was met (9 rows, 0 labelled, < 20 messages): the owner's explicit instruction.
+  The card keeps recording (labels still useful).
+- Team review (expert + chaos). The expert: a part dropped silently, the same asset by two names done twice, an unclear
+  part losing the urgent mail. The chaos researcher (146 new messages, ~40 over-traded): REJECT until fixed. In now:
+  "גם" carries only when it is the whole tail; למעט / פרט ל exclusions; each part must look like his order (SHAPE) and
+  hold no word of later / maybe / optional / commentary / which-lots (DENY, FUTURE); a preamble ("תזכורת:", "סיכום") mails;
+  a reduce with no size, an exit with a number (a lot by price, a break level) mail; a dry run on a copy of his book: any
+  part not understood and none of the message is done (urgent mail). Second chaos pass (49 more, 15 still over-traded
+  through words no refusal list had: "זהב קפץ החוצה מהטווח", "מזכיר למי שפספס", "כשיגיע ליעד"): APPROVE-WITH-FIXES, the
+  fix it named is in: an allow-list (mentor_multi.PLAIN), a part done live has only his plain orders' words. Now 24 of
+  the 195 split, all as he means; the rest mailed.
+- Replay of his 159 stored messages: 3 split (09.12 both longs out, 14.12 Nasdaq out / gold kept, 17.12 the thirds),
+  all correct; the rest unchanged.
+- Found, not fixed (a single-asset path matter, for a later card): parse() alone reads some of his comments as orders
+  ("ביטקוין אסור לסגור עכשיו" → exit, "נסדק נממש מחר" → reduce now). The split guards against them; a message naming
+  one asset does not yet.
 
 ## 1.588 (16.12.2026): the copier reads bitcoin in English and with a letter off (the owner's yes)
 - His 19:53 "BITCOIN יש לעדכן STOP ל 44650" and 19:54 "ביטקןין לונג, סיכון 0.15%, כניסה מיידית, STOP 42300, TP 55800"

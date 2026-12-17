@@ -11004,6 +11004,193 @@ class Mentor1520Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+class Mentor1589Test(unittest.TestCase):
+    """1.589 (the owner 17.12.2026: "לבנות מיד את היכולת להבין 2 נכסים בהודעה אחת"): a message naming several instruments,
+    each with its own clear exit / reduce / stop words, is split live (mentor_multi.would, all or nothing): each instrument a
+    signal of its own, done as a message naming it alone. A red flag anywhere: the whole message only mailed, as before.
+    Never an entry. The switch (mentor_multi_live) turns it back to mail only."""
+
+    MSG = "נסדק יש לממש שליש מכל עסקה פתוחה\n\nביטקוין יש לממש שליש מכל עסקה פתוחה \n\n@everyone"
+
+    def _w(self):
+        return Mentor1527ChaosTest()
+
+    def _go(self, A, s, now):
+        st = A.mentor._state()["signals"]
+        for k in s.get("kids") or []:
+            if st[k]["status"] == "go":
+                A.mentor.execute(k, now)
+        return A.mentor._state()["signals"]
+
+    def test_his_message_of_17_12_is_two_reductions_of_a_third(self):
+        from polybot.mentor_multi import would
+        w = would(self.MSG)
+        self.assertEqual([(d["kind"], d["sym"], d["symbol"], round(d["part"], 3), d["which"]) for d in w["do"]],
+                         [("reduce", "NASDAQ", "TQQQ", 0.333, "all"), ("reduce", "BTC", "BITX", 0.333, "all")])
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)  # (a Nasdaq long of his in TQQQ, 20 shares)
+            s = A.mentor.receive(self.MSG, "Raz Gamliel", now=t0 + 200, run=False)
+            self.assertEqual((s["status"], s["kind"], len(s["kids"])), ("split", "multi", 2))
+            st = self._go(A, s, t0 + 201)
+            a, b = (st[k] for k in s["kids"])
+            self.assertEqual((a["symbol"], a["kind"], a["status"], a["result"]["sold"]), ("TQQQ", "reduce", "done", 7))
+            self.assertEqual((b["symbol"], b["kind"], b["status"]), ("BITX", "reduce", "skipped"))  # (no bitcoin of his held)
+            self.assertEqual(gw.markets[n[0]:], [("TQQQ", "SELL", 7)])  # (a third of 20; nothing else, never a buy)
+            self.assertEqual(len(gw.mentor_orders), n[2])
+            # (one mail for his message, as one sent to be done, then with what each instrument's part did)
+            m = A._get("mentor_mails")[-1]
+            self.assertEqual((m["status"], m["symbol"], m["urgent"]), ("go", 'נאסד"ק, ביטקוין', False))
+            stat, out = A.mentor.outcome(s["id"])
+            self.assertEqual(stat, "split")
+            self.assertIn("נמכרו 7 מניות", out)
+            self.assertIn("ביטקוין: לא בוצע", out)
+            self.assertNotIn(s["id"], [u["id"] for u in A._get("mentor_unclear", []) or []])
+            self.assertEqual(A.mentor.view()["multi"]["rows"][0]["id"], s["id"])  # (the card keeps it, for the label)
+
+    def test_what_he_keeps_is_never_touched(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)
+            for i, text in enumerate(("נסדק ממשיכים להחזיק\nזהב יש לסגור", "נסדק חזק היום\nזהב החוצה",
+                                      "נסדק מעולה\nזהב יש לממש חצי", "נסדק נראה חזק היום\nזהב:\nיש לסגור")):
+                s = A.mentor.receive(text, "Raz Gamliel", now=t0 + 200 + i, run=False)
+                self.assertEqual(s["status"], "split", text)
+                st = self._go(A, s, t0 + 200 + i)
+                self.assertEqual([st[k]["underlying"] for k in s["kids"]], ["GOLD"], text)
+                W._quiet(A, gw, n)  # (his Nasdaq, kept: never sold)
+
+    def test_a_red_flag_anywhere_is_only_mailed(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)
+            for i, text in enumerate((
+                    "נסדק יש לממש שליש\nביטקוין לונג",  # (an entry)
+                    "נסדק יש לסגור? ביטקוין גם",  # (a question)
+                    "נסדק וביטקוין אם יורדים מתחת ל 21000 סוגרים",  # (a condition)
+                    "הכל לסגור חוץ מנסדק וביטקוין",  # (an exclusion)
+                    "נסדק וביטקוין סגרתי אתמול",  # (his past)
+                    "נסדק וביטקוין סטופ ל 21000",  # (one level for a list)
+                    "נסדק יש לסגור את הלונג והשורט\nביטקוין יש לסגור",  # (both sides)
+                    "נסדק וביטקוין - מי שרוצה יכול לסגור")):
+                s = A.mentor.receive(text, "Raz Gamliel", now=t0 + 200 + i * 200, run=False)
+                self.assertIn(s["status"], ("unclear", "info"), text)
+                self.assertFalse(s.get("kids"), text)
+                W._quiet(A, gw, n)
+
+    def test_switched_off_it_is_only_mailed_as_before(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)
+            A.set_settings({"mentor_multi_live": False})
+            s = A.mentor.receive(self.MSG, "Raz Gamliel", now=t0 + 200, run=False)
+            self.assertEqual((s["status"], s.get("kids")), ("unclear", None))
+            self.assertTrue(A._get("mentor_mails")[-1]["urgent"])
+            W._quiet(A, gw, n)
+            self.assertIs(A.settings()["mentor_multi_live"], False)
+
+    def test_the_review_never_a_part_dropped_never_twice(self):
+        # (the expert's review: a part of his order the splitter can't read ("לקנות", "רבע", a level alone) mails the whole
+        #  message; the same instrument by two names ("נסדק", "TQQQ") never twice)
+        from polybot.mentor_multi import would
+        for t in ("נסדק יש לסגור. זהב לקנות", "נסדק יש לסגור. זהב קונים", "נסדק יש לסגור. זהב BUY", "נסדק לממש חצי, זהב רבע",
+                  "נסדק סטופ ל 21000 ביטקוין 85000", "זהב רבע נסדק יש לסגור", "נסדק יש לממש חצי\nTQQQ יש לממש חצי",
+                  "זהב יש לממש חצי\nGLD יש לממש חצי"):
+            w = would(t)
+            self.assertEqual(w["do"], [], t)
+            self.assertTrue(w["mail"], t)
+        # (his commentary beside an order: still left aside)
+        self.assertEqual([d["sym"] for d in would("נסדק יש לסגור. זהב נראה טוב נישאר איתו @everyone")["do"]], ["NASDAQ"])
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)
+            s = A.mentor.receive("נסדק יש לממש חצי\nTQQQ יש לממש חצי", "Raz Gamliel", now=t0 + 200, run=False)
+            self.assertEqual(s["status"], "unclear")
+            W._quiet(A, gw, n)
+
+    def test_a_part_not_understood_and_none_of_it_is_done(self):
+        # (the expert's review: his lots not read exactly in one part ("שתי עסקאות", one open): all or nothing to the end,
+        #  the bitcoin exit beside it not done either; the message urgent and listed, never a quiet mail)
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)  # (one Nasdaq lot of his)
+            s = A.mentor.receive("נסדק יש לסגור שתי עסקאות ראשונות\nביטקוין יש לסגור", "Raz Gamliel", now=t0 + 200, run=False)
+            self.assertEqual((s["status"], s.get("kids")), ("unclear", None))
+            self.assertTrue(s["why"].startswith("פיצול: NASDAQ"))
+            self.assertFalse([k for k in A.mentor._state()["signals"] if k.startswith(s["id"] + "~")])
+            self.assertTrue(A._get("mentor_mails")[-1]["urgent"])
+            self.assertIn(s["id"], [u["id"] for u in A._get("mentor_unclear", []) or []])
+            W._quiet(A, gw, n)
+
+    def test_switching_it_on_in_real_money_needs_the_owners_yes(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            A.set_settings({"mentor_multi_live": False})
+            s = A.settings()
+            s["ibkr_mode"] = "live"
+            A._set("settings", s) if hasattr(A, "_set") else None
+            if A.settings().get("ibkr_mode") == "live":
+                with self.assertRaises(ValueError):
+                    A.set_settings({"mentor_multi_live": True})
+                A.set_settings({"mentor_multi_live": True, "confirm_live": True})
+                self.assertIs(A.settings()["mentor_multi_live"], True)
+
+    CHAOS_MAIL = (  # (1.589's chaos review of the live split: each traded what he didn't mean before its fixes; now mailed)
+        "נסדק יש לסגור. זהב נראה טוב נישאר איתו, ביטקוין גם @everyone", "נסדק יש לסגור. זהב גם בסדר",
+        "זהב יש לסגור. נסדק גם נראה חלש אבל נשאר", "זהב יש לסגור. ביטקוין גם קרוב לשם",
+        "יש לסגור הכל למעט זהב: נסדק וביטקוין החוצה", "יש לסגור הכל פרט לזהב: נסדק וביטקוין החוצה",
+        "זהב יש לסגור\nביטקוין אסור לסגור עכשיו", "נסדק יש לסגור\nביטקוין מוקדם מדי לסגור",
+        "נסדק יש לסגור\nביטקוין אין סיבה לממש עדיין", "זהב יש לסגור\nנסדק נממש מחר", "נסדק וביטקוין נצמצם בקרוב",
+        "זהב יש לסגור\nביטקוין אולי נצמצם בהמשך", "נסדק יש לסגור\nבזהב שווה לשקול לצמצם",
+        "נסדק יש לסגור\nזהב חותך את הממוצע, נעקוב", "נסדק וביטקוין יש לממש קצת",
+        "תזכורת: נסדק וביטקוין יש לממש שליש מכל עסקה פתוחה", "כמו שכתבתי בבוקר: זהב החוצה, נסדק החוצה",
+        "נסדק יש לממש חצי מחר בפתיחה\nביטקוין יש לסגור", "זהב ונסדק מה שמחוץ לכסף לסגור @everyone",
+        "זהב ונסדק יש לממש חצי מכל עסקה שבתוך הכסף @everyone", "נסדק יש לסגור. זהב בשבירה של 3700 החוצה @everyone",
+        "נסדק יש לסגור את העסקה מ 21500\nביטקוין יש לסגור @everyone",
+        "זהב יש לסגור את העסקה שנכנסה בלימיט\nנסדק יש לממש חצי @everyone", "זהב ונסדק יש לסגור את ההוספות @everyone",
+        "זהב ונסדק סטופ לכניסה בעסקאות שבכסף @everyone",
+        # (its second pass: his comments with words no list of refusals had: only his plain orders' words go live)
+        "נסדק יש לסגור\nזהב קפץ החוצה מהטווח 🔥", "נסדק יש לסגור\nזהב פרץ החוצה מהמשולש",
+        "נסדק יש לסגור\nזהב הבנקים סגרו פוזיציות", "נסדק וביטקוין יש לממש שליש מכל עסקה פתוחה, מזכיר למי שפספס",
+        "נסדק וביטקוין יש לממש שליש מכל עסקה פתוחה (חוזר על ההודעה מהבוקר)",
+        "נסדק וביטקוין יש לממש חצי - פורסם גם בלייב", "נסדק יש לסגור\nביטקוין כשיגיע ליעד יש לממש חצי",
+        "נסדק וביטקוין יש לממש חצי בערב", "נסדק וביטקוין יש לממש חצי בסוף היום", "נסדק וביטקוין יש לממש חצי בשבוע הבא",
+        "נסדק וביטקוין יש לממש חצי מאוחר יותר", "נסדק וביטקוין יש לממש חצי באזור היעד",
+        "נסדק וביטקוין יש לממש חצי לשיקולכם", "נסדק וביטקוין מי שמרגיש יש לממש חצי",
+        "נסדק וביטקוין יש לממש חצי מה דעתכם", "נסדק וביטקוין אצלי מממשים חצי, כל אחד לפי התיק שלו")
+    CHAOS_SPLIT = (  # (and his plain orders, still split as he means)
+        ("זהב, נסדק וביטקוין החוצה @everyone 🚨", ["GOLD", "NASDAQ", "BTC"]),
+        ("זהב נסדק וביטקוין יש לממש שליש מכל עסקה פתוחה 💪", ["GOLD", "NASDAQ", "BTC"]),
+        ("נסדק וביטקוין יש לממש 10% @everyone", ["NASDAQ", "BTC"]), ("נסדק יש לסגור\nביטקוין עוד לא לממש @everyone", ["NASDAQ"]),
+        ("זהב יש לסגור\nנסדק אין צורך לסגור עדיין @everyone", ["GOLD"]),
+        ("לונגים זהב נסדק החוצה. נמתין עם השאר @everyone", ["GOLD", "NASDAQ"]),
+        ("נסדק יש לסגור. זהב נראה טוב נישאר איתו @everyone", ["NASDAQ"]), (MSG, ["NASDAQ", "BTC"]))
+
+    def test_the_chaos_review_what_he_doesnt_mean_is_mailed(self):
+        from polybot.mentor import Mentor, parse
+        M = Mentor.__new__(Mentor)
+        for t in self.CHAOS_MAIL:
+            self.assertIsNone(M._split(t, parse(t), {}), t)
+        for t, syms in self.CHAOS_SPLIT:
+            w = M._split(t, parse(t), {})
+            self.assertEqual([d["sym"] for d in (w or {}).get("do", [])], syms, t)
+
+    def test_his_typos_and_english_names_are_split_too(self):
+        from polybot.mentor_multi import mentions, would
+        self.assertEqual([m[2] for m in mentions("ביטקןין ונסדק")], ["BTC", "NASDAQ"])
+        self.assertEqual([m[2] for m in mentions("BITCOIN ונסדק")], ["BTC", "NASDAQ"])
+        for t, syms in (("ביטקןין יש לממש שליש\nנסדק יש לממש שליש", ["BTC", "NASDAQ"]),
+                        ("BITCOIN ונסדק יש לסגור", ["BTC", "NASDAQ"]), ("נסדק וביטקןין יש לסגור", ["NASDAQ", "BTC"])):
+            self.assertEqual([d["sym"] for d in would(t)["do"]], syms, t)
+
+
 class Mentor1588Test(unittest.TestCase):
     """(1.588, the owner 16.12.2026) His 19:53 and 19:54 messages, clear to a person, read as no asset: bitcoin in English
     letters, and "ביטקןין" (one letter wrong). Now both his; a common word one letter from a name is not."""
@@ -22486,6 +22673,7 @@ class Mentor1527ChaosTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             A, gw, t0 = self._world(tmp)
             n = self._two(A, gw, t0)
+            A.set_settings({"mentor_multi_live": False})  # (1.589: the splitter live has its own tests, Mentor1589Test)
             for i, text in enumerate(("נסדק ממשיכים להחזיק\nזהב יש לסגור", "נסדק חזק היום\nזהב החוצה",
                                       "נסדק מעולה\nזהב לחתוך בחצי", "נסדק נראה חזק היום\nזהב:\nיש לסגור")):
                 s = self._run(A, text, t0 + 200 + i)
@@ -22930,7 +23118,9 @@ class Mentor1530Test(unittest.TestCase):
                 risky.append((c["text"], r))
             exact += ok
         self.assertEqual(risky, [])
-        self.assertGreaterEqual(exact, 80)  # (85 of 127 at 1.530; the rest mailed, never more than he meant)
+        # (85 of 127 at 1.530; 1.589's chaos review of the live split made it stricter (a level, a lot by its price, a
+        #  reduce with no size, a word of later / maybe / the winners: mailed): fewer exact, never more than he meant)
+        self.assertGreaterEqual(exact, 65)  # (69 at 1.589: its own words only, the rest mailed)
         # (the severe ones of the chaos review: what he keeps, never closed; sides each to its own; his report: mailed)
         for i in (4, 5, 35, 36, 24, 25, 10, 26, 27, 42, 43, 45, 48, 52, 53):
             self.assertEqual(would(self.CASES["chaos"][i]["text"])["do"], [], i)
@@ -22950,6 +23140,7 @@ class Mentor1530Test(unittest.TestCase):
             v = A.mentor.view()["multi"]
             self.assertEqual((v["messages"], v["rows"][0]["id"], v["rows"][0]["said"]),
                              (1, TONIGHT["id"], "סוגר GOLD לונג · סוגר NASDAQ לונג"))  # (tonight's: its first case)
+            A.set_settings({"mentor_multi_live": False})  # (1.589: switched off, the shadow as it was)
             s = self._run(A, "זהב ונסדק יש לסגור", t0 + 200)
             self.assertEqual(s["status"], "unclear")
             self._quiet(A, gw, n)  # (the live path: only mailed)

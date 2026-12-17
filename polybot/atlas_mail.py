@@ -734,7 +734,7 @@ class AtlasMail:
         ST = {"unclear": "❓ לא הובן", "go": "📤 נשלח לביצוע", "armed": "⏳ ממתין למחיר", "waiting": "🟡 ממתין לאישורך", "unsupported": "🚧 עוד לא נתמך",
               "off": "כבוי בהגדרות", "info": "ℹ️ מידע (לא טרייד)", "done": "✅ בוצע", "error": "⚠️ תקלה",
               "running": "⚙️ מבוצע אוטומטית", "relay": "", "skipped": "⏭️ לא בוצע", "queued": "🌙 בתור לפתיחת המסחר", "expired": "⌛ פג תוקף",
-              "sent": "📤 נשלח לביצוע"}
+              "sent": "📤 נשלח לביצוע", "split": "✂️ פוצל לפי נכס"}
         cards = []
         for m in msgs:
             when = dt.datetime.fromtimestamp(m["ts"], tz).strftime("%H:%M")

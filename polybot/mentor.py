@@ -48,6 +48,7 @@ the queue honours the settings and lets go an entry older than 6 hours, past his
 """
 
 import base64
+import copy
 import datetime as dt
 import hashlib
 import hmac
@@ -1205,6 +1206,8 @@ class Mentor:
             if p.get("underlying") in PROXIES and p.get("symbol") == PROXIES[p["underlying"]][0]:
                 # (1.579: gold in GLD while a lot of his is still in it, else GDX)
                 p["symbol"] = self.etf_of(p["underlying"], None, S.get("ibkr_mode", "paper"), st)
+            kids = self._split(text, p, S)  # (1.589: several instruments, each with its own clear words: or None)
+            acts = []  # (1.589: the signals of a split message, each on its way as one of its own)
             # (a proxy's message is remembered by its underlying: his next line's price is bitcoin's, not BITX's)
             msg = {"id": msg_id, "h": h, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
                    "symbol": p.get("underlying") or p.get("symbol")}
@@ -1220,94 +1223,89 @@ class Mentor:
             elif p["kind"] == "info":
                 if p.get("note") == "not_caught":
                     self._not_caught(st, sig, now, ctx)
-            elif p["kind"] == "unclear":
-                # (1.528, the owner: "להסיר את הידוק הסטופ ורק לשלוח מייל": nothing is done, only the urgent mail)
-                sig.update(status="unclear", why=p.get("review") or "לא ברור מה לעשות")
-            elif p["asset"] == "future":
-                sig.update(status="unsupported", why="חוזה בלי קרן: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין, "
-                           "אתריום, נאסד\"ק, S&P, דאו, ראסל ונפט כן, דרך ה-ETF)")
-            elif p["kind"] == "cancel":  # (1.510: whatever the settings; it only ever takes off)
-                sig.update(self._cancel(st, sig, now, S))
-            elif p["kind"] == "move_trigger":
-                sig.update(self._move_trigger(st, sig, now))
-            elif p["kind"] in ("exit", "reduce") and not p["trigger"] and self._pick(st, sig, now):
-                pass  # (his named lots: none open in his book, or not sent yet (cancelled here): said in sig)
-            elif not S.get("mentor_on", True):
-                sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות")
-            elif (p["kind"] == "enter" or (p["kind"] == "flip" and not p.get("close_only"))) and not S.get("mentor_auto", True):
-                # (the owner's own setting, "באישור שלי": his entries wait for him; exits and stops go by themselves)
-                sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך")
-            elif p["kind"] == "stop" and self._named_lots(st["signals"], sig, now)[1]:
-                # (1.532: the lots it names not read exactly (N said, another number open; one named, more fit): mailed)
-                why = self._named_lots(st["signals"], sig, now)[1]
-                sig.update(status="unclear", why=why, review=why)
-            elif p["kind"] == "stop":
-                # (1.522 / 1.527, the owner: "fix or raise the stop when he writes it", automatic, at IBKR too; a side not
-                #  said is the loss side (his next "STOPים לכניסה" is a tightening), and only ever closer)
-                sig.update(status="running", why="הזזת סטופ: אוטומטית", started=now, auto_move=True)
-            elif p["kind"] == "tp":
-                sig.update(status="running", why="היעד שלו: אוטומטית", started=now, auto_tp=True)
-            elif p["trigger"] and p["kind"] in ("enter", "flip"):
-                # (1.527: a trigger, a limit, "מעל / פריצה": armed, never at the market; off at his trading day's end (17:00
-                #  New York, the futures' daily close) or at his "לא נתפס")
-                sig.update(status="armed", expires=self.day_end(now))
-            elif p["trigger"] and p["kind"] in ("exit", "reduce"):
-                # ("XLAB מתחת 3.8 אסגור": his exit at his price, as before; 1.527, the chaos review: off at his trading
-                #  day's end too, as his pending entries)
-                sig.update(status="armed", expires=self.day_end(now))
-            elif self.session(now) == "closed":
-                sig.update(status="queued", why=self.QUEUED)
+            elif kids:
+                # (1.589, the owner 17.12.2026: "נסדק יש לממש שליש מכל עסקה פתוחה / ביטקוין יש לממש שליש מכל עסקה פתוחה" was
+                #  "clear, no reason not to handle it": the splitter's all-or-nothing reading, live. Each instrument a signal
+                #  of its own (its own words, the same path as a message naming it alone); this one keeps them together)
+                from .mentor_multi import describe as multi_describe
+                # (the review: all or nothing to the end. A dry run first, on a copy of his book: one part not understood
+                #  (his lots not read exactly: "2 עסקאות", one open) and none of the message is done, all of it mailed)
+                trial = self._kids(copy.deepcopy(st), kids, now, S, msg_id, text, author)
+                bad = [x for x in trial if x["status"] == "unclear"]
+                if bad:
+                    why = "פיצול: " + " · ".join(f"{x.get('underlying') or x.get('symbol')}: {x.get('why') or 'לא הובן'}" for x in bad)
+                    sig.update(status="unclear", why=why, review=why)
+                else:
+                    sig.update(kind="multi", symbol=None, status="split", why=None, what=multi_describe(kids), kids=[])
+                    for kid in self._kids(st, kids, now, S, msg_id, text, author):
+                        st["signals"][kid["id"]] = kid
+                        sig["kids"].append(kid["id"])
+                        acts.append(kid)
             else:
-                sig.update(status="go")
-            if p["kind"] == "flip" and sig["status"] != "ignored":
-                self._flip_mark(st, sig, now)
-            if sig.get("symbol") and sig["status"] not in ("info", "ignored", "unsupported"):
-                sig["ref"] = self._ref_now(sig, now)
-            if sig.get("symbol") and p["kind"] == "enter" and sig["status"] != "ignored":
-                self._supersede(st, sig, now)
+                self._route(st, sig, p, now, S)
+            if sig["status"] == "split":
+                msg.update(kind="multi", symbol=", ".join(p.get("symbols") or []) or None)
+            # (1.589, the review: a backstop to the dry run above: a part not understood after all is mailed at once, as
+            #  one not understood, and listed)
+            odd = [x for x in acts if x["status"] == "unclear"]
+            if odd:
+                sig["why"] = " · ".join(f"{x.get('underlying') or x.get('symbol')}: {x.get('why') or 'לא הובן'}" for x in odd)
             st["signals"][msg_id] = sig
             self._save(st)
-            if sig["status"] == "unclear":  # (1.527: the list of what wasn't understood, his text as he wrote it)
+            if sig["status"] == "unclear" or odd:  # (1.527: the list of what wasn't understood, his text as he wrote it)
                 U = self.a._get("mentor_unclear", []) or []
                 U.append({"id": msg_id, "ts": now, "text": text[:2000], "why": sig.get("why"), "symbol": sig.get("symbol"),
                           "tighten": bool(sig.get("tighten"))})
                 self.a._set("mentor_unclear", U[-200:])
-                try:  # (1.530: what the splitter WOULD do with it, kept for the owner's label: never an order)
-                    self.multi.observe(msg_id, text, now)
-                except Exception as e:
-                    log.warning("mentor multi: %s", e)
+                if not odd:
+                    try:  # (1.530: what the splitter WOULD do with it, kept for the owner's label: never an order)
+                        self.multi.observe(msg_id, text, now)
+                    except Exception as e:
+                        log.warning("mentor multi: %s", e)
+        split = sig["status"] == "split"
+        if split:  # (1.589: the splitter's record keeps it too, for its card)
+            try:
+                self.multi.observe(msg_id, text, now)
+            except Exception as e:
+                log.warning("mentor multi: %s", e)
+        name = sig.get("symbol") or (", ".join(PROXY_NAMES.get(x, x) for x in sig.get("symbols") or []) if split else None)
         if sig["status"] != "ignored":  # (a mail of it, by Atlas' mail settings: the owner, 02.11.2026)
             try:
                 with self.a.mentor_mail_lock:
                     q = self.a._get("mentor_mails", []) or []
-                    q.append({"ts": now, "text": text[:2000], "author": author, "symbol": sig.get("symbol"),
-                              "status": sig["status"], "what": sig.get("what"), "why": sig.get("why"), "id": msg_id,
+                    # (1.589: a split one waits as one sent to be done while any of its own is, then goes with all of theirs)
+                    stat = ("go" if any(x["status"] in ("go", "running") for x in acts) else "split") if split else sig["status"]
+                    q.append({"ts": now, "text": text[:2000], "author": author, "symbol": name,
+                              "status": stat, "what": sig.get("what"), "why": sig.get("why"), "id": msg_id,
                               # (1.512, the owner: "every mail that needs my decision: approve / decline buttons in it")
                               "choices": self.choices(sig) if sig["status"] == "waiting" else None,
-                              "urgent": sig["status"] == "unclear"})  # (1.527: "❓ לא הובן" goes at once)
+                              "urgent": sig["status"] == "unclear" or bool(odd)})  # (1.527: "❓ לא הובן" goes at once)
                     self.a._set("mentor_mails", q[-50:])
             except Exception as e:
                 log.warning("mentor mail queue: %s", e)
         if sig["status"] not in ("info", "ignored"):
-            self.a.note("mentor", f"🎓 המנטור: {sig.get('symbol') or ''}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
-        if sig["status"] == "go" and run:
-            threading.Thread(target=self.execute, args=(msg_id,), daemon=True, name="mentor-go").start()
-        if sig.get("auto_move") and sig["status"] == "running":
-            signals = dict(self._state()["signals"])
-            if run:
-                threading.Thread(target=self._run_move, args=(msg_id, sig, signals, None, now), daemon=True,
-                                 name="mentor-stop").start()
-        if sig.get("auto_tp") and sig["status"] == "running" and run:
-            threading.Thread(target=self._run_tp, args=(msg_id, sig, now), daemon=True, name="mentor-tp").start()
-        if sig.get("tighten") and run:
-            threading.Thread(target=self._run_tighten, args=(msg_id, sig, now), daemon=True, name="mentor-tighten").start()
-        if sig["status"] != "ignored" and getattr(self, "book", None) is not None:
-            # (1.527, stage 2: the mirror book's reading of it, in the shadow: never an order. The chaos review: after the
-            #  order's threads are on their way (its first seeding replays every message kept), never before them)
-            try:
-                self.book.observe(dict(sig), now)
-            except Exception as e:
-                log.warning("mentor book: %s", e)
+            self.a.note("mentor", f"🎓 המנטור: {name or ''}", f"{sig['what']}" + (f" · {sig['why']}" if sig.get("why") else ""), now=now)
+        for x in acts or [sig]:  # (1.589: a split message's own signals, each as a message naming it alone)
+            xid = x["id"]
+            if x["status"] == "go" and run:
+                threading.Thread(target=self.execute, args=(xid,), daemon=True, name="mentor-go").start()
+            if x.get("auto_move") and x["status"] == "running":
+                signals = dict(self._state()["signals"])
+                if run:
+                    threading.Thread(target=self._run_move, args=(xid, x, signals, None, now), daemon=True,
+                                     name="mentor-stop").start()
+            if x.get("auto_tp") and x["status"] == "running" and run:
+                threading.Thread(target=self._run_tp, args=(xid, x, now), daemon=True, name="mentor-tp").start()
+            if x.get("tighten") and run:
+                threading.Thread(target=self._run_tighten, args=(xid, x, now), daemon=True, name="mentor-tighten").start()
+        for x in acts or [sig]:
+            if x["status"] != "ignored" and getattr(self, "book", None) is not None:
+                # (1.527, stage 2: the mirror book's reading of it, in the shadow: never an order. The chaos review: after the
+                #  order's threads are on their way (its first seeding replays every message kept), never before them)
+                try:
+                    self.book.observe(dict(x), now)
+                except Exception as e:
+                    log.warning("mentor book: %s", e)
         # (1.517, the owner's yes 06.12.2026: a video he links is kept for the tab's "his plan" card, INFORMATION only:
         #  after the order's thread is on its way, in memory (its own thread stores it); nothing of it ever comes back
         #  into a message's reading or any order)
@@ -1317,6 +1315,92 @@ class Mentor:
             except Exception as e:
                 log.warning("mentor videos queue: %s", e)
         return sig
+
+    def _split(self, text, p, S):
+        """(1.589, the owner 17.12.2026: "לבנות מיד את היכולת להבין 2 נכסים בהודעה אחת") A message parse() left not
+        understood for naming several instruments, read by the splitter (mentor_multi.would): its actions, each an exit /
+        a reduce / a stop / a cancel / a target / a trigger moved of one instrument in its own words, or None. All or
+        nothing: one red flag anywhere (an entry, a condition, an exclusion, his past, a question, both sides, a word that
+        binds to no instrument...) and the whole message is mailed as before. Never an entry."""
+        if not S.get("mentor_multi_live", True) or p.get("kind") != "unclear" or not p.get("symbols"):
+            return None
+        from .mentor_multi import EXEC, is_multi, would
+        try:
+            if not is_multi(text, p):
+                return None
+            w = would(text)
+        except Exception as e:
+            log.warning("mentor split: %s", e)
+            return None
+        if w["mail"] or not w["do"] or any(d["kind"] not in EXEC for d in w["do"]):
+            return None
+        for d in w["do"]:  # (each part read alone must say the same: its instrument, its kind)
+            q = parse(d["sub"])
+            if q["kind"] != d["kind"] or PROXY_ALIAS.get(q.get("underlying") or q.get("symbol"), q.get("underlying") or q.get("symbol")) != d["sym"]:
+                return None
+        return w
+
+    def _kids(self, st, w, now, S, msg_id, text, author):
+        """(1.589) A split message's signals, one an instrument, each in its own words, routed in st as one of its own."""
+        out = []
+        for i, d in enumerate(w["do"]):
+            q = parse(d["sub"])
+            if q.get("underlying") in PROXIES and q.get("symbol") == PROXIES[q["underlying"]][0]:
+                q["symbol"] = self.etf_of(q["underlying"], None, S.get("ibkr_mode", "paper"), st)
+            kid = {**q, "id": f"{msg_id}~{i + 1}", "ts": now, "text": text[:600], "what": describe(q), "status": "info",
+                   "why": None, "author": author, "parent": msg_id, "words": d["sub"][:300]}
+            self._route(st, kid, q, now, S)
+            out.append(kid)
+        return out
+
+    def _route(self, st, sig, p, now, S):
+        """A signal of his, understood, on its way: what the settings and the market's session make of it (sig updated in
+        place). (1.589: a message's own signal, or one instrument's of a message naming several)"""
+        if p["kind"] == "unclear":
+            # (1.528, the owner: "להסיר את הידוק הסטופ ורק לשלוח מייל": nothing is done, only the urgent mail)
+            sig.update(status="unclear", why=p.get("review") or "לא ברור מה לעשות")
+        elif p["asset"] == "future":
+            sig.update(status="unsupported", why="חוזה בלי קרן: עוד לא נכנסים אוטומטית (זהב, כסף, ביטקוין, "
+                       "אתריום, נאסד\"ק, S&P, דאו, ראסל ונפט כן, דרך ה-ETF)")
+        elif p["kind"] == "cancel":  # (1.510: whatever the settings; it only ever takes off)
+            sig.update(self._cancel(st, sig, now, S))
+        elif p["kind"] == "move_trigger":
+            sig.update(self._move_trigger(st, sig, now))
+        elif p["kind"] in ("exit", "reduce") and not p["trigger"] and self._pick(st, sig, now):
+            pass  # (his named lots: none open in his book, or not sent yet (cancelled here): said in sig)
+        elif not S.get("mentor_on", True):
+            sig.update(status="off", why="המסחר לפי המנטור כבוי בהגדרות")
+        elif (p["kind"] == "enter" or (p["kind"] == "flip" and not p.get("close_only"))) and not S.get("mentor_auto", True):
+            # (the owner's own setting, "באישור שלי": his entries wait for him; exits and stops go by themselves)
+            sig.update(status="waiting", why="מצב 'באישור שלי': ממתין לאישור שלך")
+        elif p["kind"] == "stop" and self._named_lots(st["signals"], sig, now)[1]:
+            # (1.532: the lots it names not read exactly (N said, another number open; one named, more fit): mailed)
+            why = self._named_lots(st["signals"], sig, now)[1]
+            sig.update(status="unclear", why=why, review=why)
+        elif p["kind"] == "stop":
+            # (1.522 / 1.527, the owner: "fix or raise the stop when he writes it", automatic, at IBKR too; a side not
+            #  said is the loss side (his next "STOPים לכניסה" is a tightening), and only ever closer)
+            sig.update(status="running", why="הזזת סטופ: אוטומטית", started=now, auto_move=True)
+        elif p["kind"] == "tp":
+            sig.update(status="running", why="היעד שלו: אוטומטית", started=now, auto_tp=True)
+        elif p["trigger"] and p["kind"] in ("enter", "flip"):
+            # (1.527: a trigger, a limit, "מעל / פריצה": armed, never at the market; off at his trading day's end (17:00
+            #  New York, the futures' daily close) or at his "לא נתפס")
+            sig.update(status="armed", expires=self.day_end(now))
+        elif p["trigger"] and p["kind"] in ("exit", "reduce"):
+            # ("XLAB מתחת 3.8 אסגור": his exit at his price, as before; 1.527, the chaos review: off at his trading
+            #  day's end too, as his pending entries)
+            sig.update(status="armed", expires=self.day_end(now))
+        elif self.session(now) == "closed":
+            sig.update(status="queued", why=self.QUEUED)
+        else:
+            sig.update(status="go")
+        if p["kind"] == "flip" and sig["status"] != "ignored":
+            self._flip_mark(st, sig, now)
+        if sig.get("symbol") and sig["status"] not in ("info", "ignored", "unsupported"):
+            sig["ref"] = self._ref_now(sig, now)
+        if sig.get("symbol") and p["kind"] == "enter" and sig["status"] != "ignored":
+            self._supersede(st, sig, now)
 
     NUMBERS = ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct")
 
@@ -1364,6 +1448,13 @@ class Mentor:
             return None, ""
         st, r, k = sig.get("status"), sig.get("result") or {}, sig.get("kind")
         side = lambda s: "שורט" if s == "short" else "לונג"
+        if st == "split":  # (1.589: a message of several instruments: each one's, together)
+            res = [(self._state()["signals"].get(x) or {}) for x in sig.get("kids") or []]
+            res = [(PROXY_NAMES.get(x.get("underlying"), x.get("underlying") or x.get("symbol") or ""), *self.outcome(x["id"]))
+                   for x in res if x.get("id")]
+            sts = {x[1] for x in res}
+            agg = next((y for y in ("running", "go") if y in sts), None) or ("done" if sts == {"done"} else "split")
+            return agg, " | ".join(f"{n}: {o}" for n, _, o in res)
         if st in ("go", "running", "queued"):
             return st, ("עדיין בביצוע" if st != "queued" else self.QUEUED)
         if st == "armed":
