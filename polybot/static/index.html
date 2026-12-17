@@ -91,6 +91,11 @@ a.btn { text-decoration: none; display: inline-block; }
    Atlas' signals, its research, the market's page or the panel) */
 #a-dash.book-mentor #ad-quiet-card, #a-dash.book-mentor #ad-sigs-card, #a-dash.book-mentor #ad-lane-live-card,
 #a-dash.book-mentor .ad-not-mentor { display: none !important; }
+#a-dash:not(.book-mentor) .ad-only-mentor { display: none !important; }
+.mn-img-top { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.mn-img-btn { font-size: 17px; padding: 12px 20px; font-weight: 800; }
+.mn-img-msg { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+.mn-img-msg textarea { width: 100%; min-height: 70px; margin-top: 6px; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); box-sizing: border-box; }
 /* (1.492; the owner, 01.12.2026: an "i" at the tile's top left; on hover, the day's every reward and fill, from 01:00) */
 .card.has-i { position: relative; }
 .tile-i { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line);
@@ -2163,6 +2168,12 @@ html.atlas-on .tk-fab { display: block; }
         <button data-book="manual" role="tab">✋ ידני <span class="atab-n hidden" id="a-book-n-manual"></span></button></div>
       <div class="a-strip" id="ad-today" style="margin-bottom:10px"></div>
       <div class="a-strip" id="ad-strip" style="margin-bottom:12px"></div>
+      <!-- (1.590, the owner 17.12.2026: "a prominent button at the top, under the summary cards, in the trade tab's mentor":
+           a screenshot of his messages read into their text; each sent only by the owner's click) -->
+      <div class="card section ad-only-mentor" id="mn-img-card"><div class="mn-img-top">
+        <button class="btn primary mn-img-btn" id="mn-img-pick">📸 העלה צילום של הודעה של המנטור</button>
+        <small class="muted">או הדבק כאן תמונה (Ctrl+V). המערכת קוראת את ההודעות ומראה מה היא מבינה מכל אחת. שום דבר לא נשלח בלי הלחיצה שלך.</small></div>
+        <input type="file" id="mn-img-file" accept="image/*" hidden><div id="mn-img-out"></div></div>
       <details class="card section" id="ad-quiet-card"><summary><b>🔎 למה אין טריידים חדשים?</b> <small class="muted" id="ad-quiet-sum"></small></summary><div id="ad-quiet" style="margin-top:8px"></div></details>
       <div class="card section hidden" id="ad-sigs-card"><h2>📡 איתותים בדרך לכסף אמיתי <small class="muted" id="ad-sigs-n" style="font-weight:500;font-size:13px"></small></h2><div class="table-wrap" id="ad-sigs"></div></div>
       <div class="card section"><h2>🟢 בפנים עכשיו <small class="muted" id="ad-open-n" style="font-weight:500;font-size:13px"></small></h2><div class="table-wrap" id="ad-open"></div></div>
@@ -7129,6 +7140,80 @@ document.addEventListener("click", async (e) => {
     if (r) { toast(`🎓 ${r.what}`); $("mn-text").value = ""; setHtml($("mn-dry-out"), ""); loadAtlas(); }
   }
 });
+// ---- 📸 (1.590) a screenshot of the mentor's messages: read on the server, shown, each sent by the owner's click ----
+function mnImgShrink(file) {
+  return new Promise((ok, bad) => {
+    const r = new FileReader();
+    r.onerror = () => bad(new Error("read"));
+    r.onload = () => {
+      const img = new Image();
+      img.onerror = () => bad(new Error("image"));
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL("image/jpeg", 0.88));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+async function mnImgRead(file) {
+  if (!file || !/^image\//.test(file.type || "")) { toast("❌ רק תמונה", "bad"); return; }
+  const out = $("mn-img-out"), btn = $("mn-img-pick");
+  btn.disabled = true; setHtml(out, '<p class="muted" style="margin:10px 0 0">⏳ קורא את התמונה… (עד חצי דקה)</p>');
+  try {
+    const image = await mnImgShrink(file);
+    const r = await post("/api/atlas/mentor/image", { image });
+    if (!r) { setHtml(out, ""); return; }
+    const M = r.messages || [];
+    if (!M.length) { setHtml(out, '<p class="muted" style="margin:10px 0 0">לא זוהו הודעות בתמונה.</p>'); return; }
+    setHtml(out, M.map((m, i) => `<div class="mn-img-msg" data-mn-img="${i}"><small class="muted">${esc(m.author || "בלי שם")}${m.time ? ` · ${esc(m.time)}` : ""}</small>
+      <textarea dir="auto" aria-label="ההודעה כפי שנקראה">${esc(m.text)}</textarea>
+      <div class="help mn-img-what" style="margin:4px 0 0"><b>המערכת מבינה:</b> ${esc(m.what || "")}</div>
+      <div class="eq-actions" style="justify-content:flex-start"><button class="btn" data-mn-img-dry>🔎 מה המערכת מבינה?</button><button class="btn primary" data-mn-img-send>📤 שלח כאיתות</button></div></div>`).join("")
+      + '<p class="help" style="margin:8px 0 0">אפשר לתקן מילה שנקראה לא נכון לפני השליחה. כל הודעה נשלחת לבד, כמו הודעה שהגיעה מהדיסקורד.</p>');
+  } catch (e) {
+    toast("❌ התמונה לא נקראה", "bad"); setHtml(out, "");
+  } finally { btn.disabled = false; }
+}
+document.addEventListener("click", async (e) => {
+  if (e.target.closest("#mn-img-pick")) { $("mn-img-file").click(); return; }
+  const box = e.target.closest("[data-mn-img]");
+  if (!box) return;
+  const text = box.querySelector("textarea").value.trim();
+  if (!text) return;
+  if (e.target.closest("[data-mn-img-dry]")) {
+    const r = await post("/api/atlas/mentor/text", { text, dry: true });
+    if (r) setHtml(box.querySelector(".mn-img-what"), `<b>המערכת מבינה:</b> ${esc(r.what)}`);
+    return;
+  }
+  const sb = e.target.closest("[data-mn-img-send]");
+  if (!sb) return;
+  if (text.includes("[?]")) { toast("⚠️ יש מילה שלא נקראה ([?]): לתקן אותה לפי התמונה ואז לשלוח"); return; }
+  if (!(await confirmDialog("לשלוח כאיתות של המנטור?", `<div class="mn-text" dir="auto">${esc(text)}</div><p>המערכת תפעל לפיו כמו על הודעה שהגיעה מהדיסקורד${((atlas && atlas.settings) || {}).mentor_auto ? ", <b>מיד</b>" : ""}.</p>`, { okText: "כן, לשלוח" }))) return;
+  sb.disabled = true;
+  const r = await post("/api/atlas/mentor/text", { text });
+  if (r) { toast(`🎓 ${r.what || "נשלח"}`); box.remove(); loadAtlas(); } else sb.disabled = false;
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "mn-img-file") return;
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (f) mnImgRead(f);
+});
+document.addEventListener("paste", (e) => {
+  const d = $("a-dash");
+  if (!d || !d.classList.contains("book-mentor") || !d.offsetParent) return;
+  const a = document.activeElement;
+  if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) return;
+  const it = [...((e.clipboardData && e.clipboardData.items) || [])].find((x) => x.kind === "file" && /^image\//.test(x.type));
+  if (!it) return;
+  e.preventDefault();
+  mnImgRead(it.getAsFile());
+});
 // Its settings (in the connection's card): off / on approval / automatic, the stop when he gives none.
 let mnsDirty = false;
 function renderMentorSettings(A) {
@@ -9209,11 +9294,13 @@ function drbRender() {
       <label>תקציב = ההפסד המקסימלי ($)<br><input id="drb-budget" type="number" min="5" max="1000" step="5" value="${St.budget}" style="width:110px"></label>
       <label>לכל מטבע ומועד ($)<br><input id="drb-exp" type="number" min="1" max="500" step="1" value="${St.per_expiry}" style="width:90px"></label>
       <label>לכל שעת הכרעה, שני המטבעות ($)<br><input id="drb-hour" type="number" min="1" max="1000" step="1" value="${St.per_hour}" style="width:110px"></label>
+      <label><b>🎯 סגירה ברווח (% מהרווח המקסימלי)</b><br><input id="drb-take" type="number" min="0" max="99" step="1" value="${St.take_pct == null ? 85 : St.take_pct}" style="width:110px"></label>
       <button class="btn" data-drb-save>💾 שמור</button>
       <span class="muted">בארנק: <b>${D.cash == null ? "–" : usd(D.cash)}</b> פנויים${D.wallet ? "" : " (הארנק לא מחובר)"}</span></div>
     <p class="help" style="margin:10px 0 0">בכל אות חדש: קנייה מיידית במחיר האות בלבד (לעולם לא יקר יותר), בסכום שבחרת או במה שיש בספר אם יש פחות.
       <b>התקציב</b> הוא כל הכסף שהאסטרטגיה יכולה לשים: ההפסד שכבר מומש, ועוד כל מה שקנינו ועוד לא הוכרע. לכן זה גם ההפסד המקסימלי וגם הכסף הפנוי שצריך בארנק.
-      כשההפסד שמומש מגיע לתקציב, היא נעצרת לבד. חוזה שזכה נפדה לכסף אוטומטית. הרווח וההפסד כאן נפרדים מהמרקט מייקר.</p></div>`;
+      כשההפסד שמומש מגיע לתקציב, היא נעצרת לבד. חוזה שזכה נפדה לכסף אוטומטית. הרווח וההפסד כאן נפרדים מהמרקט מייקר.
+      <b>🎯 סגירה ברווח:</b> ${St.take_pct ? `כל פוזיציה נמכרת מיד (בדיקה כל 15 שניות) כשמכירת כל המניות עכשיו, אחרי העמלה, מחזירה את מה ששילמנו ועוד ${St.take_pct}% מהרווח המקסימלי שלה (כל מניה $1 בהכרעה, פחות מה ששילמנו). למשל: 10 מניות ב-$6, הרווח המקסימלי $4, ב-${St.take_pct}% נמכרות כשהן מביאות $${(6 + 4 * St.take_pct / 100).toFixed(2)}.` : "כבויה (0)."}</p></div>`;
   const tile = (l, v, sub, tone) => `<div class="card" style="padding:12px 14px"><div class="label">${l}</div><div class="value ${tone || ""}" style="font-size:20px;font-weight:800">${v}</div><div class="muted" style="font-size:12.5px">${sub || ""}</div></div>`;
   const real = !!St.live, since = St.first_live || null;
   const paperTiles = `${tile("אותות שעוד פתוחים", S.signals_open, "מחכים להכרעה (על הנייר)")}
@@ -9319,7 +9406,7 @@ document.addEventListener("click", async (e) => {
   if (!sv && !lv) return;
   e.preventDefault();
   const num = (id) => { const x = $(id); return x && x.value !== "" ? Number(x.value) : null; };
-  const body = { stake: num("drb-stake"), budget: num("drb-budget"), per_expiry: num("drb-exp"), per_hour: num("drb-hour") };
+  const body = { stake: num("drb-stake"), budget: num("drb-budget"), per_expiry: num("drb-exp"), per_hour: num("drb-hour"), take_pct: num("drb-take") };
   if (lv) {
     const on = lv.dataset.drbLive === "1";
     if (on) {

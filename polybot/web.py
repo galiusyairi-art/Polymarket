@@ -1157,7 +1157,8 @@ def make_handler(engine, password=None):
                     else:
                         num = lambda k: float(body[k]) if body.get(k) not in (None, "") else None
                         res = engine.papertests.deribit.set(live=body.get("live"), stake=num("stake"), budget=num("budget"),
-                                                            per_expiry=num("per_expiry"), per_hour=num("per_hour"))
+                                                            per_expiry=num("per_expiry"), per_hour=num("per_hour"),
+                                                            take_pct=num("take_pct"))
                     self._send(400 if "error" in res else 200, res)
                 elif self.route == "/api/deribit/sell":
                     # (1.558: one open real position sold now, by the owner's click in its row; the click is the confirmation)
@@ -1339,6 +1340,27 @@ def make_handler(engine, password=None):
                         self._send(200, {**p, "what": describe(p)})
                     else:
                         self._send(200, engine.atlas.mentor.receive(text, None, "paste"))
+                    return
+                elif self.route == "/api/atlas/mentor/image":
+                    # (1.590, the owner: a screenshot of his messages, read into their text; each shown with what the
+                    #  system understands, sent only by the owner's click through /api/atlas/mentor/text: never here)
+                    from . import mentor_image
+                    try:
+                        msgs = mentor_image.read(str(body.get("image") or ""))
+                    except ValueError as e:
+                        self._send(400, {"error": str(e)})
+                        return
+                    except Exception as e:
+                        self._send(502, {"error": f"קריאת התמונה נכשלה: {type(e).__name__}"})
+                        return
+                    gold = engine.atlas.settings().get("mentor_gold_off", True)
+                    try:
+                        M = engine.atlas.mentor
+                        with M.lock:
+                            ctx = M._one_open(M._state(), time.time())
+                    except Exception:
+                        ctx = None
+                    self._send(200, {"messages": mentor_image.preview(msgs, gold, ctx)})
                     return
                 elif self.route == "/api/atlas/mentor/video/paste":  # (1.517: a video's transcript the owner copied; information only)
                     self._send(200, engine.atlas.videos.paste(str(body.get("link") or ""), str(body.get("text") or "")))

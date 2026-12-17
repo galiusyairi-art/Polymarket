@@ -84,6 +84,19 @@ PROXY_ALIAS = {"BTCUSD": "BTC", "MBT": "BTC", "XAUUSD": "GOLD", "GC": "GOLD", "M
                "WTI": "OIL", "USOIL": "OIL"}
 # (1.579) A fund a proxy was traded through before, kept for the lots still in it: ETF -> (underlying, its Yahoo symbol, beta)
 PROXIES_OLD = {"GLD": ("GOLD", "GC=F", 1.0)}
+# (1.590, the owner 17.12.2026: "מעכשיו זהב מבוטל, לא נכנס לשום עסקה ולא שולח מייל. התעלמות מהזהב". His open gold he
+#  handles by hand: the bot never touches a gold record of the mentor's again, its stops included)
+OFF_INST = {"GOLD"}
+OFF_WHY = "הזהב מבוטל במנטור (הבעלים, 17.12.2026): לא נכנסים, לא יוצאים, לא שולחים מייל"
+
+
+def off(x):
+    """(1.590) Is this signal / parse / IBKR record of the mentor's about an instrument switched off (gold)? A message
+    naming several: only when every one is off."""
+    etf = {v[0]: u for u, v in PROXIES.items()} | {e: v[0] for e, v in PROXIES_OLD.items()}
+    names = set(x.get("symbols") or []) or ({(x.get("proxy") or {}).get("of"), x.get("underlying"), x.get("symbol")} - {None})
+    got = {etf.get(n) or PROXY_ALIAS.get(n, n) for n in names}
+    return bool(got) and got <= OFF_INST
 
 
 def proxy_of(etf):
@@ -445,6 +458,8 @@ PART_FRAC = (("שני שליש", 2 / 3), ("שלושה רבעים", 0.75), ("חצ
 CANDLE = re.compile(r"סגירת\s+נר\s*(?:של\s+)?(שעתי|שעה|יומי|יום|4 שעות|ארבע שעות|15 דקות|רבע שעה)?")
 ZONE = re.compile(r"באזור(?:\s+ה)?\s*(?:של\s*)?" + NUM + r"\s*[-–]\s*" + NUM)
 PULLBACK = re.compile(r"בתיקון\s+ל\s*-?\s*" + NUM)
+# (1.590, the chaos review: "נסדק מי שנכנס אתמול מחזיק" bought TQQQ: "מי שנכנס" is about the members, never his entry)
+WHO_IN = re.compile(r"(?<![א-ת])(?:ל?מי|כל\s+מי|אלה|אלו)\s+ש(?:עוד\s+|כבר\s+|לא\s+)?[א-ת]+")
 QUICK_IN = re.compile(r"אכנס|נכנסתי|נכנס|נכנסים|קניתי|קונה|אקנה|בפנים|כמות|הוספתי|מוסיף|אוסיף|הוספה|מחזיר|מחזק")
 
 
@@ -546,6 +561,142 @@ def _exit_cond(t, verbs):
     return None
 
 
+# (1.590, the owner 17.12.2026: "לא כרטיס צל, הכל לשרת כמו שצריך". The chaos review of 1.589 found his comments beside an
+#  exit's / a reduce's / a stop's verb read as his order of now: "ביטקוין אסור לסגור עכשיו" closed, "נסדק נממש מחר" sold
+#  half now, "בזהב שווה לשקול לצמצם" sold. Such words by the verb: not understood, mailed at once. The review of the fix:
+#  he often writes with no punctuation ("נסדק שורט יש לסגור נחכה לשבירה של נמוך"), so a word anywhere in the clause
+#  stopped 43 of 62 real orders: a window by the verb instead)
+_W = r"(?<![א-ת])[וש]?(?:%s)(?![א-ת])"
+# (right before the verb (its "יש" / "לא" with it), within three words: a prohibition, a maybe, for others, his doubt.
+#  Further back he describes the market ("אחרי ריצה יפה יש לממש חצי", "זהב עוד לא פרץ יש לסגור"): never counted)
+NN_BEFORE = re.compile(_W % (
+    r"אסור|מוקדם|אין\s+(?:סיבה|צורך|טעם)|לא\s+(?:צריך|חייבים|חובה|דחוף)|כש(?:י|נ|ה|ת)\S*|לכש(?!ל)\S*|אפשר|שווה|כדאי"
+    r"|אולי|לשיקול\S*|תלוי|נשקול|שוקל|שוקלים|לדעתי|חושב|חושבת|חושבים|נראה\s+לי|נחכה|נמתין|בהמשך(?!\s+ל)|לדוגמה|ייתכן|יתכן|שנצטרך|אחרת|היה\s+צריך|חבל\s+ש\S*"
+    r"|מי\s+ש(?:מעדיף|רוצה|מעוניין|מרגיש)|מחר|מחרתיים|בשבוע\s+הבא|מאוחר\s+יותר|הערב|הלילה|בערב|בלילה|בבוקר"
+    # (1.590, the expert review: "לא מומלץ לסגור", "אל תמהרו לסגור", "במקום לסגור", "תכף נממש", and a time before the
+    #  verb as after it: "בעוד שעה יש לסגור", "ב 16:00 יש לסגור", "בסוף היום נסגור")
+    r"|לא\s+(?:מומלץ|ממהרים|למהר|נמהר|כדאי)|אל\s+ת(?:מהרו|מהר|סגרו|סגור|ממשו|ממש|צמצמו|צמצם|זיזו)|במקום|תכף|תיכף|בעוד\s+(?:שעה|חצי|כמה|רבע|\d+)"
+    r"|בסוף\s+(?:היום|השבוע|המסחר)|סוף\s+השבוע|ביום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי)|עם\s+הפתיחה|בפתיחה|לקראת"
+    r"|בשעה(?!\s+טובה)|עוד\s+(?:שעה|יום|יומיים|רבע\s+שעה|חצי\s+שעה|כמה\s+(?:דקות|שעות|ימים))"
+    r"|כנראה|ת?היו\s+מוכנים|לא\s+הזמן|בדרך\s+כלל|חשבתי|פחות\s+לחוץ|לפני\s+ש") + r"|(?<![\d:])\d{1,2}:\d\d(?![\d:])")
+NN_NOTYET = re.compile(r"(?<!מי\sש)(?<!מי\s)(?<![א-ת])(?:עוד|עדיין)\s+לא\s*$")  # ("עוד לא לממש": right before the verb)
+# (after the verb, up to his next verb: a time, a maybe, "again", at his target: "יש לממש חצי מכל עסקה פתוחה מחר")
+NN_AFTER = re.compile(_W % (
+    r"מחר|מחרתיים|בהמשך(?!\s+ל)|בערב|הערב|בלילה|הלילה|בבוקר|בסוף\s+(?:היום|השבוע|המסחר)|סוף\s+השבוע|בשבוע\s+(?:הבא|הקרוב)"
+    r"|בימים\s+הקרובים|מאוחר\s+יותר|אחר\s+כך|אח\"כ|(?:לאחר|אחרי)(?!\s+(?:ה?ריצה|ה?עלייה|ה?ירידה|ה?זינוק|ה?ראלי|ה?תנועה|ה?רווח|שבוע))|תיכף|בקרוב|בפתיחה|עם\s+הפתיחה|בסגירה|בשעה(?!\s+טובה)"
+    r"|עוד\s+(?:שעה|יום|יומיים|רבע\s+שעה|חצי\s+שעה|כמה\s+(?:דקות|שעות|ימים))"
+    r"|בעוד\s+(?:שעה|חצי|כמה|רבע|\d+)|ביום\s+(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|א|ב|ג|ד|ה|ו)|כש(?!ל)\S+|לכש\S+|אולי"
+    r"|ביעד|ליעד|בתרחיש") + r"|(?<![\d:])\d{1,2}:\d\d(?![\d:])")
+NN_NEXT = re.compile(r"^[וש]?(?:יש|ל(?:סגור|ממש|צמצם|הפחית|העביר|עדכן|הזיז|חכות|המתין|קחת|היכנס|הכניס|הוסיף|שים|הדק)"
+                     r"|נ(?:סגור|ממש|צמצם|פחית|עביר|עדכן|זיז|חכה|מתין|יקח|קח|כנס|יכנס|וסיף|חזור|בדוק|משיך|ראה|פרסם)"
+                     r"|א(?:פרסם|עדכן|חזור|כתוב|שלח)|יפורסם|יפורסמו|יעודכן|חוזרים|ממשיכים|מחכים|ממתינים)$")  # (his next verb: the window ends there)
+# (the market's move read as a verb: "קפץ החוצה", "פרץ החוצה"; "הבנקים סגרו"; "וסוגר חלש")
+NN_MKT = re.compile(r"^(?:קפץ|פרץ|פורץ|יצא|יוצא|נשבר|שובר|שבר|נפל|ירד|עלה)$")
+NN_CANDLE = re.compile(r"^(?:חלש|חזק|נמוך|גבוה|מעל|מתחת|ירוק|אדום|ב?ירידה|בעלייה)$")
+# (his sentence: for each to decide, optional)
+NN_OTHERS = re.compile(r"(?<![א-ת])(?:לשיקול\S*|מה\s+דעתכם|לפי\s+שיקול\S*|כל\s+אחד\s+לפי|כל\s+אחד\s+ו|לא\s+חובה|רשות|אופציונל\S*|לבחירת\S*"
+                       r"|אבל\s+לא\s+(?:עכשיו|כרגע))(?![א-ת])")
+# (his report: "כבר מימשנו", "כבר סגרנו", a stop "כבר עודכן")
+NN_REPORT = re.compile(r"(?<![א-ת])(?:כבר\s+(?:מימשנו|סגרנו|צמצמנו|הפחתנו|עדכנו|הזזנו|העברנו|יצאנו|עודכן|הועבר)"
+                       r"|(?:מימשנו|סגרנו|צמצמנו|הפחתנו|עדכנו|הזזנו|העברנו|יצאנו|עודכן|הועבר)\s+כבר)(?![א-ת])")
+# (a reminder / a repeat of a reduce sells another slice: in its sentence)
+REPEAT = re.compile(r"(?<![א-ת])[וש]?מזכיר(?:ה|ים)?(?![א-ת])(?!\s+ש)|" + _W % (r"תזכורת|חוזר\s+על|חוזרים\s+על|פורסם|פספס\S*|כמו\s+שכתבתי|כפי\s+שכתבתי"
+                          r"|כתבתי|שנכתב|הקודמת") + r"|(?<![א-ת])ל?מי\s+ש(?:עוד|עדיין)\s+לא(?![א-ת])")
+VAGUE = re.compile(r"(?<![א-ת])(?:קצת|חלק|יחידה|משהו|מעט)(?![א-ת])")  # (a reduce of "a little": never half by default)
+PERMIT = re.compile(r"(?<![א-ת])(?:ו?אם|במידה\s*ו?)\s+(?:תרצו|תרצה|רוצים|בא\s+לכם|מתאים\s+לכם|אתם\s+רוצים)[^\n.,;!?]*")
+NN_NOW = re.compile(r"(?<![א-ת])(?:עכשיו|כרגע|מיד|מיידי|מיידית)(?![א-ת])")
+NN_EVENT = re.compile(r"^(?:יש|נתון|נתונים|דוח|דו\"ח|הודעה|נאום|החלטה|ריבית|מגיע|מגיעה)$")  # ("תיכף נתון": the time is the data's)
+NN_SHOW = re.compile(r"^(?:מראה|מראים|עולה|יורד|שובר|פורץ|נוגע|בודק|מגיע|חוזר|מתקן|עלה|ירד)$")  # ("שוב מראה כוח")
+NOUN_V = re.compile(r"^[וה]?(?:מימוש|סגירה|סגירת|צמצום|הפחתה|יציאה)$")
+
+
+def _not_now(t, verbs, repeat=False, stop=False):
+    """(1.590) Not his order of now: why, or None. A prohibition / a maybe / his doubt / a time right before the verb
+    (three words), a time / a maybe / "again" after it up to his next verb, the market's move read as the verb, his
+    sentence for each to decide, his report ("כבר מימשנו"), a reduce's reminder. Three reviews of 1.589's chaos found
+    both sides: his comments done as orders, and (a clause-wide window) his real orders with no punctuation blocked.
+    His bare "נסגור" / "נממש" is his order (as before); with a time after it, it is his plan."""
+    for v in verbs:
+        ss, se = _span(SENT_END, t, v)
+        sent = PERMIT.sub(" ", t[ss:se])
+        if repeat and REPEAT.search(sent):
+            return "תזכורת / חזרה על צמצום: לא מוכרים עוד נתח לבד"
+        if NN_OTHERS.search(sent):
+            return "לשיקולכם / לא חובה / כל אחד לפי התיק: לא הוראה, לא מבוצע לבד"
+        if NN_REPORT.search(sent):
+            return "דיווח שלו ('כבר מימשנו'), לא הוראה: לא מבוצע לבד"
+    first = set()
+    for v in sorted(verbs):
+        cs, ce = _span(CLAUSE_END, t, v)
+        bw = PERMIT.sub(" ", t[cs:v]).split()
+        aw = t[v:ce].split()
+        verb = aw[0] if aw else ""
+        if NOUN_V.match(verb) and len(verbs) > 1:
+            continue  # ("מימוש חלקי אפשר לממש חצי": the verb after it is read)
+        if (NOUN_V.match(verb) and aw[1:2] == ["רווחים"] and re.search(r"(?<![א-ת])בשוק(?![א-ת])", t[v:ce])):
+            return "מימוש רווחים בשוק: תיאור השוק, לא הוראה: לא מבוצע לבד"
+        k = len(bw)
+        if k and bw[-1] in ("יש", "ויש", "שיש"):  # ("... יש לסגור": the three words before "יש")
+            if k > 1 and bw[-2] == "תמיד":
+                return "כלל שלו ('תמיד יש לסגור'), לא הוראה לעכשיו: לא מבוצע לבד"
+            k -= 1
+        nw = bw[max(0, k - 3):k]
+        for j in range(len(nw) - 1, -1, -1) if k < len(bw) else ():  # ("מוקדם לחגוג יש לסגור": his flag ends at its
+            # own infinitive, "יש" then begins his order; "שווה לשקול לצמצם" stays one)
+            pair = " ".join(nw[max(0, j - 1):j + 1])
+            if (re.match(r"^ל[א-ת]{3,}$", nw[j]) and not any(m.end() == len(pair) for m in NN_BEFORE.finditer(pair))
+                    and not re.match(r"^ל(?:ה?יעד|כניסה|מחיר|רמה|אזור|תמיכה|התנגדות|ממוצע|שיא|פריצה|שבירה|גבוה|נמוך)", nw[j])
+                    and not any(re.match(r"^ל?כש", w) for w in nw[:j])):  # ("כשיגיע ליעד יש לממש": his condition)
+                nw = nw[j + 1:]
+                break
+        near = " ".join(nw)
+        last = bw[k - 1] if k else ""
+        if cs not in first and (NN_BEFORE.search(near) or NN_NOTYET.search(" ".join(bw[:k]))
+                                or re.match(r"^ו?(?:תיכף|בקרוב|אח\"כ)$", last)
+                                or (re.match(r"^ו?נ[א-ת]{3,}$", verb) and re.search(  # ("אחרי ההודעה נממש": his plan)
+                                    r"(?<![א-ת])(?:אחרי|לאחר)(?![א-ת])", near))
+                                or (re.match(r"^ו?אז$", last) and re.search(  # ("נחכה ל CPI ואז נממש")
+                                    r"(?<![א-ת])(?:נחכה|נמתין|אחרי|לאחר|כש)", " ".join(bw[:k - 1])))):
+            # (only his clause's first verb: "יש לממש חצי שווה לקחת רווח" is his order and his reason)
+            return "לא הוראה לעכשיו (מחר / אולי / אפשר / לדעתי / אסור): לא מבוצע לבד"
+        if repeat and re.search(r"(?<![א-ת])ו?שוב(?![א-ת])", near):  # ("ביטקוין שוב לממש חצי")
+            return "לא הוראה לעכשיו (שוב: תזכורת): לא מבוצע לבד"
+        first.add(cs)
+        after = []
+        for x in ([] if re.match(r"^[וש]?(?!ל)[א-ת]{3,}(?:תי|נו)$", verb) else aw[1:8]):  # ("סגרתי בבוקר": done)
+            if NN_NEXT.match(x) and not (stop and x.startswith("ל")):
+                break  # (his next verb; a stop's "לכניסה" is its price)
+            after.append(x)
+        ja, rest = " ".join(after), " ".join(aw[1:])
+        for m in NN_AFTER.finditer(ja):
+            nxt, pre = rest[m.end():].split(), ja[:m.start()]
+            if re.search(r"(?<![א-ת])ו?(?:לפני|עד|בגלל|לקראת|מפני)(?![א-ת])", pre) or NN_NOW.search(pre):
+                continue  # ("לסגור לפני סוף השבוע", "לסגור לפני הנתון מחר", "לסגור עכשיו, בעוד שעה נתון": now complies)
+            if re.match(r"^ל?ב?יעד", m.group()) and re.search(r"(?<![א-ת])(?:הגענו|הגיע|הגיעו|הגיעה|נגענו|נגע)\s*$", pre):
+                continue  # ("יש לסגור הגענו ליעד": his reason, done)
+            if (re.search(r"(?<![א-ת])(?:ש?(?:נכנס\S*|נפתח\S*|פתחנו|קנינו)|מאתמול)(?![א-ת])", pre)
+                    or re.search(r"(?<![א-ת])מ-?\s*$", pre)):
+                continue  # (the time names his trade: "את העסקה שנכנסנו אליה בבוקר", "את הלונג מ 14:30": which lot, read so)
+            if m.group().startswith("כש") and NN_NOW.search(" ".join(nxt[:3])):
+                continue  # ("כשהשוק פתוח מיד")
+            if not (nxt and (NN_EVENT.match(nxt[0]) or NN_NEXT.match(nxt[0]))  # ("תיכף אפרסם": his next verb's time)
+                    and not re.match(r"(?:לאחר|אחרי|כש)", m.group())):
+                return "לא הוראה לעכשיו (מחר / בהמשך / ביעד / אולי): לא מבוצע לבד"
+        if repeat:
+            for m in re.finditer(r"(?<![א-ת])שוב(?![א-ת])", ja):
+                nxt = ja[m.end():].split()[:1]
+                if not (nxt and NN_SHOW.match(nxt[0])):
+                    return "לא הוראה לעכשיו (שוב: תזכורת): לא מבוצע לבד"
+        prev = bw[-1] if bw else ""
+        if ((verb == "החוצה" and NN_MKT.match(prev))
+                or (re.match(r"^ו?סגרו$", verb) and [w for w in bw if not tickers(w)])
+                or (re.match(r"^[וש]?(?:סוגר|נסגר|סגר)$", verb) and aw[1:2] and NN_CANDLE.match(aw[1]))
+                or (re.match(r"^ו?(?:חותך|חתך|חותכת)$", verb) and re.search(  # ("חותך את הממוצע": the price crosses it)
+                    r"(?<![א-ת])(?:את\s+)?ה?(?:ממוצע|קו|תמיכה|התנגדות|טווח|רמה|גבוה|נמוך)", " ".join(aw[1:4])))):
+            return "תנועה של השוק ('פרץ החוצה', 'סגרו', 'וסוגר חלש'), לא הוראה: לא מבוצע לבד"
+    return None
+
+
 def _report_day(t):
     """(1.530, the chaos review) His report's day: "אתמול" / "שבוע שעבר" of his act, never of a lot ("מאתמול", "העסקה של
     אתמול", "משבוע שעבר", "שנכנסה אתמול")."""
@@ -632,7 +783,7 @@ def _part(t, verb_at):
     if re.search(HB + r"מחצי" + HE, t):
         return 0.5
     for w, f in PART_FRAC:
-        if re.search(HB + r"(?:ב|ל|ה)?" + w + HE, t):
+        if re.search(HB + r"(?:ב|ל|ה)?" + w + HE + r"(?!\s+(?:שעה|יום|דקה|שנה))", t):
             return f
     m = PCT_PART.search(t, verb_at)
     if m and not re.search(r"סיכון\s*$", t[:m.start()]):
@@ -831,7 +982,7 @@ def parse(text, context=None):
         action = "info"
     if action == "info":
         return out
-    if action is None and ENTER.search(SIDE_OTHER.sub(" ", tn)):
+    if action is None and ENTER.search(WHO_IN.sub(" ", SIDE_OTHER.sub(" ", tn))):
         action = "enter"  # (his quick line: "IONQ כמות מלאה", "VRT מעל 240 אכנס חצי כמות"; "הדאו בשורט כבר" is none: 1.520)
     if (VIDEO.search(text or "") and action is None and not out["template"] and not out["detailed"] and not out["trigger"]
             and out["size"] is None and not any(out[k_] for k_ in ("stop", "stop_pts", "stop_pct", "tp", "tp_pts", "risk_pct"))):
@@ -848,7 +999,7 @@ def parse(text, context=None):
                "יציאה עם 'חוץ מ' / 'מלבד' / 'בלי'" if EXCLUDE.search(t) or any(
                    tickers(w.group(1)) or re.match(r"[וה]?(?:עסק|פוזיצי|כניס|אחרונ|ראשונ|שני|לונג|שורט)", w.group(1))
                    for w in WITHOUT.finditer(t)) else
-               None if out["trigger"] else _exit_cond(t, verbs))
+               (None if out["trigger"] else _exit_cond(t, verbs)) or _not_now(t, verbs, action == "reduce"))
         if why:
             action, out["review"], out["exitish"] = "unclear", why, True
     # (1.527, the owner: an exit / a reduce / a stop moved / a cancel never opens a position, whatever side word it has)
@@ -864,6 +1015,21 @@ def parse(text, context=None):
             action, out["part"] = "reduce", part
         elif action == "exit" and re.search(r"(?<![א-ת])(?:חלק|קצת)(?![א-ת])", t):
             action = "reduce"
+    if action == "reduce" and not out["trigger"]:  # (1.590: "תזכורת: נסדק לסגור חצי" is a reduce after its part)
+        why = _not_now(t, [m.start() for m in closes + parts_] or [verb_at], True)
+        if why:
+            action, out["review"], out["exitish"] = "unclear", why, True
+    if action == "reduce" and out.get("part") is None and out.get("size") is None and VAGUE.search(t):
+        action, out["review"], out["exitish"] = "unclear", "צמצום בלי כמות ('קצת' / 'חלק'): לא ברור כמה", True
+    if action == "stop" and not out["full"]:  # (a stop's "מעל" is never armed: its condition, mailed)
+        sv = [m.start() for m in STOP_V.finditer(tn)] or [0]
+        why = (_exit_cond(t, sv) or _not_now(t, sv, stop=True)
+               or ("סטופ שעודכן אתמול: דיווח, לא הוראה" if any(
+                   _report_day(x) or (YESTERDAY.search(x) and re.search(
+                       r"(?<![א-ת])(?:עדכנו|הזזנו|העברנו|עודכן|הועבר|הוזז)(?![א-ת])", x))
+                   for x in (t[slice(*_span(SENT_END, t, v))] for v in sv)) else None))
+        if why:
+            action, out["review"], out["exitish"] = "unclear", why, True
     if action in ("exit", "reduce", "stop"):
         # (1.532: which of his lots, read exactly or not at all; a stop's "חוץ מ" as an exit's)
         why = _lot_unsure(t) or ("הזזת סטופ עם 'חוץ מ' / 'מלבד': לא ברור באילו עסקאות" if action == "stop" and EXCLUDE.search(t)
@@ -956,7 +1122,7 @@ def parse(text, context=None):
     out["kind"] = action or ("enter" if out["detailed"] else "unclear")
     if out["kind"] == "unclear" and not out.get("review"):
         out["review"] = "לא ברור מה לעשות"
-    if out["kind"] == "enter" and not out["side_said"] and not QUICK_IN.search(tn):
+    if out["kind"] == "enter" and not out["side_said"] and not QUICK_IN.search(WHO_IN.sub(" ", tn)):
         # (1.527: no side of his and no entry word of his ("זהב שורת" + his template, a typo): never a default long)
         out.update(kind="unclear", review="אין כיוון (לונג / שורט) בהודעה")
     elif out["kind"] == "enter" and not out["side_said"] and SIDE_OTHER.search(t):
@@ -1137,6 +1303,10 @@ class Mentor:
         from .mentor_night import Night
         self.night = Night(self)  # (1.533: his messages at night against the 04:00 order, in the shadow: never an order)
 
+    def _off(self, x, S=None):
+        """(1.590) off(x) while the owner's switch is on (mentor_gold_off, on by default)."""
+        return off(x) and bool((S or self.a.settings()).get("mentor_gold_off", True))  # (gold first: no settings read)
+
     def _state(self):
         return self.a._get("mentor", {"msgs": [], "signals": {}})
 
@@ -1207,6 +1377,12 @@ class Mentor:
                 # (1.579: gold in GLD while a lot of his is still in it, else GDX)
                 p["symbol"] = self.etf_of(p["underlying"], None, S.get("ibkr_mode", "paper"), st)
             kids = self._split(text, p, S)  # (1.589: several instruments, each with its own clear words: or None)
+            gold = self._off(p, S)  # (1.590, the owner: gold is off: his gold message ignored, never mailed, never traded)
+            if kids and S.get("mentor_gold_off", True):
+                rest = [d for d in kids["do"] if d["sym"] not in OFF_INST]
+                for i, d in enumerate(d for d in kids["do"] if d["sym"] in OFF_INST):
+                    self._off_book(st, {**parse(d["sub"]), "id": f"{msg_id}~g{i + 1}", "ts": now}, now)
+                gold, kids = not rest, ({**kids, "do": rest} if rest else None)
             acts = []  # (1.589: the signals of a split message, each on its way as one of its own)
             # (a proxy's message is remembered by its underlying: his next line's price is bitcoin's, not BITX's)
             msg = {"id": msg_id, "h": h, "ts": now, "author": author, "text": text[:2000], "source": source, "kind": p["kind"],
@@ -1220,6 +1396,9 @@ class Mentor:
             #  cancel never open a position)
             if author and who and who.lower() not in author.lower() and source == "inbox":
                 sig.update(status="ignored", why=f"לא של {who}")
+            elif gold:
+                self._off_book(st, dict(sig), now)
+                sig.update(status="ignored", why=OFF_WHY)
             elif p["kind"] == "info":
                 if p.get("note") == "not_caught":
                     self._not_caught(st, sig, now, ctx)
@@ -1339,6 +1518,17 @@ class Mentor:
             if q["kind"] != d["kind"] or PROXY_ALIAS.get(q.get("underlying") or q.get("symbol"), q.get("underlying") or q.get("symbol")) != d["sym"]:
                 return None
         return w
+
+    def _off_book(self, st, sig, now):
+        """(1.590, the expert review) His gold exit / reduce / flip, ignored, still marks his book: his gold lots closed
+        there (no order, nothing mailed), so his later bare "יש לסגור" is never "more than one open" for ten days."""
+        try:
+            if sig.get("kind") in ("exit", "reduce") and not sig.get("trigger") and sig.get("symbol"):
+                self._pick(st, sig, now)
+            elif sig.get("kind") == "flip" and sig.get("symbol"):
+                self._flip_mark(st, sig, now)
+        except Exception as e:
+            log.warning("Mentor: gold book: %s", e)
 
     def _kids(self, st, w, now, S, msg_id, text, author):
         """(1.589) A split message's signals, one an instrument, each in its own words, routed in st as one of its own."""
@@ -2121,6 +2311,8 @@ class Mentor:
             sig = st["signals"].get(sig_id)
             if not sig or sig["status"] not in ("waiting", "armed", "queued", "unsupported", "off"):
                 raise ValueError("האיתות הזה כבר לא ממתין")
+            if self._off(sig):
+                raise ValueError(OFF_WHY)
             # (the chaos review: a side or a reading only for the one it was asked of, waiting: the mail's other button,
             #  pressed after, never says "short" of a long already armed)
             if (choice in ("long", "short") and (sig["kind"] != "unclear" or sig["status"] != "waiting")) or \
@@ -2380,6 +2572,10 @@ class Mentor:
             st = self._state()
             sig = st["signals"].get(sig_id)
             if not sig or sig["status"] not in ("go", "armed", "queued"):
+                return sig
+            if self._off(sig):  # (1.590: gold is off)
+                sig.update(status="ignored", why=OFF_WHY, done=now)
+                self._save(st)
                 return sig
             was = sig["status"]
             S = self.a.settings()
@@ -2895,6 +3091,9 @@ class Mentor:
         trailing stop (and target) on the shares that filled; one IBKR no longer holds placed again, in the record's OCA
         group."""
         from .ibkr import trail_offset
+        if self._off(o):  # (1.590: his gold the owner's by hand: no stop of ours placed or changed, no mail: his order)
+            log.warning("Mentor: gold entry %s ended part filled (%s): its stop left to the owner", o.get("symbol"), o.get("filled"))
+            return
         n = float(o["filled"])
         st = (known.get(o["ids"].get("stop")) or {}).get("status")
         try:
@@ -3050,7 +3249,7 @@ class Mentor:
         st_ib = self.a._get("ibkr", {"orders": {}})
         return [o for o in st_ib["orders"].values() if o.get("strategy") == "mentor" and o["status"] == "open"
                 and o.get("mode", "paper") == mode and (o.get("filled") or 0) > 0 and not o.get("exit_sent")
-                and o.get("trail_pct")]
+                and o.get("trail_pct") and not self._off(o)]  # (1.590: his gold the owner's by hand: never touched)
 
     def guard(self, now, sess=None):
         """The watchdog (1.496): a mentor position whose price stays past its stop by more than the stop's limit offset
@@ -3204,7 +3403,10 @@ class Mentor:
         with self.lock:
             st = self._state()
             for s in st["signals"].values():
-                if s["status"] == "waiting" and now - s.get("wait_from", s["ts"]) > self.WAIT:
+                if s["status"] in ("waiting", "armed", "queued", "unsupported", "off") and self._off(s):
+                    s.update(status="ignored", why=OFF_WHY, done=now)  # (1.590: his gold pending order let go, never sent)
+                    changed = True
+                elif s["status"] == "waiting" and now - s.get("wait_from", s["ts"]) > self.WAIT:
                     s.update(status="expired", why="לא אושר תוך שעה")
                     changed = True
                 elif s["status"] == "running" and now - s.get("started", s["ts"]) > self.RUNNING_MAX:

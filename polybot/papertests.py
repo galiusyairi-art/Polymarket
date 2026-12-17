@@ -3248,6 +3248,8 @@ class PaperTests:
             threading.Thread(target=fn, args=(stop,), daemon=True, name=name).start()
         threading.Thread(target=lambda: asyncio.run(self._ws(stop)), daemon=True, name="paper-mm-ws").start()
         threading.Thread(target=self.arbx.loop, args=(stop,), daemon=True, name="paper-arbx").start()
+        if self.deribit is not None:  # (1.590: the owner's sale at a profit, every 15 seconds)
+            threading.Thread(target=self.deribit.take_loop, args=(stop,), daemon=True, name="paper-drb-take").start()
         if self.deribit is not None:  # (1.585: the late salvage's minute)
             threading.Thread(target=self.deribit.salvage_loop, args=(stop,), daemon=True, name="paper-drb-salvage").start()
 

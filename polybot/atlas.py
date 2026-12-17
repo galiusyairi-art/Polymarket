@@ -57,6 +57,9 @@ SETTINGS = {"account": 100_000.0, "risk_pct": 1.0, "max_position": 10_000.0, "ma
             # on / automatic (False: each waits for his yes), the stop when the mentor gives none (percent under
             # the entry; trailing or fixed), and whose messages count.
             "mentor_on": True, "mentor_auto": True, "mentor_stop_pct": 6.0, "mentor_trail": False,
+            # (1.590, the owner 17.12.2026: "זהב מבוטל במנטור": his gold ignored, never traded, never mailed; his gold
+            #  records left to the owner by hand. False needs the owner's confirm_live in real money)
+            "mentor_gold_off": True,
             # (1.589, the owner 17.12.2026: a message of several instruments, each with its own clear exit / reduce /
             #  stop words, is split and done; False: mailed only, as before)
             "mentor_multi_live": True,
@@ -349,6 +352,10 @@ class Atlas:
                 if k in ("ibkr_on", "ibkr_auto", "mentor_on", "mentor_auto", "mentor_quick_auto", "mentor_multi_live") and v \
                         and s.get("ibkr_mode") == "live" and not s.get(k) \
                         and not (changes or {}).get("confirm_live"):
+                    raise ValueError("מסחר בכסף אמיתי צריך את האישור שלך")
+                s[k] = bool(v)
+            elif k == "mentor_gold_off":
+                if not v and s.get(k, True) and s.get("ibkr_mode") == "live" and not (changes or {}).get("confirm_live"):
                     raise ValueError("מסחר בכסף אמיתי צריך את האישור שלך")
                 s[k] = bool(v)
             elif k == "research_tier":

@@ -42,6 +42,12 @@ MAX_GAP = 0.10  # (1.572) a gap wider than this, or the model at 0 / 1, is the m
 MODEL_RANGE = (0.02, 0.98)
 DRAWDOWN = 0.30  # (1.572) the realised result down this share of the budget from its best since the pilot went on: off
 MIN_BUY = 1.0  # Polymarket's least buy
+# (1.590, the owner 17.12.2026: "ברגע שהפוזיציה מגיעה ל-85 אחוז מהרווח, המערכת סוגרת ברווח", and a field at the top to set
+#  it; his answer: 85% of the most it can win, the shares at $1 less what was paid) a real position sold the moment selling
+#  all its shares into the bids there are, less the fee, brings back what was paid and TAKE_PCT of that most on top. 0: off
+TAKE_PCT = 85.0
+TAKE_RANGE = (10.0, 99.0)
+TAKE_EVERY = 15.0  # s: the open positions' books read for it this often (the research's own loop is two minutes)
 REDEEM_EVERY = 900
 AUTO_REDEEMED = "no balance to redeem"  # (Polymarket's answer when its own auto-redeem operator was first: nothing left, the cash back)
 RECHECK_AFTER = 10  # seconds: the book read again after a signal (can the price still be had?)
@@ -82,6 +88,7 @@ EXIT_BIG_MOVE = 0.05  # a day Bitcoin moved more than this: the advantage must h
 EXIT_BOOT = 300
 EXIT_CARD_TTL = 300.0
 EXIT_RETRY = 600.0  # s: a refused real sale tried again after this
+TAKE_RETRY = 30.0  # s: (1.590, the expert review) the owner's take at a profit tried again after a refusal (hourly expiries)
 EXIT_FAR = 86400.0  # (1.585, the research of 15.12: the early sale's report split by time left at the sale, over / under this)
 # (1.585, the owner, 15.12.2026: "build the window and the two shadow cards": the research of 15.12's two cards, rules set
 #  before their data; shadow only, nothing in them trades)
@@ -207,6 +214,8 @@ class Deribit:
         self._exit_card = (0.0, None)
         self._big = (0.0, None)
         self._sell_tried = {}
+        self._take_tried = {}  # (1.590: the take at a profit's own tries: a refused one, or a refused click, never 10 minutes)
+        self._sell_lock = threading.Lock()  # (1.590: the take's own loop, the research's and the owner's click never sell one twice)
         self._salv_card = (0.0, None)  # (1.585: the two new shadow cards, worked out as the early sale's is)
         self._resig_card = (0.0, None)
         self._salv_busy = threading.Lock()
@@ -219,15 +228,23 @@ class Deribit:
         return {"live": bool(s.get("live")), "stake": float(s.get("stake") or STAKE), "budget": float(s.get("budget") or BUDGET),
                 "per_expiry": float(s.get("per_expiry") or PER_EXPIRY), "per_hour": float(s.get("per_hour") or max(PER_HOUR, float(s.get("per_expiry") or PER_EXPIRY))),
                 "dd_since": s.get("dd_since"), "live_since": s.get("live_since"),
-                "first_live": s.get("first_live"), "off_why": s.get("off_why"), "off_at": s.get("off_at")}
+                "first_live": s.get("first_live"), "off_why": s.get("off_why"), "off_at": s.get("off_at"),
+                "take_pct": float(s["take_pct"]) if s.get("take_pct") is not None else TAKE_PCT}
 
     def _save(self, s):
         with self.lock:
             self.T.set_meta("deribit", s)
 
-    def set(self, live=None, stake=None, budget=None, per_expiry=None, per_hour=None, now=None):
+    def set(self, live=None, stake=None, budget=None, per_expiry=None, per_hour=None, now=None, take_pct=None):
         now = now or time.time()
         s = self.settings()
+        if take_pct is not None:  # (1.590: 0 switches the sale at a profit off; else within TAKE_RANGE)
+            v = float(take_pct)
+            if math.isnan(v) or v < 0:
+                return {"error": "אחוז לא תקין"}
+            if v and not TAKE_RANGE[0] <= v <= TAKE_RANGE[1]:  # (never silently another percent than typed)
+                return {"error": f"אחוז הרווח בין {TAKE_RANGE[0]:g} ל-{TAKE_RANGE[1]:g} (או 0 לכבות)"}
+            s["take_pct"] = 0.0 if v == 0 else v
         if stake is not None:
             s["stake"] = max(MIN_BUY, min(50.0, float(stake)))
         if budget is not None:
@@ -747,10 +764,36 @@ class Deribit:
         """The pushed rule on the pilot's real positions: when selling all of a position's shares into the bids there are,
         less the fee, brings back what it cost and x on top, sell it (fill-or-kill, at the lowest bid that walk reached:
         never below). The shares sold are the ones held, rounded down."""
+        if not self._sell_lock.acquire(blocking=False):
+            return
+        try:
+            self._exit_live(now)
+        finally:
+            self._sell_lock.release()
+
+    def take_loop(self, stop):
+        """(1.590) The sale at the owner's profit, every TAKE_EVERY seconds on a thread of its own."""
+        while not stop.is_set():
+            try:
+                self.exit_live(time.time())
+            except Exception as e:
+                log.warning("DERIBIT take: %s", e)
+            stop.wait(TAKE_EVERY)
+
+    @staticmethod
+    def _take_hit(got, paid, n, sh, take):
+        """(1.590) Does getting got for n of the sh shares bought for paid take TAKE of the most they can win?"""
+        part = paid * (n / sh) if sh > 0 else paid
+        most = n - part  # (each share $1 at the decision)
+        return bool(take) and most > 0 and got - part >= take * most - 1e-9
+
+    def _exit_live(self, now):
         rule = self.exit_state().get("live_rule")
         x = dict(EXIT_RULES).get(rule)
+        S = self.settings()
+        take = (S.get("take_pct") or 0.0) / 100.0
         t = self.T.trader
-        if x is None or not (t and t.configured()) or not self.settings()["live"]:  # (the pilot off: no real order of its at all)
+        if (x is None and not take) or not (t and t.configured()) or not S["live"]:  # (the pilot off: no real order of its at all)
             return
         try:
             if t.stopped():
@@ -761,7 +804,12 @@ class Deribit:
             rows = self.db.execute("SELECT d.id, s.token, d.shares, d.paid, d.price, d.fee FROM drb_live d JOIN ld_signals s ON s.id = d.sig_id "
                                    "WHERE d.status='filled' AND d.pnl IS NULL AND d.sold IS NULL AND d.expiry > ? AND s.token IS NOT NULL",
                                    (now,)).fetchall()
-        rows = [r for r in rows if now - self._sell_tried.get(r[0], 0.0) >= EXIT_RETRY]
+        # (a pushed rule's sale: again after EXIT_RETRY; the owner's take: after TAKE_RETRY, a sale of any kind not in the
+        #  last 15 seconds)
+        rule_ok = {r[0]: x is not None and now - self._sell_tried.get(r[0], 0.0) >= EXIT_RETRY for r in rows}
+        take_ok = {r[0]: bool(take) and now - self._take_tried.get(r[0], 0.0) >= TAKE_RETRY
+                   and now - self._sell_tried.get(r[0], 0.0) >= 15 for r in rows}
+        rows = [r for r in rows if rule_ok[r[0]] or take_ok[r[0]]]
         if not rows:
             return
         books = self._books(sorted({r[1] for r in rows}))
@@ -772,28 +820,47 @@ class Deribit:
             if held is None:  # (1.549: what is held not known: no sale)
                 continue
             n = math.floor(min(sh, held) * 100 + 1e-9) / 100
-            walk = walk_bids(books[tok], n, self._rate(price, fee)) if n > 0 else None
-            if not walk or walk[0] - paid < x * paid:
-                continue
-            # (the book read again just before the order: the lowest price it may fill at must still bring the stake and x)
-            walk = walk_bids(self._books([tok]).get(tok) or [], n, self._rate(price, fee))
             rate = self._rate(price, fee)
-            if not walk or walk[0] - paid < x * paid or n * (walk[1] - rate * walk[1] * (1 - walk[1])) - paid < x * paid:
+
+            def why(w):  # (the pushed rule's, else the owner's profit, else None)
+                if not w:
+                    return None
+                low = n * (w[1] - rate * w[1] * (1 - w[1]))  # (every share at the lowest price the walk reaches)
+                if rule_ok[i] and w[0] - paid >= x * paid and low - paid >= x * paid:
+                    return rule
+                if take_ok[i] and self._take_hit(w[0], paid, n, sh, take) and self._take_hit(low, paid, n, sh, take):
+                    return f"take{S['take_pct']:g}"
+                return None
+            walk = walk_bids(books[tok], n, rate) if n > 0 else None
+            if not why(walk):
                 continue
-            self._sell_tried[i] = now
-            status, got, sold, err = t.sell(tok, n, walk[1])
+            # (the book read again just before the order: the lowest price it may fill at must still bring it)
+            walk = walk_bids(self._books([tok]).get(tok) or [], n, rate)
+            sold_rule = why(walk)
+            if not sold_rule:
+                continue
+            (self._sell_tried if sold_rule == rule else self._take_tried)[i] = now
+            try:
+                status, got, sold, err = t.sell(tok, n, walk[1])
+            finally:  # (the chaos review: the next try reads what is held anew, never a minute-old balance)
+                getattr(t, "__dict__", {}).get("_tok_bal", {}).pop(tok, None)
             if status != "filled":
                 log.warning("DERIBIT early sale refused (%s): %s", i, err)
                 continue
             with self.lock:
                 self.db.execute("UPDATE drb_live SET sold=?, sold_got=?, sold_rule=?, pnl=?, settled=?, redeemed=? WHERE id=?",
-                                (now, got, rule, got - paid, now, now, i))
+                                (now, got, sold_rule, got - paid, now, now, i))
                 self.db.commit()
-            log.warning("DERIBIT early sale (rule %s): position %s, %.2f shares for $%.2f (paid $%.2f)", rule, i, sold, got, paid)
+            self._marks = (0.0, None, {})
+            log.warning("DERIBIT early sale (%s): position %s, %.2f shares for $%.2f (paid $%.2f)", sold_rule, i, sold, got, paid)
             if getattr(t, "_balance", None):
                 t._balance = None
 
     def sell_now(self, pid, now=None, limit=None):
+        with self._sell_lock:
+            return self._sell_now(pid, now, limit)
+
+    def _sell_now(self, pid, now=None, limit=None):
         """(1.558, the owner, 11.12.2026: a button by each open trade, "close it and lock the profit") one real position
         sold now, by the owner's click: all its shares held (rounded down) into the bids there are, fill-or-kill at the
         lowest bid that walk reaches, never below; the book read just before. A loss is sold too: what the click says."""

@@ -1,8 +1,47 @@
 # Polybot: where things stand
 
-Last updated 17.12.2026, at version 1.589. The owner is in Vienna. Polymarket pays the
+Last updated 17.12.2026, at version 1.590. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.590 (17.12.2026): his comments beside an exit / a reduce / a stop are never his order of now (the owner: live, no card)
+- Found by 1.589's chaos review, in the single-asset path too: "ביטקוין אסור לסגור עכשיו" closed, "נסדק נממש מחר" sold half
+  now, "בזהב שווה לשקול לצמצם" / "זהב תלוי בכם, אפשר לצמצם" sold, "זהב יש לממש קצת" sold half (the no-size default),
+  "זהב קפץ החוצה מהטווח" / "הבנקים סגרו" closed, "יש לממש שליש, מזכיר למי שפספס" sold another third.
+- The owner: "לא כרטיס צל - אני רוצה שהכל יעלה לשרת כמו שצריך. בלי בדיקות את הבדיקות תעשה פנימית אצלך".
+- mentor.parse: NOT_NOW in the verb's own clause (later / maybe / optional / a prohibition / his first-person-plural
+  future / the market's move) → not understood, urgent mail; REPEAT (a reminder) in a reduce's sentence; a reduce of
+  "קצת" / "חלק" with no size; the same for a stop moved. His permission beside an order ("אם תרצו אפשר יותר") and his
+  next trade's "later" in another clause stay as before.
+- After the expert and chaos reviews of 1.590: a reminder ("מזכיר", "תזכורת", "שוב") even after the part makes it a
+  reduce; a prohibition / "instead" ("לא מומלץ", "אל תמהרו", "במקום"), "תכף", "כנראה", "חשבתי" and a time before the verb
+  ("בעוד שעה", "ב 16:00", "בסוף היום", "עוד שעה"); "חצי שעה" is never the half; "מימשנו כבר" a report; "מעט" a vague
+  size. Kept as orders: "יש לסגור לפני הנתון מחר", "…עכשיו…", "…בגלל…", "הגענו ליעד", "בשעה טובה", a time that names the
+  lot ("שנכנסנו בבוקר", "מ 14:30"), a flag word ending at its own infinitive ("מוקדם לחגוג יש לסגור"), a stop moved with
+  yesterday's stop mentioned in another sentence. Mailed by decision (ambiguous): "יש לסגור אחרי שבירה של התמיכה".
+- Found by the chaos review, already live before: "נסדק מי שנכנס אתמול מחזיק" bought TQQQ ("מי שנכנס" read as his
+  entry). "מי ש…" is about the members now: never an entry word (such a message is mailed, not done).
+- Checked here: his 184 stored messages: none changed vs 1.589; the chaos set (60 comments, 67 orders): 11 + more comments
+  fixed, 1 order changed (the ambiguous one above); the mentor tests.
+
+## 1.590: gold off in the mentor (the owner 17.12.2026: "זהב מבוטל, לא נכנס לשום עסקה ולא שולח מייל")
+- Setting mentor_gold_off (on; off only with the live confirm). A gold message (GOLD / GDX / GLD / MGC / GC) is ignored:
+  no order, no mail, not in the unclear list; a split message's gold part dropped; his armed / queued gold let go.
+- His open gold (GDX lots) is the owner's by hand: the watchdog, the stop moves and fix_stop never touch it. IBKR's own
+  trailing stops already resting on those lots stay at IBKR until the owner cancels them.
+- His gold exit / reduce / flip, ignored, still marks his book (his gold lots closed there): a bare "יש לסגור" after it is
+  about the one instrument left, not "more than one open" for ten days.
+
+## 1.590: a screenshot of his message (the trade tab → mentor, a button under the summary cards; or Ctrl+V)
+- The picture read by Claude (mentor_image.py) into his messages' text; each shown in a box to fix, with what the system
+  understands; sent only by the owner's click and a confirm, through the paste box's own path. A word not read ("[?]")
+  blocks the send until fixed. Needs ANTHROPIC_API_KEY (a Fly secret).
+
+## 1.590: Deribit, the real positions sold at a profit (the owner 17.12.2026)
+- A field at the top: 🎯 the percent of the most a position can win (shares × $1 − paid); default 85, 10-99, 0 = off.
+  Sold (fill-or-kill into the bids) once selling all of it brings back what was paid + that share of the most, by the
+  walk and by every share at its lowest bid. Checked every 15 s (thread paper-drb-take), only while the pilot is live;
+  a refused sale tried again in 30 s. sold_rule "take85". The pushed rules A/B as before, under the same lock.
 
 ## 1.589 (17.12.2026): a mentor message with several assets is split and done live (the owner's explicit ask)
 - His 16:24 message "נסדק יש לממש שליש מכל עסקה פתוחה / ביטקוין יש לממש שליש מכל עסקה פתוחה" was marked "❓ לא הובן ·

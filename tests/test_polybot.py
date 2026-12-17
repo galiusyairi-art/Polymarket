@@ -14,6 +14,10 @@ import unittest
 import datetime as dt
 
 from polybot import chains, equity, feeds, hedge, lab, smart
+import polybot.atlas as _atlas_mod
+# (1.590: the mentor's gold is off by the owner's switch, on by default in production; the mentor's older tests use gold as
+#  their example instrument, so here it is on, and Mentor1590GoldTest switches it off)
+_atlas_mod.SETTINGS["mentor_gold_off"] = False
 from polybot.config import Config as _Config
 
 
@@ -11004,6 +11008,208 @@ class Mentor1520Test(unittest.TestCase):
 
 
 @_no_carry  # (1.527: these tests' gold prices are his own; the carry has its own tests)
+class Mentor1590Test(unittest.TestCase):
+    """1.590 (the owner 17.12.2026: "לא כרטיס צל, הכל לשרת כמו שצריך"): his comments beside an exit's / a reduce's / a stop's
+    verb (later, maybe, for others, a prohibition, his own future, the market's move, a reminder of a reduce, "a little")
+    are not his order of now: not understood, mailed at once, never done. His plain orders, and every message of his kept,
+    read as before."""
+
+    NOT_NOW = ("ביטקוין אסור לסגור עכשיו", "ביטקוין מוקדם מדי לסגור", "ביטקוין אין סיבה לממש עדיין", "נסדק נממש מחר",
+               "זהב נסגור בהמשך הערב", "נסדק תיכף נצמצם, אעדכן", "ביטקוין נחכה ל CPI ואז נממש", "ביטקוין אחרי ההודעה נממש חצי",
+               "ביטקוין אולי נצמצם בהמשך", "בזהב שווה לשקול לצמצם", "זהב תלוי בכם, אפשר לצמצם", "ביטקוין כדאי אולי לצמצם",
+               "זהב נשקול לממש", "זהב חותך את הממוצע, נעקוב", "זהב יש מצב שכבר נצמצם תיכף סטופים", "זהב יש לממש קצת",
+               "נסדק יש לממש חצי מחר בפתיחה", "ביטקוין כשיגיע ליעד יש לממש חצי",
+               "נסדק יש לממש חצי בערב", "ביטקוין יש לממש חצי לשיקולכם", "ביטקוין מי שמרגיש יש לממש חצי",
+               "ביטקוין יש לממש חצי מה דעתכם", "ביטקוין אצלי מממשים חצי, כל אחד לפי התיק שלו", "זהב קפץ החוצה מהטווח",
+               "זהב פרץ החוצה מהמשולש", "זהב הבנקים סגרו פוזיציות", "ביטקוין יש לממש שליש מכל עסקה פתוחה, מזכיר למי שפספס",
+               "זהב נזיז סטופ לכניסה מחר",
+               # (the chaos review of the fix: the time / the maybe / his report / the market by the verb)
+               "זהב יש לסגור בעוד שעה", "זהב יש לממש חצי אחרי דוח ה CPI", "זהב יש לממש שליש ביום שני",
+               "זהב יש לממש שליש שוב", "זהב יש לממש חצי למי שעוד לא מימש", "זהב יכול להיות שנצטרך לסגור",
+               "זהב מי שמעדיף יכול לסגור", "זהב כבר מימשנו חצי", "זהב היה צריך לסגור אתמול", "זהב חבל שלא סגרנו",
+               "זהב שבר את הטווח למטה וסוגר חלש", "זהב יש לממש חצי ביעד 3900", "זהב סטופ לכניסה רק אם נסגור מעל 3800",
+               "נסדק סגירה יומית מעל 21000 תאשר, אחרת יש לסגור", "זהב תמיד יש לסגור בזמן, זה כלל ברזל",
+               # (the expert review: a reminder of a reduce, a prohibition, "instead", a time before the verb)
+               "מזכיר לצמצם חצי בביטקוין", "ביטקוין מזכירים: יש לממש חצי", "תזכורת: נסדק לסגור חצי", "ביטקוין שוב לממש חצי",
+               "ביטקוין לא מומלץ לסגור", "ביטקוין לא ממהרים לסגור", "ביטקוין אל תמהרו לסגור", "ביטקוין במקום לסגור נזיז סטופ",
+               "ביטקוין תכף נממש חצי", "ביטקוין בעוד שעה יש לסגור", "ביטקוין בעוד חצי שעה לסגור", "ביטקוין ב 16:00 יש לסגור",
+               "ביטקוין בסוף היום נסגור")
+    NOW = (("זהב יש לסגור", "exit"), ("נסדק יש לממש שליש מכל עסקה פתוחה @everyone", "reduce"),
+           ("זהב יש לסגור. לא ברור אם השוק יחזור, לכן יוצאים", "exit"), ("זהב יש לממש חצי, אם תרצו אפשר יותר", "reduce"),
+           ("IONQ יצאתי", "exit"), ("XLAB מתחת 3.8 אסגור", "exit"), ("תסגרו זהב", "exit"), ("זהב סטופ לכניסה", "stop"),
+           ("ביטקוין יש להזיז סטופ ל 44650", "stop"), ("זהב STOPים לכניסה שוב", "stop"),
+           ("זהב יש לסגור, טריגר לשורט יפורסם בהמשך", "exit"), ("זהב החוצה, נפרסם בהמשך כניסה ללונג", "exit"),
+           ("נסדק שורט יש לסגור נחכה לשבירה של נמוך @everyone", "exit"), ("ZETA הפחתתי לכמות קטנה", "reduce"),
+           # (the chaos review of the fix: his real orders with no punctuation, a reason or the next trade after them)
+           ("נסדק יש לסגור עסקה אחרונה תיכף אפרסם טריגר", "exit"), ("PLTR מי שעוד לא סגר יש לסגור", "exit"),
+           ("זהב יש לסגור אין סיבה להישאר", "exit"),
+           ("ביטקוין יש לסגור לפני הנתון מחר", "exit"), ("ביטקוין יש לסגור עכשיו לפני הנתון בעוד שעה", "exit"),
+           ("ביטקוין יש לסגור בגלל הנתון מחר", "exit"), ("ביטקוין אל תשכחו לסגור", "exit"),
+           ("ביטקוין יש להזיז סטופ לכניסה. סטופ עודכן אתמול לפי מה שכתבתי", "stop"), ("זהב נשבר יש לסגור", "exit"), ("ביטקוין שובר יפה יש לממש חצי", "reduce"),
+           ("ביטקוין פורץ יש להעביר סטופ לכניסה", "stop"), ("זהב יצא מהטווח יש לסגור", "exit"),
+           ("נסדק יש לסגור נחזור לזה בהמשך", "exit"), ("זהב יש לממש חצי לקראת ה CPI", "reduce"),
+           ("זהב יש לממש חצי שווה לקחת רווח", "reduce"), ("זהב יש לממש חצי מזכיר שהתחלנו מ 50000", "reduce"),
+           ("זהב לא מרגיש טוב עם זה יש לסגור", "exit"), ("זהב יש לסגור לפני הנתון", "exit"),
+           ("נסדק יש לסגור אצלי כבר סגור", "exit"), ("זהב אם ישבור 3750 נסגור את הלונג", "exit"),
+           ("זהב סטופ לכניסה בעסקאות של אתמול", "stop"))
+
+    def test_his_comments_are_never_his_order_of_now(self):
+        from polybot.mentor import parse
+        for t in self.NOT_NOW:
+            p = parse(t)
+            self.assertEqual((p["kind"], p.get("exitish")), ("unclear", True), t)
+        for t, k in self.NOW:
+            self.assertEqual(parse(t)["kind"], k, t)
+
+    def test_live_nothing_is_sold_and_the_mail_goes_at_once(self):
+        W = Mentor1527ChaosTest()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)  # (his Nasdaq long, 20 TQQQ)
+            for i, t in enumerate(("נסדק נממש מחר", "נסדק אסור לסגור עכשיו", "נסדק יש לממש קצת",
+                                   "נסדק יש לממש שליש מכל עסקה פתוחה, מזכיר למי שפספס")):
+                s = W._run(A, t, t0 + 200 + i * 200)
+                self.assertEqual(s["status"], "unclear", t)
+                self.assertTrue(A._get("mentor_mails")[-1]["urgent"], t)
+                W._quiet(A, gw, n)
+            s = W._run(A, "נסדק יש לממש שליש מכל עסקה פתוחה", t0 + 2000)  # (his plain order: done)
+            self.assertEqual((s["status"], s["result"]["sold"]), ("done", 7))
+
+
+class Mentor1590GoldTest(unittest.TestCase):
+    """1.590 (the owner 17.12.2026: "מעכשיו זהב מבוטל, לא נכנס לשום עסקה ולא שולח מייל. התעלמות מהזהב"; his open gold
+    is his by hand): a gold message ignored (no order, no mail, not in the unclear list), his armed gold let go, his gold
+    records never touched by the watchdog or a stop of ours; the other instruments as before, a split message's gold
+    part dropped."""
+
+    def _w(self):
+        return Mentor1527ChaosTest()
+
+    def test_gold_is_ignored_and_never_mailed(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            n = W._two(A, gw, t0)  # (his gold and his Nasdaq, both in: before the switch)
+            A.set_settings({"mentor_gold_off": True})
+            mails, unclear = len(A._get("mentor_mails", []) or []), len(A._get("mentor_unclear", []) or [])
+            for i, t in enumerate((W.G + "\n#9", "זהב יש לסגור", "זהב יש לממש חצי", "זהב סטופ לכניסה", "זהב ביטול שורט",
+                                   "זהב מעל 3900 לונג\nSTOP\n3850\nטייק פרופיט\n4000",
+                                   "זהב לונג? אולי מחר", "GDX יש לסגור")):
+                s = W._run(A, t, t0 + 300 + i)
+                self.assertEqual(s["status"], "ignored", t)
+                W._quiet(A, gw, n)
+            self.assertEqual(len(A._get("mentor_mails", []) or []), mails)
+            self.assertEqual(len(A._get("mentor_unclear", []) or []), unclear)
+            s = W._run(A, "נסדק יש לסגור", t0 + 400)  # (the rest as before)
+            self.assertEqual(s["status"], "done")
+            self.assertEqual(len(A._get("mentor_mails", []) or []), mails + 1)
+
+    def test_his_gold_exit_ignored_still_closes_his_gold_in_his_book(self):
+        """(the expert review) His gold exit, ignored, marks his gold lots closed in his book: his bare "יש לסגור" after it
+        is about the one instrument left open (his Nasdaq), never "more than one open" for ten days."""
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            W._two(A, gw, t0)
+            A.set_settings({"mentor_gold_off": True})
+            self.assertIsNone(A.mentor._one_open(A.mentor._state(), t0 + 200))  # (both open: a bare exit unclear)
+            self.assertEqual(W._run(A, "זהב יש לסגור", t0 + 300)["status"], "ignored")
+            self.assertEqual(A.mentor._one_open(A.mentor._state(), t0 + 310), "NASDAQ")
+            s = W._run(A, "יש לסגור", t0 + 400)
+            self.assertEqual(s["status"], "done")
+            self.assertEqual(s.get("underlying") or s.get("symbol"), "NASDAQ")
+
+    def test_a_split_message_drops_its_gold_part(self):
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp)
+            W._two(A, gw, t0)
+            A.set_settings({"mentor_gold_off": True})
+            s = A.mentor.receive("נסדק יש לממש שליש מכל עסקה פתוחה\n\nזהב יש לממש שליש מכל עסקה פתוחה\n\n@everyone",
+                                 "Raz Gamliel", now=t0 + 300, run=False)
+            st = A.mentor._state()["signals"]
+            kids = [st[k] for k in s.get("kids") or []]
+            self.assertEqual([k.get("underlying") for k in kids], ["NASDAQ"])
+            s = A.mentor.receive("זהב יש לממש שליש מכל עסקה פתוחה\n\nנסדק יש לממש שליש מכל עסקה פתוחה מחר",
+                                 "Raz Gamliel", now=t0 + 400, run=False)
+            self.assertNotEqual(s["status"], "split")
+
+    def test_his_armed_gold_is_let_go_and_his_gold_records_never_touched(self):
+        from polybot import mentor as M
+        W = self._w()
+        with tempfile.TemporaryDirectory() as tmp:
+            A, gw, t0 = W._world(tmp, prices=(("GDX", 50.0), ("GLD", 346.0), ("TQQQ", 48.0)))
+            s = A.mentor.receive("זהב מעל 3900 לונג\nSTOP\n3850\nטייק פרופיט\n4000", "Raz Gamliel", now=t0, run=False)
+            self.assertEqual(s["status"], "armed")
+            n = W._two(A, gw, t0 + 10)
+            A.set_settings({"mentor_gold_off": True})
+            A.mentor.tick(t0 + 60)
+            self.assertEqual(A.mentor._state()["signals"][s["id"]]["status"], "ignored")
+            with self.assertRaises(ValueError):
+                A.mentor.decide(s["id"], True, now=t0 + 70)
+            self.assertIsNone(A.mentor.execute(s["id"], t0 + 70) and None)
+            W._quiet(A, gw, n)
+            st_ib = A._get("ibkr", {"orders": {}})
+            for o in st_ib["orders"].values():
+                o["trail_pct"] = o.get("trail_pct") or 5.0  # (the watchdog reads trailing records)
+            A._set("ibkr", st_ib)
+            held = A.mentor._held(A.settings().get("ibkr_mode", "paper"))
+            self.assertTrue(held)
+            self.assertFalse([o for o in held if M.off(o)])  # (the watchdog reads his Nasdaq only)
+            gold = [o for o in A._get("ibkr", {"orders": {}})["orders"].values() if o.get("strategy") == "mentor" and M.off(o)]
+            self.assertTrue(gold)
+
+            class Boom:
+                def __getattr__(self, k):
+                    raise AssertionError("touched " + k)
+            A.mentor.fix_stop(Boom(), gold[0], {}, t0 + 80)  # (never a stop of ours on his gold)
+
+    def test_off_reads_the_instrument(self):
+        from polybot.mentor import off, parse
+        self.assertTrue(off(parse("זהב יש לסגור")))
+        self.assertTrue(off({"symbol": "GLD"}))
+        self.assertTrue(off({"symbol": "GDX", "proxy": {"of": "GOLD"}}))
+        self.assertFalse(off(parse("נסדק יש לסגור")))
+        self.assertFalse(off(parse("זהב ונסדק יש לסגור הכל")))
+        self.assertFalse(off({}))
+
+
+class Mentor1590ImageTest(unittest.TestCase):
+    """1.590 (the owner 17.12.2026): a screenshot of his messages read into their text, word for word; each shown with the
+    paste box's reading of it, never an order here (sent only by the owner's click)."""
+
+    PNG = "data:image/png;base64," + __import__("base64").b64encode(b"\x89PNG fake").decode()
+
+    def test_the_messages_read_and_previewed(self):
+        from polybot import mentor_image as I
+        seen = {}
+
+        def asker(system, content):
+            seen["content"] = content
+            return '```json\n[{"author": "Raz Gamliel", "time": "20:09", "text": "נסדק לונג\\nכניסה מיידית\\nSTOP\\n25500"},' \
+                   ' {"author": null, "time": null, "text": "זהב יש לסגור"}, {"text": ""}, 7]\n```'
+        msgs = I.read(self.PNG, asker=asker)
+        self.assertEqual(seen["content"][0]["source"]["media_type"], "image/png")
+        self.assertEqual([m["text"] for m in msgs], ["נסדק לונג\nכניסה מיידית\nSTOP\n25500", "זהב יש לסגור"])
+        self.assertEqual((msgs[0]["author"], msgs[0]["time"], msgs[1]["author"]), ("Raz Gamliel", "20:09", None))
+        P = I.preview(msgs)
+        self.assertEqual((P[0]["kind"], P[0]["gold"], P[1]["gold"]), ("enter", False, True))
+        self.assertIn("זהב מבוטל", P[1]["what"])
+        self.assertFalse(I.preview(msgs, gold_off=False)[1]["gold"])
+
+    def test_a_bad_picture_or_answer_is_refused(self):
+        from polybot import mentor_image as I
+        for bad in ("", "data:text/plain;base64,aGVsbG8=", "data:image/png;base64,@@@", "data:image/png;base64,"):
+            with self.assertRaises(ValueError):
+                I.read(bad, asker=lambda s, c: "[]")
+        with self.assertRaises(ValueError):
+            I.read(self.PNG, asker=lambda s, c: "I can't read it")
+        self.assertEqual(I.read(self.PNG, asker=lambda s, c: "[]"), [])
+        big = "data:image/jpeg;base64," + __import__("base64").b64encode(b"x" * (I.MAX_BYTES + 1)).decode()
+        with self.assertRaises(ValueError):
+            I.read(big, asker=lambda s, c: "[]")
+
+
 class Mentor1589Test(unittest.TestCase):
     """1.589 (the owner 17.12.2026: "לבנות מיד את היכולת להבין 2 נכסים בהודעה אחת"): a message naming several instruments,
     each with its own clear exit / reduce / stop words, is split live (mentor_multi.would, all or nothing): each instrument a
@@ -18387,6 +18593,82 @@ class PaperTestsTest(unittest.TestCase):
             self.assertIsNone(c["rules"][0]["p"])  # (the bootstrap waits for the verdict's day)
             self.assertIn("error", T.deribit.exit_push("A"))  # (only a rule the research passed)
             self.assertTrue(c["big_unread"])  # (1.549: Bitcoin's candles not read: no verdict this pass)
+
+    def test_1590_the_owners_take_at_85_percent_of_the_most_it_can_win(self):
+        """1.590 (the owner 17.12.2026): a real position sold the moment selling all of it brings back what was paid and 85%
+        of the most it can win (shares x $1 less what was paid) on top; his field sets it (0: off); the pilot off: nothing."""
+        bid = {"p": 0.90}
+
+        def get(url, body=None, **k):
+            if url.endswith("/books"):
+                return [{"asset_id": x["token_id"], "bids": [{"price": str(bid["p"]), "size": "50"}], "asks": []} for x in body]
+            return None
+        sells = []
+
+        class Trader:
+            _balance = None
+
+            def configured(self):
+                return True
+
+            def stopped(self):
+                return None
+
+            def balance(self):
+                return 100.0
+
+            def token_balance(self, token):
+                return 10.0
+
+            def sell(self, token, shares, min_price):
+                sells.append((token, shares, min_price))
+                if refuse:
+                    refuse.pop()
+                    return "refused", 0.0, 0.0, "FOK not filled"
+                return "filled", round(shares * min_price, 2), shares, None
+        refuse = []
+        with tempfile.TemporaryDirectory() as tmp:
+            P, T = self._tests(tmp, get=get)
+            now = 1797500000.0
+            T.trader = Trader()
+            self.assertEqual(T.deribit.settings()["take_pct"], 85.0)
+            T.db.execute("INSERT INTO ld_signals (ts,cur,cid,expiry,strike,side,price,size,model,gap,hours,fee,token) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,?,?)", (now, "BTC", "k1", now + 86400, 90000.0, "yes", 0.6, 100.0, 0.7, 0.1, 24, 0.0, "tk1"))
+            sid = T.db.execute("SELECT id FROM ld_signals WHERE cid='k1'").fetchone()[0]
+            # (10 shares for $6: the most it can win $4; 85% of it $3.40: sold at 94c and over)
+            T.db.execute("INSERT INTO drb_live (ts, sig_id, cid, cur, strike, expiry, side, price, fee, shares, paid, status) VALUES "
+                         "(?,?,?,?,?,?,?,?,?,?,?,'filled')", (now, sid, "k1", "BTC", 90000.0, now + 86400, "yes", 0.6, 0.0, 10.0, 6.0))
+            T.db.commit()
+            bid["p"] = 0.95
+            T.deribit.exit_live(now + 10)
+            self.assertEqual(sells, [])  # (the pilot off: no real order of its at all)
+            self.assertTrue(T.deribit.set(live=True, now=now)["ok"])
+            bid["p"] = 0.93  # ($3.30 on top: under $3.40)
+            T.deribit.exit_live(now + 20)
+            self.assertEqual(sells, [])
+            self.assertTrue(T.deribit.set(take_pct=0)["ok"])  # (his field at 0: off)
+            bid["p"] = 0.97
+            T.deribit.exit_live(now + 30)
+            self.assertEqual(sells, [])
+            self.assertTrue(T.deribit.set(take_pct=85)["ok"])
+            self.assertIn("error", T.deribit.set(take_pct=float("nan")))
+            self.assertIn("error", T.deribit.set(take_pct=150))  # (never silently another percent than he typed)
+            self.assertIn("error", T.deribit.set(take_pct=5))
+            self.assertEqual(T.deribit.settings()["take_pct"], 85.0)
+            bid["p"] = 0.94
+            refuse.append(1)  # (the book thinned at the order: refused; tried again in 30 seconds, not 10 minutes)
+            T.deribit.exit_live(now + 40)
+            self.assertEqual(len(sells), 1)
+            T.deribit.exit_live(now + 50)
+            self.assertEqual(len(sells), 1)
+            sells.clear()
+            T.deribit.exit_live(now + 71)
+            self.assertEqual(sells, [("tk1", 10.0, 0.94)])
+            r = T.db.execute("SELECT sold_rule, pnl FROM drb_live WHERE cid='k1'").fetchone()
+            self.assertEqual(r[0], "take85")
+            self.assertAlmostEqual(r[1], 9.4 - 6.0)
+            T.deribit.exit_live(now + 1000)
+            self.assertEqual(len(sells), 1)  # (sold: never twice)
 
     def test_the_early_sales_verdict_kept_and_pushed_to_the_pilots_real_positions(self):
         from polybot import deribit as D
