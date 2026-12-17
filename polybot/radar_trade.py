@@ -755,8 +755,10 @@ class RadarTrade:
         return s
 
     def enter(self, sym, side, sizing, stop_kind="trail", stop_pct=2.0, tp_pct=None, tf="1m", preset="balanced", spring=True,
-              stop_floor=None):
-        """Into a long or a short: the marketable limit with its stop and target, after every check. {"ok", "trade", ...}."""
+              stop_floor=None, limit_fn=None, wait=None, stop_px=None):
+        """Into a long or a short: the marketable limit with its stop and target, after every check. {"ok", "trade", ...}.
+        (1.591, the semi-automatic mode: limit_fn(action, bid, ask) its own limit, wait its own seconds for the fill,
+        stop_px a static stop's exact price, under a floor.)"""
         from . import ibkr
         sym = str(sym or "").upper()
         if side not in ("long", "short"):
@@ -783,7 +785,7 @@ class RadarTrade:
                 raise ValueError(f"בדיקת מחיר מול IBKR נכשלה: {p['why']}")
             S = self.settings()
             action = "BUY" if side == "long" else "SELL"
-            limit = ibkr.radar_limit(action, q["bid"], q["ask"])
+            limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
             qty, ref = self._size(side, sizing, q, S["cap"], limit)
             if side == "short":
                 self._shortable(gw, sym, qty)
@@ -799,6 +801,17 @@ class RadarTrade:
                 if abs(float(floor["mark"]["ts"]) - float(stop_floor)) > 1e-6:
                     raise ValueError("הרצפה / התקרה בגרף השתנתה מאז שנבדקה: לבדוק שוב")
                 stop, stop_pct = floor["price"], floor["pct"]
+            elif stop_px is not None:
+                if stop_kind != "static":
+                    raise ValueError("מחיר סטופ קבוע רק לסטופ קבוע")
+                # (a function of the price now: the semi-automatic stop under a floor, held 0.2%-3% under it)
+                got = stop_px(base) if callable(stop_px) else stop_px
+                if got is None:
+                    raise ValueError("המחיר כבר מתחת לרצפה: לא נכנסים")
+                stop = rd_px(float(got[0] if isinstance(got, (tuple, list)) else got))
+                if (side == "long" and stop >= base) or (side == "short" and stop <= base):
+                    raise ValueError("המחיר כבר עבר את הסטופ: לא נכנסים")
+                stop_pct = round(abs(base - stop) / base * 100, 3)
             else:
                 stop = rd_px(stop_level(side, base, stop_pct))
             if abs(base - stop) <= (q["ask"] - q["bid"]) + 1e-9:
@@ -816,7 +829,8 @@ class RadarTrade:
                                             "stop": stop, "tp_pct": tp_pct, "tp": tp, "mark": mark, "tf": tf,
                                             **({"floor": floor["mark"]} if floor else {})}], "execs": []})
             try:
-                r = gw.radar_enter(sym, action, qty, limit, stop_kind, stop_pct, stop, tp)
+                r = gw.radar_enter(sym, action, qty, limit, stop_kind, stop_pct, stop, tp,
+                                   **({"wait": float(wait)} if wait is not None else {}))
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
                 self._update(rid, status="refused", closed=self.clock(), note=str(e)[:300])
                 raise ValueError(str(e))
@@ -826,11 +840,12 @@ class RadarTrade:
             self._update(rid, oca=r.get("oca"), ids={"parent": r["parent"], "stop": r.get("stop"), "tp": r.get("target"),
                                                      "closes": [], "adds": []},
                          note=r.get("warn"))
+            secs = float(wait) if wait is not None else 8.0
             if not r.get("filled"):  # (the limit didn't fill in its seconds and was cancelled: no trade; a leg left
                 self._update(rid, status="cancelled", closed=self.clock(),  # resting is cancelled by tick)
-                             note=((r.get("warn") or "") + " · הלימיט לא התמלא תוך 8 שניות ובוטל").strip(" ·"))
+                             note=((r.get("warn") or "") + f" · הלימיט לא התמלא תוך {secs:g} שניות ובוטל").strip(" ·"))
                 return {"ok": True, "qty": qty, "limit": limit, "filled": 0.0, "avg": None,
-                        "warn": "הלימיט לא התמלא תוך 8 שניות (המחיר ברח) ובוטל: לא נפתחה עסקה",
+                        "warn": f"הלימיט לא התמלא תוך {secs:g} שניות (המחיר ברח) ובוטל: לא נפתחה עסקה",
                         "trade": self._public(self._rows("WHERE id = ?", (rid,))[0])}
             try:
                 self._apply(sym, gw.radar_book(sym), self.clock())
@@ -841,7 +856,7 @@ class RadarTrade:
         finally:
             self._end(sym)
 
-    def add(self, sym, sizing, tf="1m", preset="balanced", spring=True):
+    def add(self, sym, sizing, tf="1m", preset="balanced", spring=True, limit_fn=None, wait=None):
         from . import ibkr
         sym = str(sym or "").upper()
         self._begin(sym, "הוספה")
@@ -864,7 +879,7 @@ class RadarTrade:
             if not p["ok"]:
                 raise ValueError(f"בדיקת מחיר מול IBKR נכשלה: {p['why']}")
             action = "BUY" if row["side"] == "long" else "SELL"
-            limit = ibkr.radar_limit(action, q["bid"], q["ask"])
+            limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
             qty, ref = self._size(row["side"], sizing, q, self.settings()["cap"], limit)
             if row["side"] == "short":
                 self._shortable(gw, sym, qty)
@@ -879,7 +894,7 @@ class RadarTrade:
                 fix[legs["tp"]["id"]] = {}
             self._event(row, "add", qty=qty, ref=ref, limit=limit, bid=q["bid"], ask=q["ask"], last=q["last"], mark=mark, tf=tf)
             try:
-                r = gw.radar_add(sym, action, qty, limit, row["qty"], fix)
+                r = gw.radar_add(sym, action, qty, limit, row["qty"], fix, **({"wait": float(wait)} if wait is not None else {}))
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
                 raise ValueError(str(e))
             except Exception as e:

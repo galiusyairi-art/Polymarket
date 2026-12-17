@@ -1,0 +1,599 @@
+"""1.591: the radar's semi-automatic mode (the owner & advisor's spec of 17.12.2026), IBKR mocked as in RadarTradeTest:
+a stock armed, a long on its next locked floor, out on its next locked ceiling; SIM after every restart."""
+import csv
+import datetime as dt
+import hashlib
+import os
+import tempfile
+import threading
+import time
+import unittest
+
+import tests.test_polybot as TP
+
+
+class Gw(TP.RadarTradeTest.Gw):
+    """The trading mode's IBKR, with the semi-automatic mode's own seconds for the fill."""
+
+    def radar_enter(self, *a, wait=None):
+        self.waits = getattr(self, "waits", []) + [("enter", wait)]
+        return super().radar_enter(*a)
+
+    def radar_add(self, *a, wait=None):
+        self.waits = getattr(self, "waits", []) + [("add", wait)]
+        return super().radar_add(*a)
+
+
+class RadarSemiTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def _make(self, h=12, m=0, mode="live"):
+        from polybot import radar as R, radar_semi as RS, radar_trade as RT
+        now = TP.RadarTradeTest._now(h, m)
+        gw = Gw(now, 100.0, ("U1234567",))
+        a = TP.RadarTradeTest.Atlas(gw, mode)
+        a.store.path = os.path.join(self.tmp.name, "atlas.db")
+        rd = R.Radar(a, yahoo=lambda *x, **k: [], clock=lambda: gw.now)
+        rd.trade = RT.RadarTrade(a, rd, clock=lambda: gw.now)
+        a.radar = rd
+        self.extra = {}  # (sym, tf) -> the marks added to the chart
+        real = rd.chart
+
+        def chart(sym, tf, preset="balanced", spring=True, since=0, now=None):
+            c = real(sym, tf, preset, spring, since, now)
+            c["signals"] = list(c.get("signals") or []) + list(self.extra.get((sym, tf), []))
+            return c
+        rd.chart = chart
+        rd.semi = RS.RadarSemi(a, rd, rd.trade, clock=lambda: gw.now)
+        rd.semi.sync = True
+        rd.follow()
+        return a, rd, rd.semi, gw
+
+    def _mark(self, sym, side, ts, level, tol=0.1, tf="1m"):
+        self.extra.setdefault((sym, tf), []).append({"i": -100, "ts": ts, "side": side, "kind": "x", "level": level,
+                                                     "tol": tol, "delta": 0, "vol_ratio": 1})
+
+    def _step(self, rd, gw, sec):
+        gw.now += sec
+        rd.follow(gw.now)
+        rd.trade.tick()  # (as the radar's loop: the trading mode's fills first, then the semi-automatic mode)
+        rd.semi.tick()
+
+    def _bar(self, gw, back=1):
+        return int(gw.now) - int(gw.now) % 60 - 60 * back
+
+    def test_no_retroactive_trigger_then_a_new_floor_enters_in_the_shadow(self):
+        a, rd, S, gw = self._make()
+        self._mark("PLTR", "floor", self._bar(gw, 3), 99.5)  # (on the chart before the arming: never a trigger)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)  # (locked after the arming)
+        self._step(rd, gw, 5)
+        p = S._sim()["PLTR"]
+        self.assertEqual(p["qty"], 39)  # (floor($4,000 / the ask 100.02))
+        self.assertAlmostEqual(p["avg"], 100.02)
+        self.assertAlmostEqual(p["stop"], 99.4)  # (the floor 99.5 - its tol 0.1)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])  # (SIM: no order)
+        # (a second floor while in the position: never a second entry)
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.6)
+        self._step(rd, gw, 65)
+        self.assertEqual(S._sim()["PLTR"]["qty"], 39)
+        self.assertTrue(any("כבר בפוזיציה" in x[2] for x in S.skips))
+
+    def test_the_stop_is_held_between_a_fifth_and_three_percent(self):
+        from polybot.radar_semi import entry_limit, stop_of
+        self.assertEqual(entry_limit(100.02), 100.17)  # (ask + 0.15%)
+        self.assertEqual(entry_limit(10.0), 10.03)  # (ask + 3c at least)
+        self.assertEqual(stop_of(99.5, 0.1, 100.0), (99.4, 0.6))
+        self.assertEqual(stop_of(99.95, 0.0, 100.0)[0], 99.8)  # (0.05% under: held to 0.20%)
+        self.assertEqual(stop_of(90.0, 0.0, 100.0)[0], 97.0)  # (10% under: held to 3%)
+        self.assertIsNone(stop_of(100.5, 0.1, 100.0))  # (the price already under it: no entry)
+
+    def test_live_entry_add_and_close_through_the_trading_mode(self):
+        a, rd, S, gw = self._make()
+        with self.assertRaises(ValueError):
+            S.set_mode("LIVE")  # (real money only with his confirm)
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(len(enter), 1)
+        parent, st = enter[0][1], enter[0][2]
+        self.assertEqual(parent.action, "BUY")
+        self.assertEqual(parent.totalQuantity, 39)
+        self.assertAlmostEqual(parent.lmtPrice, 100.17)  # (ask + max(3c, 0.15%))
+        self.assertEqual(st.orderType, "STP")
+        self.assertAlmostEqual(st.auxPrice, 99.4)  # (IBKR's own STP under the floor)
+        self.assertIn(("enter", 5.0), gw.waits)  # (what didn't fill in 5 seconds cancelled)
+        row = rd.trade.open_row("PLTR")
+        self.assertEqual(S._live_ids(), [row["id"]])
+        # (a second floor: never a second entry)
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.6)
+        self._step(rd, gw, 65)
+        self.assertEqual(len([c for c in gw.calls if c[0] == "enter"]), 1)
+        # (add: $4,000 more, the stop resized to every share)
+        r = S.add("PLTR")
+        self.assertTrue(r["ok"])
+        add = [c for c in gw.calls if c[0] == "add"][-1]
+        self.assertEqual(add[2], 39)
+        self.assertEqual(add[3], 78)
+        self.assertEqual(next(g for g in gw.legs["PLTR"] if g["id"] == st.orderId)["qty"], 78.0)
+        # (close: the atomic close of every share, never past zero)
+        S.close("PLTR")
+        close = [c for c in gw.calls if c[0] == "close"][-1]
+        self.assertEqual(close[1:3], ("SELL", 78))
+        self.assertEqual(gw.pos["PLTR"][0], 0)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        self.assertNotIn("PLTR", S.armed)  # (single shot: disarmed after the exit)
+
+    def test_the_stop_filled_first_then_the_close_sends_nothing(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        st = next(g for g in gw.legs["PLTR"] if g["type"] == "STP")
+        st["status"], st["filled"] = "Filled", 39.0  # (IBKR's STP filled a moment before his click)
+        gw._fill("PLTR", st["id"], "SLD", 39, 99.4)
+        self._step(rd, gw, 3)
+        n = len(gw.calls)
+        with self.assertRaises(ValueError):
+            S.close("PLTR")
+        self.assertFalse([c for c in gw.calls[n:] if c[0] in ("close", "enter", "add")])
+        self.assertEqual(gw.pos["PLTR"][0], 0)  # (never a short)
+
+    def test_the_ceiling_closes_and_the_ledger_writes_it(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 2), 101.0)  # (a ceiling before the entry: never an exit)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        gw.bid, gw.ask = 100.48, 100.52
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 101.0)
+        self._step(rd, gw, 65)
+        self.assertNotIn("PLTR", S._sim())
+        self.assertNotIn("PLTR", S.armed)
+        with open(S.csv_path, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([r["event"] for r in rows], ["entry", "exit"])
+        self.assertEqual(rows[1]["exit_reason"], "ceiling")
+        self.assertAlmostEqual(float(rows[1]["pnl"]), round((100.48 - 100.02) * 39, 2))
+
+    def test_the_add_and_close_accounting_in_the_shadow(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 101.98, 102.02
+        self._step(rd, gw, 1)
+        r = S.add("PLTR")
+        self.assertEqual((r["qty"], r["total"], r["stop_qty"]), (39, 78, 78))
+        self.assertAlmostEqual(r["avg"], (100.02 + 102.02) / 2, 3)
+        gw.bid, gw.ask = 102.98, 103.02
+        self._step(rd, gw, 1)
+        S.close("PLTR")
+        st = a._get("radar_semi_sim_day")
+        self.assertAlmostEqual(st["realised"], round((102.98 - 101.02) * 78, 2), 1)
+
+    def test_the_trigger_timeframe_is_its_own_and_a_restart_forgets_everything(self):
+        from polybot import radar_semi as RS
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)  # (1m, the default)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5, tf="5m")  # (a 5m floor: not his trigger)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        S.set_mode("LIVE", confirm=True)
+        S2 = RS.RadarSemi(a, rd, rd.trade, clock=lambda: gw.now)  # (a restart)
+        self.assertEqual((S2.mode, S2.armed), ("SIM", {}))
+
+    def test_the_day_guards(self):
+        # (9:30-9:40: no entry; 15:55: every stock disarmed; a future never armed; the kill line)
+        a, rd, S, gw = self._make(9, 33)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("09:30-09:40" in x[2] for x in S.skips))
+        a, rd, S, gw = self._make(15, 54)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 70)
+        self.assertEqual(S.armed, {})
+        with self.assertRaises(ValueError):
+            S.arm("MNQ", True)
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        S.arm("TQQQ", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 91.98, 92.02  # (-$315 open, under the -$300 line... and the stop is at 99.4)
+        S._sim_save({"PLTR": dict(S._sim()["PLTR"], stop=50.0)})
+        self._step(rd, gw, 1)
+        self.assertIsNotNone(S.killed)
+        self.assertEqual(S.armed, {})
+        with self.assertRaises(ValueError):
+            S.arm("TQQQ", True)
+
+    def test_max_open_and_single_shot_off_cools_down(self):
+        a, rd, S, gw = self._make()
+        S.set(max_open=1, single_shot=False)
+        S.arm("PLTR", True)
+        S.arm("TQQQ", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._mark("TQQQ", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(len(S._sim()), 1)
+        sym = next(iter(S._sim()))
+        S.close(sym)
+        self.assertIn(sym, S.armed)  # (single shot off: armed still, five minutes' wait)
+        self._mark(sym, "floor", self._bar(gw, 0) + 60, 99.5)
+        self._step(rd, gw, 65)
+        self.assertNotIn(sym, S._sim())
+        self.assertTrue(any("5 דקות" in x[2] for x in S.skips))
+
+    def test_the_routes_and_the_page(self):
+        import json
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from polybot.web import make_handler
+        cfg = TP.Config(assets=("btc",), db_path=os.path.join(self.tmp.name, "t.sqlite"), lab_assets=("btc",))
+        engine = TP.Engine(cfg, api=TP.FakeApi(), env={"POLYMARKET_PRIVATE_KEY": "0x" + "1" * 64}, streaming=False)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        try:
+            def post(path, body):
+                req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                try:
+                    with urllib.request.urlopen(req, timeout=5) as r:
+                        return r.status, json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    return e.code, json.loads(e.read())
+            with urllib.request.urlopen(base + "/api/atlas/radar/semi", timeout=10) as r:
+                v = json.loads(r.read())
+            self.assertEqual((v["mode"], v["armed"], v["settings"]["entry_usd"]), ("SIM", {}, 4000.0))
+            self.assertEqual(post("/api/atlas/radar/semi/set", {"entry_usd": 2500, "tf": "5m"})[1]["tf"], "5m")
+            self.assertEqual(post("/api/atlas/radar/semi/mode", {"mode": "LIVE"})[0], 400)  # (no confirm: refused)
+            self.assertEqual(post("/api/atlas/radar/semi/arm", {"sym": "MNQ", "on": True})[0], 400)  # (a future: never)
+            self.assertEqual(post("/api/atlas/radar/semi/disarm_all", {})[0], 200)
+            self.assertEqual(engine.atlas.radar.semi.mode, "SIM")
+        finally:
+            server.shutdown()
+            server.server_close()
+            engine.store.close()
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "polybot", "static", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for piece in ('id="sa-card"', 'data-sa-arm="${esc(sym)}"', 'id="sa-pos"', '"/api/atlas/radar/semi/mode"', "ARMED · $",
+                      'id="sa-disarm"', '"/api/atlas/radar/semi/close"', '"/api/atlas/radar/semi/add"'):
+            self.assertIn(piece, html)
+
+
+    # (the chaos review's must-fix list, kept as regression tests)
+    def test_the_owners_close_waits_for_the_loop_never_a_ghost(self):
+        import threading
+        import time
+        a, rd, S, gw = self._make()
+        S.set(single_shot=False)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        S.arm("TQQQ", True)
+        self._mark("TQQQ", "floor", self._bar(gw, 0) + 60, 99.5)
+        gw.now += 65
+        rd.follow(gw.now)
+        real = S._sim_save
+
+        def save(book):  # (the loop's entry: between its read of the book and its write, the owner's close lands)
+            if "TQQQ" in book:
+                time.sleep(0.3)
+            real(book)
+        S._sim_save = save
+        loop = threading.Thread(target=S.tick)
+        loop.start()
+        time.sleep(0.1)
+        S.close("PLTR")
+        loop.join()
+        S._sim_save = real
+        self.assertEqual(sorted(S._sim()), ["TQQQ"])
+
+    def _down(self, rd):
+        """Wrap the chart so it can be made to fail (an IBKR outage / reconnect)."""
+        inner = rd.chart
+        self.down = False
+
+        def chart(*a, **k):
+            if self.down:
+                raise RuntimeError("IBKR disconnected")
+            return inner(*a, **k)
+        rd.chart = chart
+
+    # 1. a floor that locked 9 minutes ago (backlog after an outage) is still taken: entry far from the floor
+    def test_stale_floor_after_outage_is_not_taken(self):
+        a, rd, S, gw = self._make()
+        self._down(rd)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 5)
+        armed_bar = self._bar(gw, 0)
+        self.down = True
+        for _ in range(60):
+            self._step(rd, gw, 10)  # 10 minutes of outage
+        # the backlog: a floor on the bar right after the arming, locked ~9 minutes ago
+        self._mark("PLTR", "floor", armed_bar + 60, 99.5)
+        self.down = False
+        gw.bid, gw.ask = 101.98, 102.02  # the price ran away from the floor meanwhile
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {}, f"entered on a 9-minute-old floor: {S._sim()}")
+
+    # 2. LIVE: the ceiling exit fails because another radar order is in flight -> the exit is lost for good
+    def test_live_ceiling_exit_retried_when_trade_busy(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        rd.trade._busy["TQQQ"] = "כניסה"  # another radar order (the owner's, or a semi entry on TQQQ) for a few seconds
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 101.0)
+        self._step(rd, gw, 65)
+        rd.trade._busy.pop("TQQQ")
+        for _ in range(10):
+            self._step(rd, gw, 5)
+        self.assertIsNone(rd.trade.open_row("PLTR"), "the locked ceiling never closed the LIVE position: " + repr(S.skips[-2:]))
+
+    # 3. SIM: no live quote at the ceiling -> ValueError escapes tick(): the other armed stocks' floors skipped, the exit lost
+    def test_tick_survives_a_ceiling_without_quote(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        S.arm("TQQQ", True)
+        real = S._quote
+        self.noq = True
+        S._quote = lambda sym, now: None if (sym == "PLTR" and self.noq) else real(sym, now)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 101.0)
+        self._mark("TQQQ", "floor", self._bar(gw, 0) + 60, 99.5)
+        gw.now += 65
+        rd.follow(gw.now)
+        err = None
+        try:
+            S.tick()
+        except Exception as e:
+            err = e
+        self.noq = False
+        for _ in range(5):
+            self._step(rd, gw, 5)
+        self.assertIsNone(err, f"tick() raised: {err!r}")
+        self.assertIn("TQQQ", S._sim(), "TQQQ's floor lost because PLTR's ceiling raised")
+        self.assertNotIn("PLTR", S._sim(), "PLTR's ceiling exit lost")
+
+    # 4. LIVE: the entry's answer never came (timeout) but IBKR filled: the position is orphaned (no ceiling, not in max_open)
+    def test_live_entry_timeout_that_filled_is_still_managed(self):
+        a, rd, S, gw = self._make()
+        orig = gw.radar_enter
+
+        def slow(*args, wait=None):
+            orig(*args, wait=wait)
+            raise TimeoutError("no answer from IBKR")
+        gw.radar_enter = slow
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        for _ in range(5):
+            self._step(rd, gw, 5)
+            rd.trade.tick()
+        row = rd.trade.open_row("PLTR")
+        self.assertEqual(gw.pos["PLTR"][0], 39)  # real shares at IBKR
+        self.assertTrue(row is not None and row["id"] in S._live_ids(),
+                        f"the filled entry is not in the semi book (row={row and row['status']}, ids={S._live_ids()}): no ceiling exit, not counted in max_open / kill")
+
+    # 5. the owner's manual radar trade: the semi table's Add / Close act on it (Add buys $4,000 of real money on it)
+    def test_semi_add_never_touches_a_manual_trade(self):
+        a, rd, S, gw = self._make()
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        n = len(gw.calls)
+        try:
+            S.add("PLTR")
+        except ValueError:
+            pass
+        self.assertFalse([c for c in gw.calls[n:] if c[0] == "add"], "semi Add sent a real add on the owner's manual trade")
+
+    # 6. LIVE: two floors in the same look on two stocks: the 2nd is refused by the trading mode's one-order lock, lost
+    def test_two_live_floors_same_look(self):
+        a, rd, S, gw = self._make()
+        S.sync = False
+        orig = gw.radar_enter
+
+        def slow(*args, wait=None):
+            time.sleep(0.4)
+            return orig(*args, wait=wait)
+        gw.radar_enter = slow
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        S.arm("TQQQ", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._mark("TQQQ", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        time.sleep(1.0)
+        for _ in range(3):
+            self._step(rd, gw, 5)
+        time.sleep(1.0)
+        n = len([c for c in gw.calls if c[0] == "enter"])
+        self.assertEqual(n, 2, f"only {n} entry sent; skips: {S.skips}")
+
+    # 7. changing the preset with a position open: ceilings of the new preset since the entry fire an immediate exit
+    def test_preset_change_does_not_fire_old_ceiling(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        # a ceiling already locked on the chart 1 minute after the entry (seen under the same key, so no trigger here);
+        # simulate a different preset's book returning a ceiling the position never saw
+        real = rd.chart
+        bar = self._bar(gw, 0) + 60
+
+        def chart(sym, tf, preset="balanced", spring=True, since=0, now=None):
+            c = real(sym, tf, preset, spring, since, now)
+            if preset == "strict":
+                c["signals"] = list(c["signals"]) + [{"i": -1, "ts": bar, "side": "ceiling", "kind": "x", "level": 101,
+                                                      "tol": 0.1, "delta": 0, "vol_ratio": 1}]
+            return c
+        rd.chart = chart
+        self._step(rd, gw, 240)  # 4 minutes later, the strict ceiling is 3 minutes old
+        S.set(preset="strict")
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim(), "a 3-minute-old ceiling closed the position the moment the preset changed")
+
+    # 8. a quote with no timestamps is taken as fresh
+    def test_quote_without_time_is_stale(self):
+        a, rd, S, gw = self._make()
+        rd._stream.setdefault("PLTR", {})
+        rd._stream["PLTR"].update(quote_at=None, at=None, bid=50.0, ask=50.1)
+        self.assertIsNone(S._quote("PLTR", gw.now), "a bid/ask with no time passed the staleness check")
+    def test_restart_keeps_managing_live(self):
+        from polybot import radar_semi as RS
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        S2 = RS.RadarSemi(a, rd, rd.trade, clock=lambda: gw.now)
+        S2.sync = True
+        rd.semi = S2
+        self._step(rd, gw, 5)
+        self.assertEqual(S2.mode, "SIM")
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 101.0)
+        self._step(rd, gw, 65)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+
+    def test_sim_gap_below_stop(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 95.0, 95.1
+        self._step(rd, gw, 3)
+        self.assertNotIn("PLTR", S._sim())
+        rows = S.ledger()
+        self.assertEqual(float(rows[-1]["price"]), 95.0)
+    def test_stale_floor_live(self):
+        a, rd, S, gw = self._make()
+        inner = rd.chart
+        down = {"v": False}
+
+        def chart(*x, **k):
+            if down["v"]:
+                raise RuntimeError("down")
+            return inner(*x, **k)
+        rd.chart = chart
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 5)
+        bar = self._bar(gw, 0)
+        down["v"] = True
+        for _ in range(60):
+            self._step(rd, gw, 10)
+        self._mark("PLTR", "floor", bar + 60, 99.5)
+        down["v"] = False
+        gw.px, gw.bid, gw.ask = 102.0, 101.98, 102.02
+        self._step(rd, gw, 5)
+        e = [c for c in gw.calls if c[0] == "enter"]
+        print(S.skips); self.assertFalse(e, f"LIVE BUY sent on a 9-minute-old floor: lmt {e and e[0][1].lmtPrice} stp {e and e[0][2].auxPrice}")
+
+    # (the expert review's remaining items)
+    def test_a_live_stop_out_is_written_and_disarms(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        st = next(g for g in gw.legs["PLTR"] if g["type"] == "STP")
+        st["status"], st["filled"] = "Filled", 39.0
+        gw._fill("PLTR", st["id"], "SLD", 39, 99.4)
+        self._step(rd, gw, 6)
+        self._step(rd, gw, 6)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        self.assertNotIn("PLTR", S.armed)
+        with open(S.csv_path, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["mode"], r["event"]) for r in rows], [("LIVE", "entry"), ("LIVE", "exit")])
+
+    def test_arming_before_the_open_stays_and_after_1555_is_refused(self):
+        a, rd, S, gw = self._make(9, 0)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S.armed)  # (armed before the open: kept for the session)
+        a, rd, S, gw = self._make(15, 56)
+        with self.assertRaises(ValueError):
+            S.arm("PLTR", True)
+
+    def test_a_click_on_a_row_that_changed_sends_nothing(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        with self.assertRaises(ValueError):
+            S.add("PLTR", expect="LIVE")  # (the page drew a LIVE row; it is SIM now)
+        with self.assertRaises(ValueError):
+            S.close("PLTR", expect="LIVE")
+        self.assertIn("PLTR", S._sim())
+        self.assertFalse([c for c in gw.calls if c[0] in ("add", "close", "enter")])
+
+    def test_real_losses_count_on_the_kill_line_in_sim_too(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        S.set_mode("SIM")
+        S.arm("TQQQ", True)
+        gw.bid, gw.ask = 91.98, 92.02  # (-$315 at IBKR, the STP left aside for the test)
+        st = next(g for g in gw.legs["PLTR"] if g["type"] == "STP")
+        st["aux"] = 50.0
+        self._step(rd, gw, 5)
+        self.assertIsNotNone(S.killed)
+        self.assertEqual(S.armed, {})
+
+    def test_an_entry_checked_again_at_the_send(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        S.sync = False
+        held = threading.Event()
+        real = S._live_enter
+
+        def slow(*x):
+            held.wait(2)
+            real(*x)
+        S._live_enter = slow
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        S.disarm_all()  # (the owner's Disarm All while the order thread starts)
+        held.set()
+        for th in [t for t in threading.enumerate() if t.name == "radar-semi-entry"]:
+            th.join(5)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertTrue(any("בוטלה לפני השליחה" in x[2] for x in S.skips))
+
+    def test_fairbot_untouched(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "polybot", "fairbot.py"), "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
+
+
+if __name__ == "__main__":
+    unittest.main()

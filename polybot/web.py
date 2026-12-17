@@ -735,6 +735,13 @@ def make_handler(engine, password=None):
                                                             (q.get("spring") or ["1"])[0] != "0", since))
                 except ValueError as e:
                     self._send(400, {"error": str(e)})
+            elif self.route == "/api/atlas/radar/semi":  # (1.591: the semi-automatic mode's bar, armed stocks, positions)
+                try:
+                    self._send(200, engine.atlas.radar.semi.view())
+                except Exception as e:
+                    self._send(502, {"error": f"{type(e).__name__}: {e}"[:300]})
+            elif self.route == "/api/atlas/radar/semi/ledger":
+                self._send(200, {"rows": engine.atlas.radar.semi.ledger(100)})
             elif self.route == "/api/atlas/discovery":  # (1.584: the black box's state and the arms' verdicts)
                 D = engine.atlas.discovery
                 self._send(200, {"health": D.health(), "summary": D.summary()})
@@ -1317,6 +1324,19 @@ def make_handler(engine, password=None):
                             got = T.forget(sym)
                         elif self.route == "/api/atlas/radar/trade/settings":
                             got = T.set(unit=body.get("unit"), cap=body.get("cap"), on=body.get("on"), confirm=body.get("confirm"))
+                        # (1.591: the semi-automatic mode; LIVE only with the owner's confirm, radar_semi.py)
+                        elif self.route == "/api/atlas/radar/semi/set":
+                            got = R.semi.set(**{k: body.get(k) for k in R.semi.KEYS})
+                        elif self.route == "/api/atlas/radar/semi/mode":
+                            got = R.semi.set_mode(str(body.get("mode") or ""), confirm=bool(body.get("confirm")))
+                        elif self.route == "/api/atlas/radar/semi/arm":
+                            got = R.semi.arm(sym, bool(body.get("on")))
+                        elif self.route == "/api/atlas/radar/semi/disarm_all":
+                            got = R.semi.disarm_all("הבעלים")
+                        elif self.route == "/api/atlas/radar/semi/add":
+                            got = R.semi.add(sym, expect=body.get("mode"))
+                        elif self.route == "/api/atlas/radar/semi/close":
+                            got = R.semi.close(sym, expect=body.get("mode"))
                         else:
                             self._send(404, {"error": "not found"})
                             return

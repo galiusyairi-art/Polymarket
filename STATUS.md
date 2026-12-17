@@ -4,6 +4,23 @@ Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.591 (built 17.12.2026, to deploy 18.12 after the Neon ZIP): the radar's semi-automatic mode (the owner & advisor's spec)
+- radar_semi.py: a stock armed ("Arm" on its chart) → a long on the next floor that LOCKS on the trigger's own
+  timeframe (1m / 5m + preset, never the chart's view) after the arming, taken only while fresh (15 s past its lock) on
+  IBKR's live feed; LMT ask + max(3c, 0.15%), what didn't fill in 5 s cancelled; IBKR's own STP at floor − tol, held
+  0.20%-3% under the bid (the price already under it: no entry); out on the next locked ceiling (Auto-Exit, on) by the
+  1.582 atomic non-flip close, a refused close tried again every few seconds. Add (+$entry, the stop resized to every
+  share) and Close in the positions table under the charts; the owner's own radar trades shown there without buttons.
+- SIM by default and after every restart (nothing armed); LIVE only with the owner's confirm (a red frame and badge);
+  a LIVE position stays managed (its ceiling, its stop) after a restart puts the next entry back on SIM.
+- Guards: stocks only (never MNQ / futures), 15:55 New York every stock disarmed, no entry 09:30-09:40 (a setting),
+  max 4 open, one order a stock at a time, single shot (off: 5 minutes' wait), the day's loss (realised + open) at
+  −$300 disarms all and blocks entries and adds for the day. Ledger: semi_auto_trades.csv beside the store.
+- Team review: an expert and a chaos researcher (DON'T SHIP until 6 fixes: a stale floor after a stall bought, a lost
+  ceiling exit, an exception out of the loop, an entry whose answer never came left unmanaged, the semi buttons on a
+  manual trade, the SIM book without a lock): all fixed, each with its regression test (tests/test_radar_semi.py, 23).
+- Open for the owner: positions are held overnight after 15:55 (only the arming ends; the STP stays at IBKR).
+
 ## 1.590 (17.12.2026): his comments beside an exit / a reduce / a stop are never his order of now (the owner: live, no card)
 - Found by 1.589's chaos review, in the single-asset path too: "ביטקוין אסור לסגור עכשיו" closed, "נסדק נממש מחר" sold half
   now, "בזהב שווה לשקול לצמצם" / "זהב תלוי בכם, אפשר לצמצם" sold, "זהב יש לממש קצת" sold half (the no-size default),

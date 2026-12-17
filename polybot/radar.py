@@ -206,6 +206,7 @@ class Radar:
         self.error = None
         self._own = None  # the radar's own IbGateway (its own thread and client id)
         self.trade = None  # (1.570) the trading mode (radar_trade.RadarTrade), set by Atlas
+        self.semi = None  # (1.591) the semi-automatic mode (radar_semi.RadarSemi), set by Atlas
         self._connect_tried = 0.0
         # (1.582) the futures followed beside the stocks (MNQ's front contract), at all hours: data only
         self._fut = {}  # root -> fut_bars()'s row, last read
@@ -642,6 +643,8 @@ class Radar:
                     self.follow()
                 if getattr(self, "trade", None) is not None:
                     self.trade.tick()  # (the trading mode's open trades: their fills taken in, the page open or not)
+                if getattr(self, "semi", None) is not None:
+                    self.semi.tick()  # (1.591: the armed stocks' floors, the open positions' ceilings and stops)
             except Exception as e:
                 log.warning("Radar: %s", e)
             stop.wait(2)

@@ -1767,6 +1767,24 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-badge { direction: ltr; font: 800 13px/1 system-ui, sans-serif; letter-spacing: .03em; padding: 7px 11px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--bg); white-space: nowrap; }
 .rd-badge.live { border-color: var(--good); color: var(--good); } .rd-badge.live::before { content: "● "; }
 .rd-badge.delayed, .rd-badge.stale { border-color: var(--warn); color: var(--warn); } .rd-badge.closed { color: var(--muted); }
+/* (1.591: the semi-automatic mode's bar, its arm boxes, its positions table) */
+.sa-card { border: 2px solid var(--line); }
+.sa-card.live { border-color: #dc2626; }
+.sa-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.sa-head h3 { margin: 0; font-size: 17px; }
+.sa-mode { font: 800 13px/1 system-ui, sans-serif; padding: 5px 10px; border-radius: 8px; background: var(--line); color: var(--text); }
+.sa-mode.live { background: #dc2626; color: #fff; }
+.sa-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
+.sa-bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.sa-bar input[type=number] { width: 84px; font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.sa-arm { display: inline-flex; gap: 4px; align-items: center; font: 700 12px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.sa-badge { font: 800 11px/1 system-ui, sans-serif; padding: 4px 6px; border-radius: 6px; background: #16a34a; color: #fff; white-space: nowrap; }
+.sa-badge.live { background: #dc2626; }
+.sa-pos { overflow-x: auto; }
+.sa-pos table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.sa-pos th, .sa-pos td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; white-space: nowrap; }
+.sa-up { color: #16a34a; } .sa-down { color: #dc2626; }
+.sa-skips { font-size: 12.5px; margin-top: 6px; }
 .rd-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
 .rd-seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 10px; overflow: hidden; direction: ltr; }
 .rd-seg button { font: inherit; font-weight: 700; padding: 6px 12px; border: 0; background: var(--bg); color: var(--muted); cursor: pointer; }
@@ -2123,8 +2141,28 @@ html.atlas-on .tk-fab { display: block; }
           <span class="rd-leg"><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M7 1 L13 11 L1 11 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>רצפה</span><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1 L7 1 L7 11 Z" fill="currentColor"/><path d="M1 1 L13 1 L7 11 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>תקרה</span></span>
         </div>
       </div>
+      <div class="card section sa-card" id="sa-card">
+        <div class="sa-head"><h3>🤖 מסחר חצי-אוטומטי</h3>
+          <span class="rd-hbtns"><span class="sa-mode" id="sa-mode">SIM</span>
+            <button class="btn small" id="sa-mode-btn">עבור ל-LIVE</button>
+            <button class="btn small danger" id="sa-disarm">⏹ Disarm All</button></span></div>
+        <p class="muted a-sub" style="margin:6px 0 0">מסמנים "Arm" בגרף של מניה: המערכת נכנסת ללונג ברצפה הבאה שננעלת אחרי הסימון (לא ברצפה שכבר על הגרף), עם סטופ STP של אינטראקטיב קצת מתחת לרצפה, ויוצאת בתקרה הבאה. SIM: צל על המחירים של IBKR, בלי שום פקודה. אחרי כל הפעלה מחדש: SIM ושום מניה לא מסומנת. רק מניות, לא חוזים.</p>
+        <div class="sa-bar">
+          <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
+          <span>טריגר</span><div class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></div>
+          <div class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></div>
+          <label><input type="checkbox" id="sa-auto"> יציאה אוטומטית בתקרה</label>
+          <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
+          <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
+          <label>מקסימום פוזיציות <input type="number" id="sa-max" min="1" max="12" step="1"></label>
+          <label>עצירה בהפסד יומי $ <input type="number" id="sa-kill" min="10" max="50000" step="10"></label>
+          <span id="sa-day" class="muted"></span>
+        </div>
+        <div class="sa-skips muted" id="sa-skips"></div>
+      </div>
       <div class="rd-wrap">
         <div class="rd-grid" id="rd-grid"></div>
+        <div class="card section sa-pos" id="sa-pos-card"><h3 style="margin:0 0 6px;font-size:16px">📋 פוזיציות</h3><div id="sa-pos"><p class="muted">טוען…</p></div></div>
         <div class="card section rd-feed"><h3>סימונים אחרונים</h3><div class="rd-rows" id="rd-feed"><p class="muted">טוען…</p></div></div>
       </div>
       <details class="card section" id="dc-card"><summary>🧪 קופסה שחורה ו-3 זרועות צל (צל בלבד: שום פקודה לא נשלחת)</summary>
@@ -5429,6 +5467,7 @@ function rdBuild() {
     <div class="rd-ch"><span class="rd-sym">${esc(sym)}</span><span class="rd-px" id="rd-px-${i}"></span><span class="rd-chg" id="rd-chg-${i}"></span>
       <span class="rd-tfs" id="rd-tfs-${i}">${["1m", "5m", "1d"].map((t) => `<button data-rd-ctf="${i}:${t}">${t}</button>`).join("")}</span>
       <span class="sp"></span><span class="rd-mini" id="rd-mini-${i}"></span>
+      <label class="sa-arm" title="Arm (Long on Floor): לונג ברצפה הבאה שננעלת"><input type="checkbox" data-sa-arm="${esc(sym)}"> Arm</label><span class="sa-badge hidden" id="sa-b-${i}"></span>
       <button class="rd-tr" data-rd-trade="${i}" title="גרף גדול עם כניסה, הוספה ויציאה">מצב מסחר</button>
       <button class="rd-x" data-rd-focus="${i}" title="הגדלה / חזרה לכולן">⤢</button></div>
     <div class="rd-cv"><canvas id="rd-cv-${i}"></canvas><div class="rd-tip hidden" id="rd-tip-${i}"></div></div></div>`).join(""));
@@ -5462,8 +5501,88 @@ async function radarLoad() {
     RD.busy = false;
     rdBadge();
   }
+  saLoad();
   if (!RD.tsym) RD.timer = setTimeout(radarLoad, RD.session && RD.session !== "closed" ? 3000 : 30000);
 }
+// ---- (1.591) the semi-automatic mode: its bar, the arm boxes, the positions table ----
+const SA = { v: null, busy: false, editing: false };
+async function saLoad() {
+  if (SA.busy) return;
+  SA.busy = true;
+  try {
+    const r = await fetch("/api/atlas/radar/semi", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    if (r.ok) saRender(await r.json());
+  } catch (e) { /* the next look */ }
+  SA.busy = false;
+}
+function saMoney(x) { return x == null ? "—" : `<span dir="ltr">${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>`; }
+function saRender(v) {
+  SA.v = v;
+  const S = v.settings || {}, live = v.mode === "LIVE";
+  $("sa-card").classList.toggle("live", live);
+  const m = $("sa-mode"); m.textContent = live ? "LIVE · כסף אמיתי" : "SIM"; m.classList.toggle("live", live);
+  $("sa-mode-btn").textContent = live ? "חזרה ל-SIM" : "עבור ל-LIVE";
+  const ae = document.activeElement;
+  [["sa-usd", S.entry_usd], ["sa-max", S.max_open], ["sa-kill", Math.abs(S.kill || 0)]].forEach(([id, x]) => { if (ae !== $(id)) $(id).value = x; });
+  $("sa-auto").checked = !!S.auto_exit; $("sa-single").checked = !!S.single_shot; $("sa-open").checked = !!S.block_open;
+  document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
+  document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
+  $("sa-day").innerHTML = `היום: <b class="${(v.day_pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(v.day_pnl)}</b>${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
+  setHtml($("sa-skips"), (v.skips || []).slice(0, 3).map((x) => `${esc(x.sym)}: ${esc(x.why)}`).join(" · "));
+  (RD.syms || []).forEach((sym, i) => {
+    const a = (v.armed || {})[sym], box = document.querySelector(`[data-sa-arm="${sym}"]`), b = $("sa-b-" + i);
+    if (box && box !== ae) box.checked = !!a;
+    if (b) { b.classList.toggle("hidden", !a); b.classList.toggle("live", live); if (a) b.textContent = `ARMED · $${Number(S.entry_usd).toLocaleString("en-US")} · ${a.tf}`; }
+  });
+  const rows = v.positions || [];
+  setHtml($("sa-pos"), rows.length ? `<table><thead><tr><th>מניה</th><th>מצב</th><th>מניות</th><th>ממוצע</th><th>Bid</th><th>רווח $</th><th>רווח %</th><th>STP פעיל</th><th></th></tr></thead><tbody>${rows.map((p) => `<tr>
+    <td><b>${esc(p.sym)}</b>${p.semi ? "" : ` <small class="muted">(ידני)</small>`}</td><td>${p.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</td>
+    <td>${p.shares}</td><td>${p.avg == null ? "—" : Number(p.avg).toFixed(2)}</td><td>${p.bid == null ? "—" : Number(p.bid).toFixed(2)}</td>
+    <td class="${(p.pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(p.pnl)}</td><td class="${(p.pnl_pct || 0) >= 0 ? "sa-up" : "sa-down"}">${p.pnl_pct == null ? "—" : `<span dir="ltr">${p.pnl_pct.toFixed(2)}%</span>`}</td>
+    <td>${p.stop == null ? "—" : Number(p.stop).toFixed(2)}</td>
+    <td>${!p.semi ? `<small class="muted">ב"מצב מסחר"</small>` : p.busy ? `<small class="muted">${esc(p.busy)}…</small>` : `<button class="btn small" data-sa-add="${esc(p.sym)}">+ $${Number(S.entry_usd).toLocaleString("en-US")}</button> <button class="btn small danger" data-sa-close="${esc(p.sym)}">סגור</button>`}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="muted">אין פוזיציות פתוחות</p>`);
+}
+async function saSet(body) { const r = await post("/api/atlas/radar/semi/set", body); if (r) saLoad(); }
+document.addEventListener("change", async (e) => {
+  const box = e.target.closest && e.target.closest("[data-sa-arm]");
+  if (box) {
+    const sym = box.dataset.saArm, on = box.checked;
+    const r = await post("/api/atlas/radar/semi/arm", { sym, on });
+    if (!r) box.checked = !on;
+    saLoad();
+    return;
+  }
+  const id = e.target.id;
+  if (id === "sa-usd") saSet({ entry_usd: Number(e.target.value) });
+  else if (id === "sa-max") saSet({ max_open: Number(e.target.value) });
+  else if (id === "sa-kill") saSet({ kill: -Math.abs(Number(e.target.value)) });
+  else if (id === "sa-auto") saSet({ auto_exit: e.target.checked });
+  else if (id === "sa-single") saSet({ single_shot: e.target.checked });
+  else if (id === "sa-open") saSet({ block_open: e.target.checked });
+});
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest && e.target.closest("[data-sa-tf],[data-sa-preset],#sa-mode-btn,#sa-disarm,[data-sa-add],[data-sa-close]");
+  if (!t) return;
+  if (t.dataset.saTf) return saSet({ tf: t.dataset.saTf });
+  if (t.dataset.saPreset) return saSet({ preset: t.dataset.saPreset });
+  if (t.id === "sa-disarm") { await post("/api/atlas/radar/semi/disarm_all", {}); return saLoad(); }
+  if (t.id === "sa-mode-btn") {
+    const live = SA.v && SA.v.mode === "LIVE";
+    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: לימיט, סטופ STP, יציאה בתקרה.</p><p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
+    await post("/api/atlas/radar/semi/mode", { mode: live ? "SIM" : "LIVE", confirm: !live });
+    return saLoad();
+  }
+  const add = t.dataset.saAdd, close = t.dataset.saClose, row = ((SA.v || {}).positions || []).find((p) => p.semi && p.sym === (add || close)) || {};
+  if (add) {
+    if (row.mode === "LIVE" && !(await confirmDialog(`להוסיף ל-${add}?`, `<p>קנייה אמיתית של עוד $${Number(SA.v.settings.entry_usd).toLocaleString("en-US")}, והסטופ יוגדל לכל המניות.</p>`, { okText: "כן, להוסיף" }))) return;
+    t.disabled = true; await post("/api/atlas/radar/semi/add", { sym: add, mode: row.mode }); return saLoad();
+  }
+  if (close) {
+    if (row.mode === "LIVE" && !(await confirmDialog(`לסגור את ${close}?`, `<p>הסטופ מבוטל קודם, ואז נמכרות בדיוק המניות שעוד מוחזקות (לעולם לא לשורט).</p>`, { okText: "כן, לסגור", okClass: "danger" }))) return;
+    t.disabled = true; await post("/api/atlas/radar/semi/close", { sym: close, mode: row.mode }); return saLoad();
+  }
+});
 // (one chart's answer laid on what the page has: the whole of it, or the bars from its cursor on. The marks new since
 //  the last look come back; the first look at a chart only learns what is there)
 function rdMerge(c, x) {

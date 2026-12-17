@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
 
 from .marketdays import close_hm, in_session, is_trading_day, next_trading_day, prev_trading_day
-from . import backfill, big4, deepreview, discovery, radar, radar_trade, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
+from . import backfill, big4, deepreview, discovery, radar, radar_semi, radar_trade, equity, portbot, intraday, labrun, livelab, mentor, mentor_video, scalp, sizing, spend, streaks, ticket
 
 log = logging.getLogger("polybot")
 NY = ZoneInfo("America/New_York")
@@ -176,6 +176,9 @@ class Atlas:
         #  the owner's own entries from a chart, on the radar's own IBKR connection, radar_trade.py)
         self.radar = radar.Radar(self)
         self.radar.trade = radar_trade.RadarTrade(self, self.radar)
+        # (1.591: the semi-automatic mode, the owner & advisor's spec of 17.12.2026: a stock armed, a long on its next
+        #  locked floor, out on its next locked ceiling; SIM after every restart, nothing armed: radar_semi.py)
+        self.radar.semi = radar_semi.RadarSemi(self, self.radar, self.radar.trade)
         # (1.584: the radar's black box and its three shadow arms, the owner & advisor's spec of 15.12.2026: shadow only,
         #  on an IBKR connection of its own, client id +3, data only: discovery.py)
         self.discovery = discovery.Discovery(self)

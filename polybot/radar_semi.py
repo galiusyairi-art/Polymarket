@@ -1,0 +1,704 @@
+"""Semi-automatic trading in the radar (the owner & advisor's spec of 17.12.2026, to deploy 18.12.2026).
+
+The owner arms a stock (a checkbox by its chart); the bot then takes a long on the first floor (▲) that LOCKS on the
+trigger timeframe after the arming, its stop IBKR's own STP a little under that floor, and (Auto-Exit on Ceiling) closes
+on the first ceiling (▼) that locks after the entry. The owner adds and closes from the positions table.
+
+Execution:
+- SIM (the default, and again after every restart): the same decisions, filled in the shadow on IBKR's live bid / ask
+  (an entry or an add at the ask, a close at the bid, the stop when the bid reaches it). No order is sent.
+- LIVE (the owner's explicit confirmation): through the radar's trading mode (radar_trade.RadarTrade) and its own IBKR
+  connection: the entry a marketable limit ask + max(3c, 0.15%) with its STP in one bracket, what didn't fill in 5 s
+  cancelled; an add the same way, the stop resized to every share; the close the 1.582 atomic close (the stop
+  cancelled and confirmed first, then exactly the shares still held: never past zero, never a short).
+
+Never: a future (stocks only), a second entry while a position or an entry is open on the stock, a floor that was on
+the chart before the arming, an entry 09:30-09:40 New York (unless the owner allows it) or after 15:55 (every stock is
+disarmed then), more than max_open positions, or anything once the day's loss (realised and open) reaches the kill line.
+The armed state and the mode live in memory only: a restart starts with nothing armed and SIM. The trigger's timeframe
+is its own setting, never the chart the owner is looking at.
+
+Every entry, add, exit (ceiling, stop, the owner's close) is written to semi_auto_trades.csv beside the store.
+"""
+import csv
+import datetime as dt
+import json
+import logging
+import math
+import os
+import threading
+import time
+
+from . import radar as rd
+
+log = logging.getLogger("polybot")
+
+DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": True, "auto_exit": True, "single_shot": True,
+            "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True}
+TFS = ("1m", "5m")
+PRESETS = ("sensitive", "balanced", "strict")
+STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
+BUFFER_MIN, BUFFER_PCT = 0.03, 0.0015  # the entry's limit: ask + max(3c, 0.15%)
+FILL_WAIT = 5.0
+EVERY = 4.0  # seconds between two looks at an armed stock's chart
+OPEN_BLOCK_M = 10  # minutes after 9:30 with no automatic entry (block_open)
+DISARM_BEFORE = 5  # minutes before the close every stock is disarmed
+QUOTE_STALE = 15.0  # seconds: a bid / ask older than this is no price for SIM
+FRESH = 15.0  # (the chaos review) seconds past its lock a floor may still be taken: after a stall / an outage, never
+CSV_NAME = "semi_auto_trades.csv"
+CSV_COLS = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset", "floor_level",
+            "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note")
+
+
+def entry_limit(ask):
+    """The entry's / an add's marketable limit: the ask plus max(3c, 0.15% of it), to the cent."""
+    return round(ask + max(BUFFER_MIN, ask * BUFFER_PCT), 2)
+
+
+def stop_of(level, tol, bid):
+    """The stop under a floor: level - tol, rounded down to the cent, its distance under the bid held to 0.20%-3.0%.
+    (price, pct) or None when the bid is already at or under level - tol (the floor broke before the entry)."""
+    raw = math.floor((float(level) - float(tol or 0)) * 100 + 1e-9) / 100
+    if not bid or bid <= 0 or raw >= bid:
+        return None
+    pct = (bid - raw) / bid * 100
+    held = min(STOP_MAX_PCT, max(STOP_MIN_PCT, pct))
+    if abs(held - pct) > 1e-9:
+        raw = math.floor(bid * (1 - held / 100) * 100 + 1e-9) / 100
+        pct = (bid - raw) / bid * 100
+    return raw, round(pct, 3)
+
+
+class RadarSemi:
+    KEYS = tuple(DEFAULTS)
+
+    def __init__(self, atlas, radar, trade, clock=time.time):
+        self.atlas, self.radar, self.trade, self.clock = atlas, radar, trade, clock
+        self.lock = threading.RLock()
+        self.mode = "SIM"  # (memory only: SIM after every restart)
+        self.armed = {}  # sym -> {"ts", "tf", "preset", "spring", "seen": set of (ts, side)}
+        self.watch = {}  # sym -> {"since", "seen"}: an open position's ceilings already on the chart
+        self.cool = {}  # sym -> until when no new entry (single_shot off)
+        self.busy = {}  # sym -> what is on its way (LIVE: an order thread)
+        self.killed = None  # {"day", "why", "at"}
+        self.disarmed_day = None  # (the 15:55 disarm, once a day)
+        self.last_look = {}  # sym -> when its chart was last read
+        self.skips = []  # [(ts, sym, why)]: the last reasons an armed trigger did nothing
+        self.known_live = {}  # trade id -> sym, open at the last look (to see one closed by its stop)
+        self.sync = False  # (tests: the LIVE orders on the caller's thread)
+        path = getattr(getattr(atlas, "store", None), "path", None)
+        self.csv_path = os.path.join(os.path.dirname(os.path.abspath(path)), CSV_NAME) if path else None
+
+    # ---------- settings ----------
+    def settings(self):
+        S = dict(DEFAULTS)
+        S.update({k: v for k, v in (self.atlas._get("radar_semi") or {}).items() if k in DEFAULTS})
+        return S
+
+    def set(self, **kw):
+        S = self.settings()
+        old = {k: S[k] for k in ("tf", "preset", "spring")}
+        for k, v in kw.items():
+            if v is None or k not in DEFAULTS:
+                continue
+            if k == "entry_usd":
+                v = float(v)
+                cap = float(self.trade.settings().get("cap") or 50000)
+                if not 100 <= v <= min(50000, cap):
+                    raise ValueError(f"סכום כניסה בין $100 ל-${min(50000, cap):,.0f} (תקרת הוראה של מצב המסחר)")
+            elif k == "tf":
+                if v not in TFS:
+                    raise ValueError("טווח הטריגר: 1m או 5m")
+            elif k == "preset":
+                if v not in PRESETS:
+                    raise ValueError("רגישות לא מוכרת")
+            elif k in ("spring", "auto_exit", "single_shot", "block_open"):
+                v = bool(v)
+            elif k == "max_open":
+                v = int(v)
+                if not 1 <= v <= 12:
+                    raise ValueError("מקסימום פוזיציות בין 1 ל-12")
+            elif k == "kill":
+                v = -abs(float(v))
+                if not -50000 <= v <= -10:
+                    raise ValueError("קו ההפסד היומי בין $10 ל-$50,000")
+            elif k == "cooldown":
+                v = max(300.0, float(v))
+            S[k] = v
+        self.atlas._set("radar_semi", S)
+        if any(S[k] != old[k] for k in old):
+            # (a trigger changed: what is armed is re-armed on the new one, its marks of now never counted)
+            for sym in list(self.armed):
+                self.arm(sym, True)
+        return S
+
+    def set_mode(self, mode, confirm=False):
+        if mode not in ("SIM", "LIVE"):
+            raise ValueError("מצב לא מוכר")
+        if mode == "LIVE" and not confirm:
+            raise ValueError("כסף אמיתי רק באישור")
+        if mode == "LIVE" and not self.trade.settings().get("on"):
+            raise ValueError("מצב המסחר של הרדאר כבוי בהגדרות")
+        with self.lock:
+            # (the mode is the next entry's: a position open keeps its own, SIM in the shadow, LIVE at IBKR)
+            self.mode = mode
+        return {"ok": True, "mode": self.mode}
+
+    # ---------- arming ----------
+    def _is_future(self, sym):
+        roots = {r for r, _ in getattr(rd, "FUT_ROOTS", ())}
+        return sym in roots or any(sym.startswith(r) and len(sym) > len(r) and not sym.isalpha() for r in roots)
+
+    def _chart(self, sym, S, now):
+        with self.radar.lock:
+            return self.radar.chart(sym, S["tf"], S["preset"], S["spring"], 0, now)
+
+    def arm(self, sym, on):
+        sym = str(sym or "").upper()
+        now = self.clock()
+        if not on:
+            with self.lock:
+                self.armed.pop(sym, None)
+            return {"ok": True, "armed": False}
+        if self._is_future(sym):
+            raise ValueError("חצי-אוטומטי רק במניות (לא חוזים עתידיים)")
+        if sym not in (self.radar.settings().get("symbols") or []):
+            raise ValueError("המניה לא ברשימת הרדאר")
+        if self.killed and self.killed.get("day") == self._day(now):
+            raise ValueError(f"נעצר להיום: {self.killed['why']}")
+        if self._minute(now) >= self._close_m(now) - DISARM_BEFORE:
+            raise ValueError("אחרי 15:55 ניו יורק: מסמנים מחר לפני הפתיחה או במהלך המסחר")
+        S = self.settings()
+        ch = self._chart(sym, S, now)  # (its marks of now: never a trigger)
+        if ch.get("error"):
+            raise ValueError(f"הגרף לא נקרא: {ch['error']}")
+        with self.lock:
+            self.armed[sym] = {"ts": now, "tf": S["tf"], "preset": S["preset"], "spring": S["spring"],
+                               "seen": {(s["ts"], s["side"]) for s in ch.get("signals") or []}}
+            self.last_look[sym] = now
+        return {"ok": True, "armed": True, "ts": now}
+
+    def disarm_all(self, why="כיבוי הכול"):
+        with self.lock:
+            n = len(self.armed)
+            self.armed.clear()
+        if n:
+            log.warning("Radar semi: %d disarmed (%s)", n, why)
+        return {"ok": True, "disarmed": n}
+
+    # ---------- time ----------
+    @staticmethod
+    def _day(now):
+        return rd.ny(now).date().isoformat()
+
+    @staticmethod
+    def _minute(now):
+        d = rd.ny(now)
+        return d.hour * 60 + d.minute
+
+    def _close_m(self, now):
+        d = rd.ny(now).date()
+        h, m = rd.close_hm(d)
+        return min(rd.CLOSE_M, h * 60 + m)
+
+    # ---------- the books ----------
+    def _sim(self):
+        return dict(self.atlas._get("radar_semi_sim") or {})
+
+    def _sim_save(self, book):
+        self.atlas._set("radar_semi_sim", book)
+
+    def _live_ids(self):
+        return list(self.atlas._get("radar_semi_live") or [])
+
+    def _live_rows(self, open_only=True):
+        ids = self._live_ids()
+        if not ids:
+            return []
+        marks = ",".join("?" * len(ids))
+        where = f"WHERE id IN ({marks})" + (" AND status IN ('sending', 'open')" if open_only else "")
+        return self.trade._rows(where, tuple(ids))
+
+    def _open_positions(self):
+        """{sym: position} of the semi-automatic book, both modes: SIM the shadow's, LIVE the radar's rows of ours (a
+        LIVE position stays managed, its ceiling and its stop, after a restart puts the next entry back on SIM)."""
+        out = {r["sym"]: dict(r, mode="LIVE") for r in self._live_rows()}
+        out.update({s: dict(p, mode="SIM") for s, p in self._sim().items() if p.get("qty", 0) > 0})
+        return out
+
+    def _where(self, sym):
+        """"SIM", "LIVE" or None: where this stock's position is (the owner's buttons and the ceiling go there)."""
+        p = self._sim().get(sym)
+        if p and p.get("qty"):
+            return "SIM"
+        row = self.trade.open_row(sym)
+        if row and row["id"] in self._live_ids():  # (the owner's own radar trade: never the semi table's buttons)
+            return "LIVE"
+        return None
+
+    def _quote(self, sym, now):
+        q = self.trade._quote(sym)
+        at = q.get("quote_at") or q.get("at")
+        if not q.get("bid") or not q.get("ask") or not at or now - at > QUOTE_STALE:
+            return None
+        return q
+
+    # ---------- the day's result and the kill line ----------
+    def day_pnl(self, now, mode=None):
+        """The day's result, realised and open: the mode of the next entry (the kill line's), or "SIM" / "LIVE"."""
+        mode = mode or self.mode
+        day = self._day(now)
+        if mode == "SIM":
+            st = self.atlas._get("radar_semi_sim_day") or {}
+            real = float(st.get("realised") or 0.0) if st.get("day") == day else 0.0
+            upl = 0.0
+            for sym, p in self._sim().items():
+                q = self.trade._quote(sym)
+                if p.get("qty") and q.get("bid"):
+                    upl += (q["bid"] - p["avg"]) * p["qty"]
+            return real + upl
+        total = 0.0
+        for r in self._live_rows(open_only=False):
+            if r["status"] in ("sending", "open"):
+                q = self.trade._quote(r["sym"])
+                if r.get("qty") and r.get("avg") and q.get("bid"):
+                    total += (q["bid"] - r["avg"]) * r["qty"]
+            elif r.get("closed") and self._day(r["closed"]) == day and r.get("pnl") is not None:
+                total += float(r["pnl"])
+        return total
+
+    def _sim_realised(self, now, pnl):
+        day = self._day(now)
+        st = self.atlas._get("radar_semi_sim_day") or {}
+        if st.get("day") != day:
+            st = {"day": day, "realised": 0.0}
+        st["realised"] = round(float(st.get("realised") or 0.0) + pnl, 2)
+        self.atlas._set("radar_semi_sim_day", st)
+
+    # ---------- the loop ----------
+    def tick(self, now=None):
+        """Every two seconds (the radar's loop): the day's guards, the SIM stops, a stop that closed a LIVE position, the
+        ceilings of the open positions, then the floors of the armed stocks. Under the lock (the SIM book and the busy
+        marks shared with the owner's buttons); a stock's failure never stops the others'."""
+        with self.lock:
+            self._tick(now or self.clock())
+
+    def _tick(self, now):
+        S = self.settings()
+        state = rd.session_state(now, False)
+        m = self._minute(now)
+        day = self._day(now)
+        if self.armed and m >= self._close_m(now) - DISARM_BEFORE:  # (an arm before the open stays for the session)
+            self.disarm_all("15:55 ניו יורק")
+        gone = [x for x in self.armed if x not in (self.radar.settings().get("symbols") or [])]
+        for x in gone:  # (taken off the watchlist: disarmed)
+            self.armed.pop(x, None)
+        if state == "open":
+            self._sim_stops(now, S)  # (the shadow's stops on the session's live bid only)
+        self._live_closed(now, S)
+        if self.killed is None or self.killed.get("day") != day:
+            self.killed = None
+            pnl = self.day_pnl(now) + (self.day_pnl(now, "LIVE") if self.mode == "SIM" else 0.0)  # (real losses: always)
+            if pnl <= S["kill"]:
+                self.killed = {"day": day, "why": f"ההפסד היומי ${pnl:,.0f} הגיע לקו ${S['kill']:,.0f}", "at": now}
+                self.disarm_all("קו ההפסד היומי")
+        if state != "open":
+            return
+        opn = self._open_positions()
+        for sym in list(opn):
+            try:
+                self._ceiling(sym, opn[sym], now, S)
+            except Exception as e:
+                self._skip(now, sym, f"יציאה בתקרה: {e}"[:200])
+                log.warning("Radar semi: ceiling %s: %s", sym, e)
+        for sym in list(self.armed):
+            try:
+                self._floor(sym, now, S, opn)
+            except Exception as e:
+                self._skip(now, sym, f"רצפה: {e}"[:200])
+                log.warning("Radar semi: floor %s: %s", sym, e)
+
+    def _marks(self, sym, now, S):
+        try:
+            ch = self._chart(sym, S, now)
+        except Exception as e:
+            log.warning("Radar semi: chart %s: %s", sym, e)
+            return None
+        return None if ch.get("error") else ch
+
+    def _skip(self, now, sym, why):
+        self.skips = (self.skips + [(now, sym, why)])[-30:]
+
+    def _floor(self, sym, now, S, opn):
+        a = self.armed.get(sym)
+        if a is None or now - self.last_look.get(sym, 0) < EVERY:
+            return
+        self.last_look[sym] = now
+        ch = self._marks(sym, now, {**S, "tf": a["tf"], "preset": a["preset"], "spring": a["spring"]})
+        if ch is None:
+            return
+        period = rd.TFS[a["tf"]]
+        new = [s for s in ch.get("signals") or [] if (s["ts"], s["side"]) not in a["seen"]]
+        for s in new:
+            a["seen"].add((s["ts"], s["side"]))
+        floors = [s for s in new if s["side"] == "floor" and s["ts"] + period > a["ts"] - rd.LOCK_GRACE]
+        if not floors:
+            return
+        f = max(floors, key=lambda s: s["ts"])
+        late = now - (f["ts"] + period) - rd.LOCK_GRACE
+        if late > FRESH:  # (a stall, an outage, history read again: a floor of minutes ago is no trigger)
+            self._skip(now, sym, f"רצפה ישנה ({int(late + rd.LOCK_GRACE)} שניות אחרי הנר): לא נכנסים")
+            return
+        if ((ch.get("feed") or {}).get("badge") or "live") != "live":
+            self._skip(now, sym, "הגרף לא חי מ-IBKR (Yahoo / מושהה): לא נכנסים")
+            return
+        if self.mode == "LIVE" and (any(v == "entry" for v in self.busy.values()) or getattr(self.trade, "_busy", None)):
+            a["seen"].discard((f["ts"], f["side"]))  # (another order of the radar on its way: looked at again, while fresh)
+            return
+        if sym in opn or sym in self.busy:
+            self._skip(now, sym, "כבר בפוזיציה / הוראה בדרך: רצפה נוספת לא נכנסת")
+            return
+        why = self._entry_blocked(sym, now, S, opn)
+        if why:
+            self._skip(now, sym, why)
+            return
+        self._enter(sym, f, now, S, a)
+        if sym in self._sim():  # (counted at once: two floors in the same look never pass max_open together)
+            opn[sym] = self._sim()[sym]
+
+    def _entry_blocked(self, sym, now, S, opn):
+        m = self._minute(now)
+        if S["block_open"] and rd.OPEN_M <= m < rd.OPEN_M + OPEN_BLOCK_M:
+            return "09:30-09:40: אין כניסה אוטומטית"
+        if m >= self._close_m(now) - DISARM_BEFORE:
+            return "אחרי 15:55: אין כניסה"
+        if self.killed:
+            return self.killed["why"]
+        if len(opn) + len(self.busy) >= int(S["max_open"]):
+            return f"כבר {int(S['max_open'])} פוזיציות פתוחות"
+        if now < self.cool.get(sym, 0):
+            return "בהמתנה אחרי יציאה (5 דקות)"
+        return None
+
+    # ---------- the entry ----------
+    def _enter(self, sym, f, now, S, a):
+        q = self._quote(sym, now)
+        if q is None:
+            self._skip(now, sym, "אין Bid/Ask חי")
+            return
+        st = stop_of(f["level"], f.get("tol"), q["bid"])
+        if st is None:
+            self._skip(now, sym, "המחיר כבר מתחת לרצפה: לא נכנסים")
+            return
+        stop, pct = st
+        qty = int(math.floor(S["entry_usd"] / q["ask"] + 1e-9))
+        if qty < 1:
+            self._skip(now, sym, "הסכום קטן ממניה אחת")
+            return
+        info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"]}
+        if self.mode == "SIM":
+            book = self._sim()
+            book[sym] = {"qty": qty, "avg": q["ask"], "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info}
+            self._sim_save(book)
+            self._ceil_watch(sym, now, self._cfg(book[sym], S))
+            self._log(now, "SIM", sym, "entry", qty, q["ask"], qty, q["ask"], stop_px=stop, adds=0, **info)
+            return
+        self.busy[sym] = "entry"
+        th = threading.Thread(target=self._live_enter, args=(sym, f, pct, S, info), daemon=True, name="radar-semi-entry")
+        if self.sync:
+            th.run()
+        else:
+            th.start()
+
+    def _live_enter(self, sym, f, pct, S, info):
+        sent = self.clock()
+        with self.lock:  # (checked again at the send: disarmed, the kill line, 15:55 meanwhile: nothing sent)
+            why = ("לא מסומנת יותר" if sym not in self.armed else
+                   self.killed["why"] if self.killed else
+                   "אחרי 15:55" if self._minute(sent) >= self._close_m(sent) - DISARM_BEFORE else None)
+        if why:
+            self._skip(sent, sym, f"הכניסה בוטלה לפני השליחה: {why}")
+            self._unbusy(sym, "entry")
+            return
+        try:
+            # (the stop read again from IBKR's bid at the moment of sending: floor - tol, held 0.2%-3% under it)
+            r = self.trade.enter(sym, "long", {"mode": "usd", "value": S["entry_usd"]}, stop_kind="static", stop_pct=pct,
+                                 tp_pct=None, tf=info["tf"], preset=info["preset"], spring=S["spring"],
+                                 limit_fn=lambda action, bid, ask: entry_limit(ask), wait=FILL_WAIT,
+                                 stop_px=lambda bid: stop_of(f["level"], f.get("tol"), bid))
+            t = r.get("trade") or {}
+            if (r.get("filled") or 0) > 0 and t.get("id"):
+                self._adopt(sym, t["id"], S, info)
+                self._log(self.clock(), "LIVE", sym, "entry", r.get("filled"), r.get("avg"), r.get("filled"), r.get("avg"),
+                          stop_px=t.get("stop_px"), adds=0, note=r.get("warn"), **info)
+            else:
+                self._skip(self.clock(), sym, r.get("warn") or "הכניסה לא התמלאה")
+        except Exception as e:
+            self._skip(self.clock(), sym, f"הכניסה נדחתה: {e}"[:200])
+            log.warning("Radar semi: entry %s: %s", sym, e)
+            # (no answer from IBKR, the order perhaps filled: a row of the trading mode opened since the send is ours)
+            row = self.trade.open_row(sym)
+            if row and (row.get("opened") or 0) >= sent - 1 and row["id"] not in self._live_ids():
+                self._adopt(sym, row["id"], S, info)
+        finally:
+            self._unbusy(sym, "entry")
+
+    def _adopt(self, sym, tid, S, info):
+        with self.lock:
+            ids = self._live_ids()
+            if tid not in ids:
+                self.atlas._set("radar_semi_live", (ids + [tid])[-500:])
+            self.known_live[tid] = sym
+        self._ceil_watch(sym, self.clock(), {**S, "tf": info["tf"], "preset": info["preset"]})
+
+    # ---------- the exits ----------
+    @staticmethod
+    def _cfg(pos, S):
+        """The trigger a position was entered on (its ceilings read on it, whatever the bar says now)."""
+        tri = (pos or {}).get("triangle") or {}
+        return {**S, "tf": (pos or {}).get("tf") or tri.get("tf") or S["tf"],
+                "preset": (pos or {}).get("preset") or tri.get("preset") or S["preset"],
+                "spring": (pos or {}).get("spring", S["spring"])}
+
+    def _ceil_watch(self, sym, now, S):
+        ch = self._marks(sym, now, S)
+        self.watch[sym] = {"since": now, "seen": {(s["ts"], s["side"]) for s in (ch or {}).get("signals") or []},
+                           "ok": ch is not None}
+
+    def _ceiling(self, sym, pos, now, S):
+        if not S["auto_exit"] or sym in self.busy:
+            return
+        w = self.watch.get(sym)
+        C = self._cfg(pos, S)
+        if w is None or not w.get("ok"):
+            # (after a restart, or its chart not read at the entry: what is on the chart now is never a trigger)
+            self._ceil_watch(sym, now, C)
+            return
+        if now - self.last_look.get(("x", sym), 0) < EVERY:
+            return
+        self.last_look[("x", sym)] = now
+        if not w.get("exit"):
+            ch = self._marks(sym, now, C)
+            if ch is None:
+                return
+            period = rd.TFS[C["tf"]]
+            new = [s for s in ch.get("signals") or [] if (s["ts"], s["side"]) not in w["seen"]]
+            for s in new:
+                w["seen"].add((s["ts"], s["side"]))
+            if any(s["side"] == "ceiling" and s["ts"] + period > w["since"] - rd.LOCK_GRACE for s in new):
+                w["exit"] = "ceiling"  # (kept till the position is gone: a refused close tried again every few seconds)
+        if w.get("exit"):
+            self.close(sym, reason=w["exit"], now=now)
+
+    def _sim_stops(self, now, S):
+        book = self._sim()
+        for sym, p in list(book.items()):
+            q = self._quote(sym, now)
+            if not q or not p.get("qty"):
+                continue
+            if q["bid"] <= p["stop"]:
+                self._sim_close(sym, p, min(p["stop"], q["bid"]), "stop", now, S)
+
+    def _sim_close(self, sym, p, price, reason, now, S):
+        book = self._sim()
+        book.pop(sym, None)
+        self._sim_save(book)
+        pnl = round((price - p["avg"]) * p["qty"], 2)
+        self._sim_realised(now, pnl)
+        self._log(now, "SIM", sym, "exit", p["qty"], price, 0, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
+                  floor_level=p.get("floor_level"), stop_px=p.get("stop"), adds=p.get("adds"), reason=reason, pnl=pnl)
+        self._after_exit(sym, now, S)
+
+    def _after_exit(self, sym, now, S):
+        self.watch.pop(sym, None)
+        if S["single_shot"]:
+            self.armed.pop(sym, None)
+        else:
+            self.cool[sym] = now + max(300.0, float(S["cooldown"]))
+
+    def _live_closed(self, now, S):
+        """A LIVE position of ours closed outside our close (its stop): the exit written, the stock disarmed."""
+        open_ids = {r["id"]: r["sym"] for r in self._live_rows()}
+        for tid, sym in list(self.known_live.items()):
+            if tid in open_ids:
+                continue
+            self.known_live.pop(tid, None)
+            rows = self.trade._rows("WHERE id = ?", (tid,))
+            r = rows[0] if rows else {}
+            self._log(now, "LIVE", sym, "exit", r.get("exit_qty"), r.get("exit_avg"), 0, r.get("avg"),
+                      stop_px=r.get("stop_px"), reason=(r.get("note") or "stop")[:60], pnl=r.get("pnl"),
+                      commission=self._commission(r))
+            self._after_exit(sym, now, S)
+        for tid, sym in open_ids.items():
+            self.known_live.setdefault(tid, sym)
+
+    @staticmethod
+    def _commission(r):
+        try:
+            return round(sum(float(x.get("commission") or 0) for x in r.get("execs") or []), 2)
+        except Exception:
+            return None
+
+    # ---------- the owner's buttons (and the ceiling) ----------
+    def add(self, sym, now=None, expect=None):
+        """+$entry: SIM at the ask; LIVE through the trading mode, its stop resized to every share. Never after the
+        day's kill line; one order at a time a stock (checked and marked under the lock)."""
+        sym = str(sym or "").upper()
+        now = now or self.clock()
+        S = self.settings()
+        with self.lock:
+            if sym in self.busy:
+                raise ValueError("הוראה כבר בדרך במניה הזו")
+            if self.killed and self.killed.get("day") == self._day(now):
+                raise ValueError(f"נעצר להיום: {self.killed['why']}")
+            where = self._where(sym)
+            if where is None:
+                raise ValueError("אין פוזיציה חצי-אוטומטית פתוחה במניה")
+            if expect and expect != where:  # (the row he clicked is gone: never another one's order)
+                raise ValueError("הפוזיציה השתנתה מאז שהטבלה צוירה: לרענן ולנסות שוב")
+            if where == "SIM":
+                book = self._sim()
+                p = book.get(sym)
+                q = self._quote(sym, now)
+                if q is None:
+                    raise ValueError("אין Bid/Ask חי")
+                n = int(math.floor(S["entry_usd"] / q["ask"] + 1e-9))
+                if n < 1:
+                    raise ValueError("הסכום קטן ממניה אחת")
+                tot = p["qty"] + n
+                p.update(avg=round((p["avg"] * p["qty"] + q["ask"] * n) / tot, 4), qty=tot, adds=p.get("adds", 0) + 1)
+                book[sym] = p
+                self._sim_save(book)
+                self._log(now, "SIM", sym, "add", n, q["ask"], tot, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
+                          floor_level=p.get("floor_level"), stop_px=p["stop"], adds=p["adds"])
+                return {"ok": True, "qty": n, "total": tot, "avg": p["avg"], "stop_qty": tot}
+            row = self.trade.open_row(sym)
+            self.busy[sym] = "add"
+        C = self._cfg(row, S)
+        try:
+            r = self.trade.add(sym, {"mode": "usd", "value": S["entry_usd"]}, tf=C["tf"], preset=C["preset"], spring=C["spring"],
+                               limit_fn=lambda action, bid, ask: entry_limit(ask), wait=FILL_WAIT)
+        finally:
+            self._unbusy(sym, "add")
+        row = self.trade.open_row(sym) or row
+        adds = len((row.get("ids") or {}).get("adds") or [])
+        self._log(self.clock(), "LIVE", sym, "add", r.get("filled"), r.get("avg"), row.get("qty"), row.get("avg"),
+                  tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"), adds=adds, note=r.get("warn"))
+        return r
+
+    def _unbusy(self, sym, what):
+        with self.lock:
+            if self.busy.get(sym) == what:  # (only the mark this call set: never another order's still on its way)
+                self.busy.pop(sym, None)
+
+    def close(self, sym, reason="manual", now=None, expect=None):
+        """The position closed: SIM at the bid; LIVE by the 1.582 atomic close (on a thread of its own when the ceiling
+        asks, so the radar's loop never waits on IBKR)."""
+        sym = str(sym or "").upper()
+        now = now or self.clock()
+        S = self.settings()
+        with self.lock:
+            if sym in self.busy:
+                raise ValueError("הוראה כבר בדרך במניה הזו")
+            where = self._where(sym)
+            if where is None:
+                raise ValueError("אין פוזיציה חצי-אוטומטית פתוחה במניה")
+            if expect and expect != where:
+                raise ValueError("הפוזיציה השתנתה מאז שהטבלה צוירה: לרענן ולנסות שוב")
+            if where == "SIM":
+                p = self._sim().get(sym)
+                q = self._quote(sym, now)
+                if q is None:
+                    raise ValueError("אין Bid/Ask חי")
+                self._sim_close(sym, p, q["bid"], reason, now, S)
+                return {"ok": True, "qty": p["qty"], "price": q["bid"]}
+            self.busy[sym] = "close"
+        if reason == "ceiling":
+            th = threading.Thread(target=self._live_close, args=(sym, reason, S), daemon=True, name="radar-semi-close")
+            th.run() if self.sync else th.start()
+            return {"ok": True, "sent": True}
+        return self._live_close(sym, reason, S)
+
+    def _live_close(self, sym, reason, S):
+        row = self.trade.open_row(sym)
+        C = self._cfg(row, S)
+        try:
+            r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"])
+        except Exception as e:
+            log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
+            if reason != "ceiling":
+                raise
+            self._skip(self.clock(), sym, f"היציאה בתקרה נכשלה, תנוסה שוב: {e}"[:200])
+            return None
+        finally:
+            self._unbusy(sym, "close")
+        with self.lock:
+            tid = next((t for t, s in self.known_live.items() if s == sym), None)
+            rows = self.trade._rows("WHERE id = ?", (tid,)) if tid else []
+            row = rows[0] if rows else {}
+            if row and row.get("status") not in ("sending", "open"):
+                self.known_live.pop(tid, None)
+                self._log(self.clock(), "LIVE", sym, "exit", row.get("exit_qty"), row.get("exit_avg"), 0, row.get("avg"),
+                          tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"),
+                          adds=len((row.get("ids") or {}).get("adds") or []), reason=reason, pnl=row.get("pnl"),
+                          commission=self._commission(row), note=r.get("warn"))
+                self._after_exit(sym, self.clock(), S)
+        return r
+
+    # ---------- the ledger ----------
+    def _log(self, now, mode, sym, event, qty, price, total, avg, tf=None, preset=None, floor_level=None, stop_px=None,
+             adds=None, reason=None, commission=None, pnl=None, note=None, floor_ts=None):
+        if not self.csv_path:
+            return
+        row = {"ts": round(now, 3), "time_ny": rd.ny(now).strftime("%Y-%m-%d %H:%M:%S"), "mode": mode, "sym": sym,
+               "event": event, "qty": qty, "price": price, "total_qty": total, "avg": avg, "trigger_tf": tf,
+               "preset": preset, "floor_level": floor_level, "stop_px": stop_px, "adds_count": adds,
+               "exit_reason": reason, "commission": commission, "pnl": pnl, "note": note}
+        try:
+            with self.lock:
+                self._write(row)
+        except Exception as e:
+            log.warning("Radar semi: ledger: %s", e)
+
+    def _write(self, row):
+        new = not os.path.exists(self.csv_path)
+        with open(self.csv_path, "a", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, fieldnames=CSV_COLS)
+            if new:
+                w.writeheader()
+            w.writerow({k: ("" if v is None else v) for k, v in row.items()})
+
+    def ledger(self, n=50):
+        if not self.csv_path or not os.path.exists(self.csv_path):
+            return []
+        with open(self.csv_path, encoding="utf-8") as fh:
+            return list(csv.DictReader(fh))[-n:]
+
+    # ---------- the page ----------
+    def view(self, now=None):
+        now = now or self.clock()
+        S = self.settings()
+        rows = []
+        if True:
+            for sym, p in self._sim().items():
+                q = self.trade._quote(sym)
+                bid = q.get("bid")
+                rows.append({"sym": sym, "mode": "SIM", "semi": True, "shares": p["qty"], "avg": p["avg"], "bid": bid,
+                             "pnl": None if not bid else round((bid - p["avg"]) * p["qty"], 2),
+                             "pnl_pct": None if not bid else round((bid / p["avg"] - 1) * 100, 2), "stop": p["stop"],
+                             "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym)})
+        semi = set(self._live_ids())
+        for r in self.trade._rows("WHERE status IN ('sending', 'open')"):
+            q = self.trade._quote(r["sym"])
+            bid = q.get("bid")
+            rows.append({"sym": r["sym"], "mode": "LIVE", "semi": r["id"] in semi, "side": r["side"], "shares": r["qty"],
+                         "avg": r["avg"], "bid": bid,
+                         "pnl": None if not (bid and r["avg"]) else round((bid - r["avg"]) * r["qty"] * (1 if r["side"] == "long" else -1), 2),
+                         "pnl_pct": None if not (bid and r["avg"]) else round((bid / r["avg"] - 1) * 100 * (1 if r["side"] == "long" else -1), 2),
+                         "stop": r.get("stop_px"), "adds": len((r.get("ids") or {}).get("adds") or []),
+                         "busy": self.busy.get(r["sym"])})
+        return {"now": now, "mode": self.mode, "settings": S,
+                "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},
+                "positions": rows, "day_pnl": round(self.day_pnl(now), 2), "killed": self.killed,
+                "skips": [{"ts": t, "sym": s, "why": w} for t, s, w in self.skips[-10:]][::-1],
+                "session": rd.session_state(now, False)}
