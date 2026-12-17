@@ -11061,6 +11061,30 @@ class Mentor1590Test(unittest.TestCase):
         for t, k in self.NOW:
             self.assertEqual(parse(t)["kind"], k, t)
 
+    def test_his_opinion_to_close_is_his_order_1591(self):
+        """1.591 (the owner 17.12.2026: "לבצע אותן"): his "לדעתי / כדאי / אפשר" before an exit / a reduce / a stop is
+        his order, done. "אי אפשר", "לא כדאי", "כדאי לשקול", "תלוי בכם", a time or a maybe with it stay not now."""
+        from polybot.mentor import parse
+        for t, k in (("נסדק לדעתי לסגור", "exit"), ("לדעתי יש לסגור את הנסדק", "exit"), ("נסדק כדאי לסגור", "exit"),
+                     ("ביטקוין כדאי לממש חצי", "reduce"), ("נסדק אפשר לסגור", "exit"),
+                     ("כדאי לסגור את השורט בנסדק עכשיו", "exit"), ("ביטקוין לדעתי לממש חצי", "reduce"),
+                     ("נסדק לדעתי כדאי לסגור", "exit"), ("נסדק אפשר להזיז סטופ לכניסה", "stop"),
+                     ("ביטקוין אפשר לממש חצי מהפוזיציה", "reduce"), ("PLTR מי שלא סגר יש לסגור", "exit"),
+                     ("נסדק יש לסגור לא חייבים לחכות ליעד", "exit"), ("ביטקוין אפשר לממש חצי אני מחזיק את השאר", "reduce")):
+            self.assertEqual(parse(t)["kind"], k, t)
+        for t in ("נסדק אי אפשר לסגור עדיין", "נסדק לא כדאי לסגור", "נסדק כדאי לשקול לסגור", "ביטקוין אפשר לשקול לממש חצי",
+                  "נסדק כדאי לסגור מחר", "נסדק אפשר לסגור כשיגיע ל 21000", "נסדק אולי כדאי לסגור", "נסדק לדעתי מוקדם לסגור",
+                  "נסדק לדעתי לא צריך לסגור", "נסדק כדאי לסגור?", "ביטקוין אפשר לממש קצת", "נסדק לשיקולכם אפשר לסגור",
+                  "נסדק אי אפשר להזיז סטופ", "נסדק אפשר לסגור בסוף היום", "זהב תלוי בכם, אפשר לצמצם",
+                  "נסדק לפי ראות עיניכם אפשר לסגור",
+                  # (the chaos review of the change: for some of you, another choice, he holds, his doubt, looking back,
+                  #  not required, "better not", and "שלא תסגרו" / "חבל לסגור" that closed before 1.591 too)
+                  "מי שלחוץ אפשר לסגור את הנסדק", "מי שבמינוס כדאי לסגור את הביטקוין", "נסדק אפשר לסגור או להחזיק",
+                  "נסדק אפשר לסגור אבל אני מחזיק", "נסדק לא בטוח שכדאי לסגור", "נסדק כדאי היה לסגור",
+                  "אפשר היה להזיז סטופ לכניסה", "אפשר לסגור את הנסדק אבל לא חייבים", "שלא תסגרו את הנסדק",
+                  "נסדק חבל לסגור", "נסדק עדיף שלא תסגרו", "בעיקרון אפשר לסגור את הנסדק", "מי שלחוץ אפשר להזיז את הסטופ לכניסה"):
+            self.assertNotIn(parse(t)["kind"], ("exit", "reduce", "stop"), t)
+
     def test_live_nothing_is_sold_and_the_mail_goes_at_once(self):
         W = Mentor1527ChaosTest()
         with tempfile.TemporaryDirectory() as tmp:

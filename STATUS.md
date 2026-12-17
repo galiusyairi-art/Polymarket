@@ -4,6 +4,14 @@ Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.591 also: the mentor's "לדעתי / כדאי / אפשר לסגור" is his order (the owner 17.12.2026: "לבצע אותן")
+- Before an exit / a reduce / a stop move, "לדעתי", "כדאי", "אפשר" no longer make it unclear: done live. Still not
+  done (mailed): "אי אפשר", "לא כדאי", "כדאי לשקול", "תלוי בכם", for some of you ("מי שלחוץ אפשר"), another choice
+  ("אפשר לסגור או להחזיק"), he holds ("אבל אני מחזיק"), his doubt, looking back ("כדאי היה"), "לא חייבים", and a
+  time or a maybe with it. The chaos review's cases are in the tests; also fixed: "שלא תסגרו", "חבל לסגור", "עדיף שלא
+  תסגרו" closed before. Raz's 437 kept messages: none read differently (none has these words yet).
+- Not changed (as before): "אם תרצו אפשר לסגור" is done; a target inside the order ("יש לממש חצי ב 2700") is done now.
+
 ## 1.591 (built 17.12.2026, to deploy 18.12 after the Neon ZIP): the radar's semi-automatic mode (the owner & advisor's spec)
 - radar_semi.py: a stock armed ("Arm" on its chart) → a long on the next floor that LOCKS on the trigger's own
   timeframe (1m / 5m + preset, never the chart's view) after the arming, taken only while fresh (15 s past its lock) on
