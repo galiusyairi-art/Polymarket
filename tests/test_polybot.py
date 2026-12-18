@@ -26046,6 +26046,7 @@ class RadarTradeTest(unittest.TestCase):
         gw = self.Gw(now, px, acct)
         a = self.Atlas(gw, mode)
         rd = R.Radar(a, yahoo=lambda *x, **k: [], clock=lambda: gw.now)
+        rd._spawn = lambda fn: fn()  # (1.600: the background reads of past bars run at once in the tests)
         rd.trade = RT.RadarTrade(a, rd, clock=lambda: gw.now)
         a.radar = rd
         return a, rd, rd.trade, gw
@@ -26725,10 +26726,17 @@ class RadarTradeTest(unittest.TestCase):
             asked.append((tuple(symbols), threading.get_ident() in rd.lock._held))
             return {x: [(day0 + 60 * k, 100.0, 100.1, 99.9, 100.0, 1000.0) for k in range(60)] for x in symbols}
         gw.radar_history = history
+        v = rd.view(["1m"])
+        self.assertEqual(asked, [])  # (1.600, S2: never read: read in the background too, never in the view)
+        self.assertEqual(len(spawned), 1)  # (one read for the timeframe)
+        self.assertEqual(v["charts"][0]["feed"]["badge"], "pending")  # (no mark locked on bars still on their way)
+        self.assertEqual(v["charts"][0]["signals"], [])
         rd.view(["1m"])
-        self.assertTrue(asked)  # (never read: read now)
+        self.assertEqual(len(spawned), 1)  # (being read: never asked twice)
+        spawned.pop(0)()
+        self.assertTrue(asked)
         self.assertFalse(any(locked for _, locked in asked))  # (1.597: never under the radar's lock)
-        self.assertEqual(spawned, [])
+        self.assertEqual(rd.view(["1m"])["charts"][0]["feed"]["badge"], "live")
         n = len(asked)
         before = {k: v for k, v in rd._hist.items()}
         gw.now += R.HISTORY_TTL["1m"] + 5
@@ -26783,8 +26791,8 @@ class RadarTradeTest(unittest.TestCase):
         r3._hist[("PLTR", "1m", "ibkr")] = (0.0, [(1.0, 1, 1, 1, 1, 1)])
         r3._refresh(["PLTR"], "1m", 1000.0)
         refresh = [j for j in jobs if getattr(j, "__name__", "") == "go"]
-        self.assertEqual(len(refresh), 1)
-        refresh[0]()  # (client 11 not up: nothing asked, the old bars kept)
+        self.assertEqual(refresh, [])  # (1.600: client 11 not up: nothing asked, nothing "pending", the old bars kept)
+        self.assertEqual(len([j for j in jobs if getattr(j, "__name__", "") == "up"]), 1)  # (its connection opened)
         self.assertEqual(r3._hist[("PLTR", "1m", "ibkr")][0], 0.0)
         self.assertEqual(r3._refreshing, set())
         # (a read never made that fails is marked: the next chart doesn't read it again under the radar's lock)

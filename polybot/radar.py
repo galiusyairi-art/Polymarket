@@ -473,6 +473,8 @@ class Radar:
         x = self._stream.get(sym)
         if not x:
             return None, self.error or "אין חיבור ל-IBKR"
+        if x.get("healing") and not x.get("bars"):  # (1.600, S1: today's minutes asked (the first time, or again): pending,
+            return [], x                              #  never Yahoo's today under IBKR's marks)
         if x.get("error") and not x.get("bars"):
             return None, f"IBKR: {x['error']}"
         if state != "closed" and now - (x.get("at") or 0) > STALE_AFTER:
@@ -516,7 +518,11 @@ class Radar:
         return self._gw(now) if fallback else None
 
     def _refresh(self, syms, tf, now):
-        """(1.597) Stale past bars read again in the background, one read a timeframe; the old ones serve meanwhile."""
+        """(1.597) Stale past bars read again in the background, one read a timeframe; the old ones serve meanwhile.
+        (1.600) Bars never read too; nothing asked (nor "pending") while the history's own connection is not up."""
+        hgw = self._hgw(now, fallback=False)  # (the chaos review: never back in the orders' queue; the old bars serve)
+        if hgw is None:
+            return
         with self._rlock:
             syms = [s for s in syms if (s, tf) not in self._refreshing]
             self._refreshing.update((s, tf) for s in syms)
@@ -525,9 +531,7 @@ class Radar:
 
         def go():
             try:
-                gw = self._hgw(now, fallback=False)  # (the chaos review: never back in the orders' queue; the old bars
-                if gw is None:                        #  serve till the history's own connection is up)
-                    return
+                gw = hgw
                 dur, size = IB_HISTORY[tf]
                 got = gw.radar_history(syms, dur, size) or {}
                 at = self.clock()  # (when they were read, not when they were asked for)
@@ -559,21 +563,10 @@ class Radar:
             if got and now - got[0] > HISTORY_TTL[tf] and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
                 self._refresh([sym], tf, now)
             elif not got and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
-                with self._miss_lock:  # (1.597: one reader at a time; another caller's read found, never asked twice)
-                    got = self._hist.get(key)
-                    if not got and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
-                        gw = self._hgw(now)
-                        bars = None
-                        if gw is not None:
-                            try:
-                                dur, size = IB_HISTORY[tf]
-                                bars = gw.radar_history([sym], dur, size).get(sym)
-                            except Exception as e:
-                                log.warning("Radar: IBKR history %s %s: %s", sym, tf, e)
-                        if bars:
-                            got = self._hist[key] = (now, clean(bars))
-                        else:
-                            self._hist_fail[(sym, tf)] = now
+                # (1.600, S2 of the speed team: bars never read are read in the background too, on the history's own
+                #  connection only; measured 62 s on the orders' connection after a deploy, the orders waiting behind)
+                self._refresh([sym], tf, now)
+                got = self._hist.get(key)  # (read already: a test's, or another caller's)
             if got:
                 return got[1], "ibkr"
         key = (sym, tf, "yahoo")
@@ -598,28 +591,8 @@ class Radar:
                 (stale if got else need).setdefault(tf, []).append(sym)
         for tf, syms in stale.items():  # (1.597: read again in the background, the old bars serve meanwhile)
             self._refresh(syms, tf, now)
-        if not need:
-            return
-        with self._miss_lock:  # (1.597, the chaos review: out of the radar's lock, so one reader at a time here)
-            gw = self._hgw(now)
-            if gw is None:
-                return
-            for tf, syms in need.items():
-                syms = [x for x in syms if not self._hist.get((x, tf, "ibkr"))]  # (another caller's read, meanwhile)
-                if not syms:
-                    continue
-                try:
-                    dur, size = IB_HISTORY[tf]
-                    got = gw.radar_history(syms, dur, size) or {}
-                    for sym in syms:
-                        if got.get(sym):
-                            self._hist[(sym, tf, "ibkr")] = (now, clean(got[sym]))
-                        else:
-                            self._hist_fail[(sym, tf)] = now
-                except Exception as e:
-                    log.warning("Radar: IBKR history %s: %s", tf, e)
-                    for sym in syms:  # (failed: not read again under the radar's lock by the next chart)
-                        self._hist_fail[(sym, tf)] = now
+        for tf, syms in need.items():  # (1.600, S2: never read: in the background too, the chart "pending" meanwhile)
+            self._refresh(syms, tf, now)
 
     def _yahoo_today(self, sym, now, ext):
         key = (sym, ext)
@@ -649,6 +622,13 @@ class Radar:
         live, why = self._live_ok(sym, now, state)
         gw_ok = live is not None or self._gw(now) is not None
         hist, hsrc = self._history(sym, tf, now, gw_ok)
+        # (1.600, S1/S2 of the speed team, the chaos review: IBKR's past bars or today's minutes still on their way (in
+        #  the background since 1.600): no mark is locked on Yahoo's bars or on a day with no minutes yet; the chart
+        #  "pending", the robot enters nothing on it)
+        with self._rlock:
+            hist_pending = gw_ok and hsrc != "ibkr" and (sym, tf) in self._refreshing
+        today_pending = live is not None and not live and isinstance(why, dict) and bool(why.get("healing"))
+        pending = state != "closed" and (hist_pending or today_pending)
         own_last = 0
         if live is not None:
             source = "ibkr"
@@ -705,9 +685,12 @@ class Radar:
         if len(fa) > 400:
             for t0 in sorted(fa)[:-200]:
                 del fa[t0]
-        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday, now, fa)
-        pend = bars + ([forming] if forming else [])
-        pre = [x for x in fcd.detect(pend, preset, spring, intraday) if x["i"] >= n_final] if len(pend) > n_final else []
+        if pending:
+            sigs, pre = [], []
+        else:
+            sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday, now, fa)
+            pend = bars + ([forming] if forming else [])
+            pre = [x for x in fcd.detect(pend, preset, spring, intraday) if x["i"] >= n_final] if len(pend) > n_final else []
         first_ts = bars[0][0] if bars else 0
         cursor = bars[n_final - 1][0] if n_final else None
         full = not since or since < first_ts or not any(b[0] == since for b in bars[-3000:])
@@ -715,6 +698,8 @@ class Radar:
         age = (now - feed_at) if feed_at else None
         if state == "closed":
             badge = "closed"
+        elif pending:
+            badge = "pending"
         elif source == "ibkr":
             badge = "live"
         else:

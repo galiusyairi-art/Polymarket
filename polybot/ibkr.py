@@ -896,14 +896,15 @@ class IbGateway:
         again (1.594): followed symbols whose minutes IBKR dropped (a request timed out, so cancelled: error 162 "query
         cancelled", or bars that stopped while trades print): their bars asked again on the connection's own loop,
         never waited for here (the connection's thread never held up: the orders queue behind it)."""
-        def heal(ib, R, sym, x):
+        def heal(ib, R, sym, x, first=False):
             import asyncio
             import time as _t
-            try:
-                ib.cancelHistoricalData(x["bars"])
-            except Exception:
-                pass
-            asking = "IBKR: הדקות נשאלות שוב"
+            if not first:
+                try:
+                    ib.cancelHistoricalData(x["bars"])
+                except Exception:
+                    pass
+            asking = "IBKR: הדקות של היום נטענות" if first else "IBKR: הדקות נשאלות שוב"
             x.update(healing=True, since=_t.time(), error=asking)  # (IBKR's own words, when it refuses, replace it)
 
             async def fetch():
@@ -964,13 +965,15 @@ class IbGateway:
                 try:
                     c = Stock(ib_sym(sym), "SMART", "USD")
                     ib.qualifyContracts(c)
-                    bars = ib.reqHistoricalData(c, "", "1 D", "1 min", "TRADES", rth, 2, keepUpToDate=True, timeout=30)
-                    x = R[(sym, rth)] = {"bars": bars, "at": _t.time(), "error": None, "since": _t.time(), "contract": c, "ticker": None}
-                    bars.updateEvent += (lambda *a, x=x: x.update(at=_t.time()))
-                    # (the trades as they print: IBKR's bars above move only every 20-30 seconds; the last trade moves the
+                    # (1.600, S1 of the speed team: today's minutes asked on the connection's own loop, never waited for
+                    #  here: the first ask after a deploy held this thread 91-135 s, the orders' queue behind it (NotSent).
+                    #  Until they come the symbol is "healing": its chart pending, the robot enters nothing on it)
+                    x = R[(sym, rth)] = {"bars": [], "at": _t.time(), "error": None, "since": _t.time(), "contract": c, "ticker": None}
+                    # (the trades as they print: IBKR's bars move only every 20-30 seconds; the last trade moves the
                     #  forming minute every few seconds. Real time only: a delayed price is never taken for live)
                     ib.reqMarketDataType(1)
                     x["ticker"] = ib.reqMktData(c, "", False, False)
+                    heal(ib, R, sym, x, first=True)
                 except Exception as e:
                     log.warning("IBKR radar %s: %s", sym, e)
             for sym in again or ():

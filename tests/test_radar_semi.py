@@ -35,6 +35,7 @@ class RadarSemiTest(unittest.TestCase):
         a = TP.RadarTradeTest.Atlas(gw, mode)
         a.store.path = os.path.join(self.tmp.name, "atlas.db")
         rd = R.Radar(a, yahoo=lambda *x, **k: [], clock=lambda: gw.now)
+        rd._spawn = lambda fn: fn()  # (1.600: the background reads of past bars run at once in the tests)
         rd.trade = RT.RadarTrade(a, rd, clock=lambda: gw.now)
         a.radar = rd
         self.extra = {}  # (sym, tf) -> the marks added to the chart

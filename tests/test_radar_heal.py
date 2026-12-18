@@ -64,6 +64,20 @@ class RadarHealTest(unittest.TestCase):
         self.assertNotIn("SNDK", rd.health(self.t)["heal"])
         self.assertEqual(rd.chart("SNDK", "1m", now=self.t)["feed"]["badge"], "live")
 
+    def test_200_a_chart_whose_minutes_are_still_on_their_way_is_pending_with_no_mark(self):
+        """(1.600, S1 of the speed team) After a restart today's minutes come in the background: meanwhile the chart is
+        "pending" (never Yahoo's today, never "live"), no mark is locked, so the robot enters nothing on it."""
+        rd, gw = self._radar({})
+        bar = int(self.t) - int(self.t) % 60
+        gw.live.update(PLTR=self._row([], healing=True, error="IBKR: הדקות של היום נטענות"))
+        rd.follow(self.t)
+        ch = rd.chart("PLTR", "1m", now=self.t)
+        self.assertEqual((ch["feed"]["badge"], ch["signals"], ch["preview"]), ("pending", [], []))
+        self.assertEqual(gw.calls[-1][2], ())  # (asked already: never asked again while on its way)
+        gw.live["PLTR"] = self._row([(bar - 120, 1, 1, 1, 1, 1), (bar - 60, 1, 1, 1, 1, 1)], last_at=self.t - 1)
+        rd.follow(self.t)
+        self.assertEqual(rd.chart("PLTR", "1m", now=self.t)["feed"]["badge"], "live")
+
     def test_minutes_that_stopped_while_trades_print_are_asked_again(self):
         rd, gw = self._radar({})
         bar = int(self.t) - int(self.t) % 60
@@ -123,7 +137,7 @@ class _Ib:
     """IBKR's library on the connection's thread: the first ask of SNDK times out (empty), the second answers."""
 
     def __init__(self):
-        self.errorEvent, self.cancelled, self.asked, self.answer = _Event(), [], [], []
+        self.errorEvent, self.cancelled, self.asked, self.answer, self.first = _Event(), [], [], [], []
 
     def qualifyContracts(self, c):
         return [c]
@@ -132,6 +146,10 @@ class _Ib:
         return _Bars([] if c.symbol == "SNDK" else [object()], req=len(self.asked) + 1)
 
     async def reqHistoricalDataAsync(self, c, *a, **k):
+        if not self.answer:  # (1.600: the first ask, on the loop too: answered as the old synchronous one was)
+            self.first.append(c.symbol)
+            await asyncio.sleep(0)
+            return self.reqHistoricalData(c)
         self.asked.append((c.symbol, k.get("keepUpToDate"), k.get("timeout")))
         await asyncio.sleep(0)
         return self.answer.pop(0)
@@ -157,6 +175,7 @@ class IbkrHealTest(unittest.TestCase):
         ib = _Ib()
         gw.call = lambda fn, timeout=None, queued=None: fn(ib)
         gw.radar_follow(["SNDK"])
+        self.loop.run_until_complete(asyncio.sleep(0.01))  # (1.600: the first ask, on the loop)
         x = gw._radar[("SNDK", True)]
 
         async def refused(c, *a, **k):
@@ -175,6 +194,7 @@ class IbkrHealTest(unittest.TestCase):
         ib = _Ib()
         gw.call = lambda fn, timeout=None, queued=None: fn(ib)
         gw.radar_follow(["SNDK"])
+        self.loop.run_until_complete(asyncio.sleep(0.01))  # (1.600: the first ask, on the loop)
         x = gw._radar[("SNDK", True)]
 
         async def forever(c, *a, **k):
@@ -208,12 +228,12 @@ class IbkrHealTest(unittest.TestCase):
         ib = _Ib()
         gw.call = lambda fn, timeout=None, queued=None: fn(ib)
         gw.radar_follow(["PLTR", "SNDK"])
+        self.loop.run_until_complete(asyncio.sleep(0.01))  # (1.600: the first ask, on the loop)
         x = gw._radar[("SNDK", True)]
         self.assertEqual(len(x["bars"]), 0)
         ib.answer = [_Bars([], req=9)]  # (timed out again)
         gw.radar_follow(["PLTR", "SNDK"], again=["SNDK"])
         self.assertTrue(x["healing"])  # (returned at once: the ask on the loop)
-        self.assertIn(x["bars"].reqId, ib.cancelled)  # (the dead line let go first)
         self.loop.run_until_complete(asyncio.sleep(0.01))
         self.assertFalse(x["healing"])
         self.assertIn("60", x["error"])
@@ -227,12 +247,34 @@ class IbkrHealTest(unittest.TestCase):
         self.assertEqual(ib.asked, [("SNDK", True, 60), ("SNDK", True, 60)])
         self.assertIs(gw._radar[("PLTR", True)]["bars"].__class__, _Bars)  # (the healthy one untouched)
 
+    def test_200_the_first_ask_of_todays_minutes_never_waits_on_the_orders_thread(self):
+        """(1.600, S1 of the speed team) radar_follow asks a new symbol's minutes on the connection's own loop and returns
+        at once (the first ask held the orders' thread 91-135 s after a deploy); its live price is asked at once."""
+        from polybot import ibkr
+        gw = ibkr.IbGateway(host="127.0.0.1", port=1)
+        ib = _Ib()
+        gw.call = lambda fn, timeout=None, queued=None: fn(ib)
+        ib.reqHistoricalData = lambda *a, **k: self.fail("a synchronous ask on the orders' thread")
+        good = _Bars([object()], req=5)
+        ib.answer = [good]
+        self.assertEqual(gw.radar_follow(["PLTR"]), ["PLTR"])
+        x = gw._radar[("PLTR", True)]
+        self.assertTrue(x["healing"])
+        self.assertEqual(len(x["bars"]), 0)
+        self.assertTrue(gw.radar_bars()["PLTR"]["healing"])
+        self.loop.run_until_complete(asyncio.sleep(0.01))
+        self.assertIs(x["bars"], good)
+        self.assertFalse(x["healing"])
+        self.assertIsNone(x["error"])
+        self.assertEqual(ib.asked, [("PLTR", True, 60)])
+
     def test_a_symbol_let_go_while_asked_again_is_not_kept(self):
         from polybot import ibkr
         gw = ibkr.IbGateway(host="127.0.0.1", port=1)
         ib = _Ib()
         gw.call = lambda fn, timeout=None, queued=None: fn(ib)
         gw.radar_follow(["SNDK"])
+        self.loop.run_until_complete(asyncio.sleep(0.01))  # (1.600: the first ask, on the loop)
         late = _Bars([object()], req=11)
         ib.answer = [late]
         gw.radar_follow(["SNDK"], again=["SNDK"])

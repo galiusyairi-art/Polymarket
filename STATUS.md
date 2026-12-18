@@ -1,8 +1,21 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.600. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.601. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.601 (18.12.2026): the order channel never waits for the charts' first load (speed stage S1/S2, team + chaos)
+- Measured live after the 1.599 deploy: the first load of today's minutes ran 135 s on client 9 (the orders' connection)
+  and a history read 62 s there; the radar's position reads (radar_book) waited up to 30 s. It also happened at 9:30
+  (everything followed anew at the open) and on every ext switch.
+- S1: radar_follow asks a new symbol's minutes on the connection's own loop (heal()'s way, 1.594) and returns at once;
+  the live price is asked at once. Until the minutes come the symbol is "healing": its chart "pending".
+- S2: past bars never read are read in the background too, on the history's own connection (client 11) only; nothing is
+  asked, and nothing "pending", while that connection is not up (the chaos fix: no failure stamped then).
+- "pending" (chaos): no mark is locked on a chart whose IBKR bars are on their way (never Yahoo's bars under IBKR's
+  marks), the badge says "IBKR · טוען…", and the robot enters nothing on it (its "live" check). Marks found once the bars
+  land carry their bar's own time, so FRESH and the 30 s flame never take them for new.
+- A position open across a restart: its ceiling exit waits for the chart (IBKR's STP protects it meanwhile).
 
 ## 1.600 (18.12.2026): only longs / only shorts / both; a run of the same mark stands out (the owner's asks)
 - The semi bar's "שורט בתקרה" box is now a choice "כניסה אוטומטית": 2 הצדדים / רק לונגים / רק שורטים (setting `sides`;

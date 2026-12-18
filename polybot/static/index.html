@@ -1770,7 +1770,7 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; } .rd-head h2 { margin: 0; }
 .rd-badge { direction: ltr; font: 800 13px/1 system-ui, sans-serif; letter-spacing: .03em; padding: 7px 11px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--bg); white-space: nowrap; }
 .rd-badge.live { border-color: var(--good); color: var(--good); } .rd-badge.live::before { content: "● "; }
-.rd-badge.delayed, .rd-badge.stale { border-color: var(--warn); color: var(--warn); } .rd-badge.closed { color: var(--muted); }
+.rd-badge.delayed, .rd-badge.stale { border-color: var(--warn); color: var(--warn); } .rd-badge.pending { border-color: var(--line); color: var(--muted); } .rd-badge.closed { color: var(--muted); }
 /* (1.591: the semi-automatic mode's bar, its arm boxes, its positions table) */
 .sa-card { border: 2px solid var(--line); }
 .sa-card.live { border-color: #dc2626; }
@@ -5787,7 +5787,8 @@ function rdHead(i) {
   setHtml($("rd-chg-" + i), rdChgHtml(chg));
   const f = c.feed || {}, mini = $("rd-mini-" + i);
   mini.className = "rd-mini " + (f.badge || "");
-  mini.textContent = !c.feed ? "" : f.badge === "live" ? `IBKR · ${f.age != null ? Math.round(f.age) + "s" : ""}` : f.badge === "delayed" ? "DELAYED · Yahoo" : "CLOSED";
+  mini.textContent = !c.feed ? "" : f.badge === "live" ? `IBKR · ${f.age != null ? Math.round(f.age) + "s" : ""}` : f.badge === "delayed" ? "DELAYED · Yahoo"
+    : f.badge === "pending" ? "IBKR · טוען…" : "CLOSED";  // (1.600: IBKR's bars on their way after a restart: no mark, no entry yet)
   mini.title = f.why || "";
 }
 function rdTake(D) {
@@ -5825,6 +5826,7 @@ function rdBadge() {
   else if (Date.now() - RD.okAt > 20000 && RD.session !== "closed") { cls = "stale"; text = `STALE · ${Math.round((Date.now() - RD.okAt) / 1000)}s`; tip = "השרת לא ענה"; }
   else if (RD.session === "closed") { cls = "closed"; text = "MARKET CLOSED"; }
   else if (F.every((f) => f.badge === "live")) { cls = "live"; text = `LIVE · ${Math.round(Math.max(...F.map((f) => f.age || 0)))}s ago (IBKR)`; }
+  else if (F.every((f) => f.badge === "live" || f.badge === "pending")) { cls = "pending"; text = "IBKR · טוען נתונים…"; tip = "אחרי הפעלה מחדש: הנרות של IBKR נטענים ברקע (בלי לעכב פקודות). עד שהם מגיעים אין סימונים ואין כניסות בגרף הזה"; }
   else { cls = "delayed"; text = "DELAYED · Yahoo"; tip = RD.charts.map((c) => c.feed && c.feed.why ? `${c.sym}: ${c.feed.why}` : "").filter(Boolean).join(" · "); }
   for (const b of [el, RD.tsym ? $("rt-live") : null]) {
     if (!b) continue;
