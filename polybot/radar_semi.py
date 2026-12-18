@@ -34,6 +34,7 @@ import time
 
 from . import radar as rd
 from . import radar_trade as rt
+from .locktime import TimedLock
 
 log = logging.getLogger("polybot")
 
@@ -116,7 +117,7 @@ class RadarSemi:
 
     def __init__(self, atlas, radar, trade, clock=time.time):
         self.atlas, self.radar, self.trade, self.clock = atlas, radar, trade, clock
-        self.lock = threading.RLock()
+        self.lock = TimedLock("semi")  # (1.597: its long holds and waits in ?view=perf; an RLock underneath)
         self.mode = "SIM"  # (memory only: SIM after every restart)
         self.armed = {}  # sym -> {"ts", "tf", "preset", "spring", "seen": set of (ts, side)}
         self.watch = {}  # sym -> {"since", "seen"}: an open position's ceilings already on the chart
@@ -499,6 +500,7 @@ class RadarSemi:
         if qty < 1:
             self._skip(now, sym, "הסכום קטן ממניה אחת")
             return
+        t0 = time.time()  # (1.597: the order's timing starts where the mark was taken; the wall clock, never self.clock)
         info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"], "side": side}
         if self.mode == "SIM":
             why = self._sim_lend_why(sym, qty) if side == "short" else None
@@ -512,13 +514,13 @@ class RadarSemi:
             self._log(now, "SIM", sym, "entry", qty, px, qty, px, stop_px=stop, adds=0, **info)
             return
         self.busy[sym] = "entry"
-        th = threading.Thread(target=self._live_enter, args=(sym, f, pct, S, info), daemon=True, name="radar-semi-entry")
+        th = threading.Thread(target=self._live_enter, args=(sym, f, pct, S, info, t0), daemon=True, name="radar-semi-entry")
         if self.sync:
             th.run()
         else:
             th.start()
 
-    def _live_enter(self, sym, f, pct, S, info):
+    def _live_enter(self, sym, f, pct, S, info, t0=None):
         sent = self.clock()
         with self.lock:  # (checked again at the send: disarmed, the kill line, 15:55 meanwhile: nothing sent)
             why = ("לא מסומנת יותר" if sym not in self.armed else
@@ -534,7 +536,7 @@ class RadarSemi:
             r = self.trade.enter(sym, info["side"], {"mode": "usd", "value": S["entry_usd"]}, stop_kind="static", stop_pct=pct,
                                  tp_pct=None, tf=info["tf"], preset=info["preset"], spring=S["spring"],
                                  limit_fn=limit_of, wait=FILL_WAIT,
-                                 stop_px=lambda base: stop_of(f["level"], f.get("tol"), base, info["side"]))
+                                 stop_px=lambda base: stop_of(f["level"], f.get("tol"), base, info["side"]), t0=t0)
             t = r.get("trade") or {}
             if (r.get("filled") or 0) > 0 and t.get("id"):
                 self._adopt(sym, t["id"], S, info)
@@ -656,6 +658,7 @@ class RadarSemi:
     def add(self, sym, now=None, expect=None):
         """+$entry: SIM at the ask; LIVE through the trading mode, its stop resized to every share. Never after the
         day's kill line; one order at a time a stock (checked and marked under the lock)."""
+        t0 = time.time()  # (1.597: the click, by the wall clock)
         sym = str(sym or "").upper()
         now = now or self.clock()
         S = self.settings()
@@ -691,7 +694,7 @@ class RadarSemi:
         C = self._cfg(row, S)
         try:
             r = self.trade.add(sym, {"mode": "usd", "value": S["entry_usd"]}, tf=C["tf"], preset=C["preset"], spring=C["spring"],
-                               limit_fn=limit_of, wait=FILL_WAIT)
+                               limit_fn=limit_of, wait=FILL_WAIT, t0=t0)
         finally:
             self._unbusy(sym, "add")
         row = self.trade.open_row(sym) or row
@@ -708,6 +711,7 @@ class RadarSemi:
     def close(self, sym, reason="manual", now=None, expect=None):
         """The position closed: SIM at the bid; LIVE by the 1.582 atomic close (on a thread of its own when the ceiling
         asks, so the radar's loop never waits on IBKR)."""
+        t0 = time.time()  # (1.597: the click, or the exit seen, by the wall clock)
         sym = str(sym or "").upper()
         now = now or self.clock()
         S = self.settings()
@@ -729,10 +733,10 @@ class RadarSemi:
                 return {"ok": True, "qty": p["qty"], "price": px}
             self.busy[sym] = "close"
         if reason in ("ceiling", "floor"):
-            th = threading.Thread(target=self._live_close, args=(sym, reason, S), daemon=True, name="radar-semi-close")
+            th = threading.Thread(target=self._live_close, args=(sym, reason, S, t0), daemon=True, name="radar-semi-close")
             th.run() if self.sync else th.start()
             return {"ok": True, "sent": True}
-        return self._live_close(sym, reason, S)
+        return self._live_close(sym, reason, S, t0)
 
     def move(self, sym, leg, price, expect=None, now=None):
         """(1.595, the owner: the lines on the grid's chart, moved by hand) A position's stop (or a LIVE take-profit) dragged
@@ -779,11 +783,11 @@ class RadarSemi:
                       side=row.get("side"), note="הוזז ידנית בגרף")
         return dict(r, mode="LIVE")
 
-    def _live_close(self, sym, reason, S):
+    def _live_close(self, sym, reason, S, t0=None):
         row = self.trade.open_row(sym)
         C = self._cfg(row, S)
         try:
-            r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"])
+            r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"], t0=t0)
         except Exception as e:
             log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
             if reason not in ("ceiling", "floor"):

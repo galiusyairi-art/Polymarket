@@ -26508,6 +26508,198 @@ class RadarTradeTest(unittest.TestCase):
         self.assertAlmostEqual(done["pnl"], round((101.0 - (100.02 * 49 + 100.02 * 10) / 59) * 59, 2))
         self.assertIsNone(T.holds("PLTR"))
 
+    def test_197_an_order_is_timed_and_its_close_never_waits_for_the_radars_lock(self):
+        """(1.597, the owner: "אני מצפה לפקודות במילי שניות"; the speed team) A close sent while a chart holds the radar's
+        lock (its five days of minutes being read: 10.5 s on 18.12) goes out at once; the mark near the price for the
+        ledger is taken after the send, and only if the lock is free. One "timing" event, written after the send."""
+        import threading
+        import time as _t
+        a, rd, T, gw = self._make()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        row = T.open_row("PLTR")
+        tm = [e for e in row["events"] if e["kind"] == "timing"]
+        self.assertEqual(len(tm), 1)
+        self.assertEqual(tm[0]["of"], "entry")
+        for k in ("begun", "fresh", "book", "checks", "ready", "sent", "book_after"):
+            self.assertIn(k, tm[0]["ms"])
+        self.assertLessEqual(tm[0]["ms"]["ready"], tm[0]["ms"]["sent"])
+        T.add("PLTR", {"mode": "qty", "value": 10})
+        self.assertEqual([e["of"] for e in T.open_row("PLTR")["events"] if e["kind"] == "timing"], ["entry", "add"])
+        held, release = threading.Event(), threading.Event()
+
+        def chart_reader():  # (a chart being read: the radar's lock held for a long while)
+            with rd.lock:
+                held.set()
+                release.wait(10)
+        th = threading.Thread(target=chart_reader, daemon=True)
+        th.start()
+        self.assertTrue(held.wait(5))
+        try:
+            t0 = _t.time()
+            T.close("PLTR", t0=t0 - 0.25)  # (the click 250 ms before the trading mode was called)
+            took = _t.time() - t0
+        finally:
+            release.set()
+            th.join(5)
+        self.assertLess(took, 1.0)  # (never behind the lock: the old close waited for the chart)
+        self.assertEqual(gw.calls[-1][0], "close")
+        self.assertIsNone(T.open_row("PLTR"))
+        done = T.ledger()[0]
+        tm = [e for e in done["events"] if e["kind"] == "timing" and e["of"] == "close"]
+        self.assertEqual(len(tm), 1)
+        self.assertIsNone(tm[0]["mark"])  # (the lock was busy: no mark, never a wait)
+        self.assertGreaterEqual(tm[0]["ms"]["begun"], 250)  # (from the click)
+        self.assertLess(tm[0]["ms"]["sent"] - tm[0]["ms"]["begun"], 1000)
+        cl = [e for e in done["events"] if e["kind"] == "close"][0]
+        self.assertNotIn("mark", cl)  # (no bookkeeping before the send)
+        # (the lock free: the mark is read, after the send)
+        a, rd, T, gw = self._make()
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        T.close("PLTR")
+        tm = [e for e in T.ledger()[0]["events"] if e["kind"] == "timing" and e["of"] == "close"][0]
+        self.assertIn("mark", tm)
+
+    def test_197_ibkrs_own_steps_inside_the_close_and_the_entry_are_timed(self):
+        """(1.597) radar_close and radar_enter hand back their steps (qualified, cancel sent / done, the reads, placed,
+        answered, filled), the same orders as before (nothing in them changed)."""
+        ib = self.IB()
+        g = self._gw(ib)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        names = [k for k, _ in r["steps"]]
+        self.assertEqual(names[:3], ["start", "qualified", "placed"])
+        self.assertIn(names[-1], ("filled", "fill_wait_over"))
+        ts = [t for _, t in r["steps"]]
+        self.assertEqual(ts, sorted(ts))
+        c = g.radar_close("PLTR", "SELL", 27, r["oca"], {"kind": "static", "pct": 2.0, "price": 98.0})
+        names = [k for k, _ in c["steps"]]
+        for k in ("start", "qualified", "cancel_sent", "cancel_done", "open_orders", "positions", "placed", "answered"):
+            self.assertIn(k, names)
+        self.assertEqual((c["way"], c["filled"]), ("cancel-first", 27.0))
+
+    def test_197_the_gateways_calls_keep_their_wait_and_run(self):
+        """(1.597) IbGateway.call keeps each call's wait in the queue (and the call ahead of it) and its run: the caller's
+        own (last_call) and ?view=perf's (calls_view). Its answers and errors are as before."""
+        import threading
+        import time as _t
+        from polybot import ibkr
+        g = ibkr.IbGateway("h", 1, client_id=97)
+
+        def slow(ib):
+            _t.sleep(0.3)
+            return "slow"
+
+        def radar_book(ib):  # (named as an order's read: always kept)
+            return 5
+        out = {}
+        th = threading.Thread(target=lambda: out.update(a=g.call(slow)), daemon=True)
+        th.start()
+        _t.sleep(0.05)
+        self.assertEqual(g.call(radar_book), 5)
+        c = ibkr.last_call()
+        self.assertEqual(c["name"], "radar_book")
+        self.assertGreaterEqual(c["queue_ms"], 150)  # (it waited behind the slow one)
+        self.assertEqual(c["ahead"], "slow")
+        th.join(5)
+        self.assertEqual(out["a"], "slow")
+
+        def boom(ib):
+            raise ValueError("no")
+        with self.assertRaisesRegex(ValueError, "no"):
+            g.call(boom)
+        self.assertEqual(ibkr.last_call()["name"], "boom")
+        v = ibkr.calls_view()
+        names = {(x["client"], x["name"]) for x in v["stats"]}
+        self.assertTrue({(97, "slow"), (97, "radar_book"), (97, "boom")} <= names)
+        self.assertTrue(any(x["client"] == 97 and x["name"] == "radar_book" and x["ahead"] == "slow" for x in v["notable"]))
+
+    def test_197_past_bars_are_read_again_in_the_background_on_a_connection_of_their_own(self):
+        """(1.597, the speed team) Stale past bars serve while they are read again in the background (never under the
+        radar's lock, never in the orders' queue); bars never read are waited for, as before. The history's connection is
+        its own (client id CLIENT_ID + 4), opened in the background; until it is up, the radar's own serves."""
+        from polybot import ibkr, radar as R
+        a, rd, T, gw = self._make()
+        spawned = []
+        rd._spawn = spawned.append
+        asked = []
+        import threading
+        day0 = int(gw.now) - int(gw.now) % 86400 - 86400
+
+        def history(symbols, duration, size):
+            asked.append((tuple(symbols), threading.get_ident() in rd.lock._held))
+            return {x: [(day0 + 60 * k, 100.0, 100.1, 99.9, 100.0, 1000.0) for k in range(60)] for x in symbols}
+        gw.radar_history = history
+        rd.view(["1m"])
+        self.assertTrue(asked)  # (never read: read now)
+        self.assertFalse(any(locked for _, locked in asked))  # (1.597: never under the radar's lock)
+        self.assertEqual(spawned, [])
+        n = len(asked)
+        before = {k: v for k, v in rd._hist.items()}
+        gw.now += R.HISTORY_TTL["1m"] + 5
+        rd.view(["1m"])
+        self.assertEqual(len(asked), n)  # (stale: not read in the view; the old bars served)
+        self.assertEqual(len(spawned), 1)  # (one read again, in the background, for the timeframe)
+        self.assertEqual({k: v for k, v in rd._hist.items()}, before)
+        rd.view(["1m"])
+        self.assertEqual(len(spawned), 1)  # (already being read: not asked twice)
+        spawned[0]()
+        self.assertEqual(len(asked), n + 1)
+        self.assertTrue(all(rd._hist[k][0] == gw.now for k in rd._hist if k[1] == "1m" and k[2] == "ibkr"))
+        self.assertEqual(rd._refreshing, set())
+        # (the connection: client id CLIENT_ID + 4, opened in the background; the radar's own until then)
+        made = []
+
+        class G(ibkr.IbGateway):
+            def __init__(self, host=None, port=None, client_id=ibkr.CLIENT_ID):
+                self.host, self.port, self.client_id, self._up = host, port, client_id, False
+                made.append(self)
+
+            def connected(self):
+                return self._up
+
+            def connect(self):
+                self._up = True
+                return ["U1"]
+
+        orders = G("gw", 4006)
+        orders._up = True
+        a2 = self.Atlas(orders, "live")
+        r2 = R.Radar(a2, yahoo=lambda *x, **k: [], make_gw=G)
+        ups = []
+        r2._spawn = ups.append
+        own = r2._gw(1000.0)
+        self.assertEqual(own.client_id, ibkr.CLIENT_ID + 2)
+        self.assertIs(r2._hgw(1000.0), own)  # (not up yet: the radar's own serves)
+        self.assertEqual(len(ups), 1)
+        h = r2._hown
+        self.assertEqual((h.host, h.port, h.client_id), ("gw", 4006, ibkr.CLIENT_ID + 4))
+        self.assertNotIn(h.client_id, (ibkr.CLIENT_ID, ibkr.CLIENT_ID + 1, ibkr.CLIENT_ID + 2, ibkr.CLIENT_ID + 3))
+        self.assertIs(r2._hgw(1001.0), own)
+        self.assertEqual(len(ups), 1)  # (one try at a time)
+        ups[0]()
+        self.assertIs(r2._hgw(1002.0), h)
+        # (the chaos review: a stale read waits for the history's own connection, never the orders' queue)
+        r3 = R.Radar(a2, yahoo=lambda *x, **k: [], make_gw=G)
+        jobs = []
+        r3._spawn = jobs.append
+        own3 = r3._gw(1000.0)
+        own3.radar_history = lambda *x: self.fail("a stale read on the radar's own connection")
+        r3._hist[("PLTR", "1m", "ibkr")] = (0.0, [(1.0, 1, 1, 1, 1, 1)])
+        r3._refresh(["PLTR"], "1m", 1000.0)
+        refresh = [j for j in jobs if getattr(j, "__name__", "") == "go"]
+        self.assertEqual(len(refresh), 1)
+        refresh[0]()  # (client 11 not up: nothing asked, the old bars kept)
+        self.assertEqual(r3._hist[("PLTR", "1m", "ibkr")][0], 0.0)
+        self.assertEqual(r3._refreshing, set())
+        # (a read never made that fails is marked: the next chart doesn't read it again under the radar's lock)
+        a, rd, T, gw = self._make()
+
+        def broken(*x):
+            raise TimeoutError("IB Gateway didn't answer")
+        gw.radar_history = broken
+        rd._prefetch([("PLTR", "1m")], gw.now)
+        self.assertEqual(rd._hist_fail[("PLTR", "1m")], gw.now)
+
     def test_a_stop_filled_at_ibkr_closes_the_trade(self):
         a, rd, T, gw = self._make()
         rd.follow()

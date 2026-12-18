@@ -32,6 +32,7 @@ import threading
 import time
 
 from . import radar as rd
+from .locktime import TimedLock
 
 log = logging.getLogger("polybot")
 
@@ -184,6 +185,50 @@ def rd_px(p):
     return round(float(p), 2 if p >= 1 else 4)
 
 
+class Timer:
+    """(1.597, the owner: "אני מצפה לפקודות במילי שניות") An order's steps timed, read only, by the wall clock (never the
+    trading mode's own clock): from the click (t0) to each step, the IBKR calls' queue wait and run, and IBKR's own steps
+    inside the order call. Written once, after the send, as one "timing" event; it never raises."""
+
+    def __init__(self, t0=None):
+        self.t0 = float(t0) if t0 else time.time()
+        self.steps, self.calls, self.ibkr = [], [], []
+
+    def at(self, k):
+        try:
+            self.steps.append((k, time.time()))
+        except Exception:
+            pass
+
+    def before(self):
+        try:
+            from . import ibkr
+            ibkr._LAST.call = None
+        except Exception:
+            pass
+
+    def after(self, k, inside=None):
+        """A gateway call done: its step, its queue and run (when it was a real gateway's), IBKR's own steps."""
+        try:
+            from . import ibkr
+            self.at(k)
+            c = ibkr.last_call()
+            if c:
+                self.calls.append(dict(c, step=k))
+            if inside:
+                self.ibkr = [(str(a), float(b)) for a, b in inside]
+        except Exception:
+            pass
+
+    def out(self):
+        ms = lambda t: round((t - self.t0) * 1000)
+        try:
+            return {"ms": {k: ms(t) for k, t in self.steps}, "calls": self.calls,
+                    "ibkr_ms": {k: ms(t) for k, t in self.ibkr}, "t0": round(self.t0, 3)}
+        except Exception:
+            return {}
+
+
 def near_mark(chart, n=NEAR_BARS):
     """The radar's latest floor or ceiling within the chart's last n bars (the closed ones and the one forming), or None:
     {"side", "kind", "level", "ts", "bars_ago", "forming"}."""
@@ -201,7 +246,7 @@ def near_mark(chart, n=NEAR_BARS):
 class RadarTrade:
     def __init__(self, atlas, radar, clock=time.time):
         self.atlas, self.radar, self.clock = atlas, radar, clock
-        self.lock = threading.RLock()
+        self.lock = TimedLock("trade")  # (1.597: its long holds and waits in ?view=perf; an RLock underneath)
         self._alock = threading.RLock()  # (the fills written in one at a time: the page's polls, the loop and the buttons)
         self._busy = {}  # symbol -> what is on its way
         self._hold = {}  # symbol -> until when nothing is sent on it (an order whose answer never came)
@@ -333,7 +378,7 @@ class RadarTrade:
         with self.radar.lock:
             if not self.radar._followed or now - self.radar._stream_at > 2:
                 self.radar.follow(now)
-            self.radar._prefetch([(sym, tf)], now)
+        self.radar._prefetch([(sym, tf)], now)  # (1.597: outside the radar's lock; a stale read refreshed in the background)
 
     def _others_on(self, gw, sym, now, fresh=False):
         at, n = self._others.get(sym, (0, None))
@@ -755,7 +800,7 @@ class RadarTrade:
         return s
 
     def enter(self, sym, side, sizing, stop_kind="trail", stop_pct=2.0, tp_pct=None, tf="1m", preset="balanced", spring=True,
-              stop_floor=None, limit_fn=None, wait=None, stop_px=None):
+              stop_floor=None, limit_fn=None, wait=None, stop_px=None, t0=None):
         """Into a long or a short: the marketable limit with its stop and target, after every check. {"ok", "trade", ...}.
         (1.591, the semi-automatic mode: limit_fn(action, bid, ask) its own limit, wait its own seconds for the fill,
         stop_px a static stop's exact price, under a floor.)"""
@@ -771,13 +816,20 @@ class RadarTrade:
         tp_pct = float(tp_pct) if tp_pct else None
         if tp_pct is not None and not 0.1 <= tp_pct <= TP_MAX:
             raise ValueError("טייק פרופיט בין 0.1% ל-50%")
+        T = Timer(t0)
         self._begin(sym, "כניסה")
         try:
+            T.at("begun")
             now = self.clock()
             self._fresh(sym, tf, preset, spring)
+            T.at("fresh")
             gw = self._gw()
+            T.before()
             book = gw.radar_book(sym) if gw is not None else None
+            T.after("book")
+            T.before()
             why = self._blocked(sym, gw, book, now, True, fresh=True)
+            T.after("checks")
             if why:
                 raise ValueError(why)
             q, p = self._parity(sym)
@@ -788,7 +840,9 @@ class RadarTrade:
             limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
             qty, ref = self._size(side, sizing, q, S["cap"], limit)
             if side == "short":
+                T.before()
                 self._shortable(gw, sym, qty)
+                T.after("shortable")
                 # (1.593, the chaos review: IBKR's lending answer can take seconds; the limit, the size and the stop over
                 #  the ask from the price after it, never one read before the wait)
                 q, p = self._parity(sym)
@@ -827,6 +881,7 @@ class RadarTrade:
             tp = rd_px(tp_level(side, ref, tp_pct)) if tp_pct else None
             with self.radar.lock:
                 mark = near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
+            T.at("mark")
             mode, acc, _ = self._mode(gw, now)
             rid = self._insert({"sym": sym, "side": side, "mode": mode, "account": acc, "status": "sending", "opened": now,
                                 "qty": 0, "entry_qty": 0, "avg": 0, "exit_qty": 0, "stop_kind": stop_kind,
@@ -836,6 +891,8 @@ class RadarTrade:
                                             "ask": q["ask"], "last": q["last"], "stop_kind": stop_kind, "stop_pct": stop_pct,
                                             "stop": stop, "tp_pct": tp_pct, "tp": tp, "mark": mark, "tf": tf,
                                             **({"floor": floor["mark"]} if floor else {})}], "execs": []})
+            T.at("ready")
+            T.before()
             try:
                 r = gw.radar_enter(sym, action, qty, limit, stop_kind, stop_pct, stop, tp,
                                    **({"wait": float(wait)} if wait is not None else {}))
@@ -845,37 +902,55 @@ class RadarTrade:
             except Exception as e:  # (what IBKR did isn't known: the trade stays "sending", holding the symbol)
                 self._update(rid, note="לא הגיעה תשובה מ-IBKR: לא ידוע אם נשלחה")
                 raise self._unknown(sym, self._rows("WHERE id = ?", (rid,))[0], "כניסה", e)
+            T.after("sent", r.get("steps"))
             self._update(rid, oca=r.get("oca"), ids={"parent": r["parent"], "stop": r.get("stop"), "tp": r.get("target"),
                                                      "closes": [], "adds": []},
                          note=r.get("warn"))
             secs = float(wait) if wait is not None else 8.0
             if not r.get("filled"):  # (the limit didn't fill in its seconds and was cancelled: no trade; a leg left
+                try:
+                    self._event({"id": rid}, "timing", of="entry", **T.out())
+                except Exception as e:
+                    log.warning("Radar trade: timing %s: %s", sym, e)
                 self._update(rid, status="cancelled", closed=self.clock(),  # resting is cancelled by tick)
                              note=((r.get("warn") or "") + f" · הלימיט לא התמלא תוך {secs:g} שניות ובוטל").strip(" ·"))
                 return {"ok": True, "qty": qty, "limit": limit, "filled": 0.0, "avg": None,
                         "warn": f"הלימיט לא התמלא תוך {secs:g} שניות (המחיר ברח) ובוטל: לא נפתחה עסקה",
                         "trade": self._public(self._rows("WHERE id = ?", (rid,))[0])}
             try:
+                T.before()
                 self._apply(sym, gw.radar_book(sym), self.clock())
+                T.after("book_after")
             except Exception as e:
                 log.warning("Radar trade: after the entry %s: %s", sym, e)
+            try:
+                self._event({"id": rid}, "timing", of="entry", **T.out())
+            except Exception as e:
+                log.warning("Radar trade: timing %s: %s", sym, e)
             return {"ok": True, "qty": qty, "limit": limit, "filled": r.get("filled"), "avg": r.get("avg"),
                     "warn": r.get("warn"), "trade": self._public(self._rows("WHERE id = ?", (rid,))[0])}
         finally:
             self._end(sym)
 
-    def add(self, sym, sizing, tf="1m", preset="balanced", spring=True, limit_fn=None, wait=None):
+    def add(self, sym, sizing, tf="1m", preset="balanced", spring=True, limit_fn=None, wait=None, t0=None):
         from . import ibkr
         sym = str(sym or "").upper()
+        T = Timer(t0)
         self._begin(sym, "הוספה")
         try:
+            T.at("begun")
             now = self.clock()
             self._fresh(sym, tf, preset, spring)
+            T.at("fresh")
             gw = self._gw()
+            T.before()
             book = gw.radar_book(sym) if gw is not None else None
+            T.after("book")
             if book is not None:
                 self._apply(sym, book, now)
+            T.before()
             why = self._blocked(sym, gw, book, now, "add", fresh=True)
+            T.after("checks")
             if why:
                 raise ValueError(why)
             row = self.open_row(sym)
@@ -890,15 +965,15 @@ class RadarTrade:
             limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
             qty, ref = self._size(row["side"], sizing, q, self.settings()["cap"], limit)
             if row["side"] == "short":
+                T.before()
                 self._shortable(gw, sym, qty)
+                T.after("shortable")
                 q, p = self._parity(sym)  # (1.593: the limit from the price after IBKR's lending answer)
                 if not p["ok"]:
                     raise ValueError(f"בדיקת מחיר מול IBKR נכשלה: {p['why']}")
                 limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
                 qty2, ref = self._size(row["side"], sizing, q, self.settings()["cap"], limit)
                 qty = min(qty, qty2)
-            with self.radar.lock:
-                mark = near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
             legs = self._legs(row, book.get("legs") or [], q)
             fix = {}
             if legs.get("stop"):
@@ -906,20 +981,29 @@ class RadarTrade:
                 fix[g["id"]] = {"trailStopPrice": float(g["price"])} if g["kind"] == "trail" and g.get("price") else {}
             if legs.get("tp"):
                 fix[legs["tp"]["id"]] = {}
-            self._event(row, "add", qty=qty, ref=ref, limit=limit, bid=q["bid"], ask=q["ask"], last=q["last"], mark=mark, tf=tf)
+            self._event(row, "add", qty=qty, ref=ref, limit=limit, bid=q["bid"], ask=q["ask"], last=q["last"], tf=tf)
+            T.at("ready")
+            T.before()
             try:
                 r = gw.radar_add(sym, action, qty, limit, row["qty"], fix, **({"wait": float(wait)} if wait is not None else {}))
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
                 raise ValueError(str(e))
             except Exception as e:
                 raise self._unknown(sym, row, "הוספה", e)
+            T.after("sent", r.get("steps"))
             row = self.open_row(sym) or row
             ids = dict(row.get("ids") or {})
             ids["adds"] = list(ids.get("adds") or []) + [r["id"]]
             self._update(row["id"], ids=ids)
             for i in r.get("resized") or []:
                 self._resize_tried[i] = self.clock()
+            T.before()
             self._apply(sym, gw.radar_book(sym), self.clock())
+            T.after("book_after")
+            try:
+                self._event(row, "timing", of="add", mark=self._mark_nowait(sym, tf, preset, spring, now), **T.out())
+            except Exception as e:
+                log.warning("Radar trade: timing %s: %s", sym, e)
             warn = None
             if r.get("failed"):
                 warn = "ההוספה התמלאה, אבל עדכון הכמות של " + ", ".join(f"#{i} ({w})" for i, w in r["failed"]) + " נכשל: ינוסה שוב"
@@ -927,33 +1011,48 @@ class RadarTrade:
         finally:
             self._end(sym)
 
-    def close(self, sym, tf="1m", preset="balanced", spring=True):
+    def _mark_nowait(self, sym, tf, preset, spring, now):
+        """(1.597) The mark near the price for the ledger, never waited for: the radar's lock busy (a chart being read),
+        None. Read after the order is sent, never before it (the speed team: bookkeeping is never on an order's path)."""
+        if not self.radar.lock.acquire(timeout=0.05):
+            return None
+        try:
+            return near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
+        except Exception:
+            return None
+        finally:
+            self.radar.lock.release()
+
+    def close(self, sym, tf="1m", preset="balanced", spring=True, t0=None):
         from . import ibkr
         sym = str(sym or "").upper()
+        T = Timer(t0)
         self._begin(sym, "סגירה")
         try:
+            T.at("begun")
             now = self.clock()
             gw = self._gw()
+            T.before()
             book = gw.radar_book(sym) if gw is not None else None
+            T.after("book")
             if book is not None:
                 self._apply(sym, book, now)
+            T.before()
             why = self._blocked(sym, gw, book, now, False, fresh=True, session=True)
+            T.after("checks")
             if why:
                 raise ValueError(why)
             row = self.open_row(sym)
             if any(g["id"] in (row.get("ids") or {}).get("closes", []) and g["status"] in LIVE for g in book.get("legs") or []):
                 raise ValueError("סגירה קודמת עוד עובדת באינטראקטיב")
             qty = min(row["qty"], abs(float(book.get("shares") or 0)))
-            try:
-                with self.radar.lock:
-                    mark = near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
-            except Exception:
-                mark = None
             q = self._quote(sym)
             st = self._legs(row, book.get("legs") or [], q).get("stop") or {}
             restore = {"kind": row.get("stop_kind") or "static", "pct": st.get("pct") or row.get("stop_pct"),
                        "price": st.get("price") or row.get("stop_px")}
-            self._event(row, "close", qty=qty, bid=q["bid"], ask=q["ask"], last=q["last"], mark=mark, tf=tf)
+            self._event(row, "close", qty=qty, bid=q["bid"], ask=q["ask"], last=q["last"], tf=tf)
+            T.at("ready")
+            T.before()
             try:
                 r = gw.radar_close(sym, "SELL" if row["side"] == "long" else "BUY", qty, row.get("oca"),
                                    restore if restore["price"] else None,
@@ -962,12 +1061,19 @@ class RadarTrade:
                 raise ValueError(str(e))
             except Exception as e:
                 raise self._unknown(sym, row, "סגירה", e)
+            T.after("sent", r.get("steps"))
             row = self.open_row(sym) or row
             if r.get("id") is not None:
                 ids = dict(row.get("ids") or {})
                 ids["closes"] = list(ids.get("closes") or []) + [r["id"]]
                 self._update(row["id"], ids=ids)
+            T.before()
             self._apply(sym, gw.radar_book(sym), self.clock())
+            T.after("book_after")
+            try:
+                self._event(row, "timing", of="close", mark=self._mark_nowait(sym, tf, preset, spring, now), **T.out())
+            except Exception as e:
+                log.warning("Radar trade: timing %s: %s", sym, e)
             # (1.582: the stop and the target are cancelled before the close is sent, never beside it: allow_flip off)
             warn = r.get("warn")
             if r.get("way") == "flat":

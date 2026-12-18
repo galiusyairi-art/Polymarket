@@ -14,12 +14,46 @@ The library (ib_async) is asyncio's: every call runs on one thread of its own (I
 """
 
 import asyncio
+import collections
 import logging
 import os
 import queue
 import threading
+import time
 
 log = logging.getLogger("polybot")
+
+# (1.597, the owner: "אני מצפה לפקודות במילי שניות") every call's wait in the connection's queue and its run, read only
+# (?view=perf): which call waited, behind which one, and for how long. Nothing else changes.
+CALLS = collections.deque(maxlen=1500)  # (ts, client, name, queue_ms, run_ms, ahead, queued): the notable ones
+CALL_STATS = {}  # (client, name) -> [n, queue_ms total, queue_ms max, run_ms total, run_ms max]
+_LAST = threading.local()  # (the caller's own last call: radar_trade's timing of an order)
+ORDER_CALLS = ("radar_enter", "radar_add", "radar_close", "radar_modify", "radar_cancel", "radar_place_leg")  # (always kept)
+
+
+def _call_name(fn):
+    """(a call's name: its method's, "IbGateway.radar_close.<locals>.go" -> "radar_close")"""
+    parts = [x for x in (getattr(fn, "__qualname__", "") or getattr(fn, "__name__", "") or "?").split(".") if x != "<locals>"]
+    while len(parts) > 1 and parts[-1] in ("go", "<lambda>", "all_", "one"):
+        parts.pop()
+    return parts[-1] or "?"
+
+
+def last_call():
+    """The last IbGateway call made on this thread: {"name", "queue_ms", "run_ms", "ahead", "queued"} (None before any)."""
+    return getattr(_LAST, "call", None)
+
+
+def calls_view(now=None, since=3600):
+    """(the research route's ?view=perf) the calls by connection and name since the start, and the last hour's notable
+    ones (a wait of 100 ms or more, a run of 500 ms or more, or an order's), newest first."""
+    now = now or time.time()
+    stats = [{"client": k[0], "name": k[1], "n": v[0], "queue_avg_ms": round(v[1] / v[0], 1), "queue_max_ms": round(v[2]),
+              "run_avg_ms": round(v[3] / v[0], 1), "run_max_ms": round(v[4])} for k, v in list(CALL_STATS.items()) if v[0]]
+    stats.sort(key=lambda g: -g["queue_max_ms"])
+    rows = [{"ts": round(x[0], 3), "client": x[1], "name": x[2], "queue_ms": round(x[3]), "run_ms": round(x[4]),
+             "ahead": x[5], "queued": x[6]} for x in list(CALLS) if now - x[0] <= since]
+    return {"stats": stats, "notable": rows[::-1][:200]}
 
 PAPER_PREFIX = "DU"  # IBKR's paper accounts (a real one's number has no "DU": "U1234567")
 PORT = 4006  # the gateway's paper API, relayed for Fly's private network (ibgw/start.sh)
@@ -336,6 +370,7 @@ class IbGateway:
         self._q = queue.Queue()
         self._box_lock = threading.Lock()
         self._thread = None
+        self._running = None  # (the name of the call the connection's thread runs now: 1.597's timing)
         self.ib = None
         self._pnl = set()  # accounts whose daily profit IBKR streams to us (reqPnL)
         self._pnl_single = set()  # (account, contract) whose own daily profit IBKR streams to us (reqPnLSingle)
@@ -363,10 +398,14 @@ class IbGateway:
                     box["done"].set()
                     continue
                 box["started"].set()
+            box["t0"] = time.perf_counter()
+            self._running = box.get("name")
             try:
                 box["result"] = fn(self.ib)
             except Exception as e:
                 box["error"] = e
+            box["t1"] = time.perf_counter()
+            self._running = None
             box["done"].set()
 
     def call(self, fn, timeout=40, queued=None):
@@ -376,8 +415,39 @@ class IbGateway:
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True, name="ibkr")
             self._thread.start()
-        box = {"done": threading.Event(), "started": threading.Event()}
+        box = {"done": threading.Event(), "started": threading.Event(), "name": _call_name(fn), "put": time.perf_counter(),
+               "ahead": self._running, "queued": self._q.qsize()}
         self._q.put((fn, box))
+        try:
+            return self._wait(box, timeout, queued)
+        finally:
+            self._timed(box)
+
+    def _timed(self, box):
+        """(1.597) the call's queue wait and run kept for ?view=perf and for its caller; never raises."""
+        try:
+            put, t0, t1 = box.get("put"), box.get("t0"), box.get("t1")
+            if put is None:
+                return
+            end = time.perf_counter()
+            q_ms = ((t0 if t0 is not None else end) - put) * 1000
+            r_ms = ((t1 if t1 is not None else end) - t0) * 1000 if t0 is not None else 0.0
+            name = box.get("name") or "?"
+            rec = {"name": name, "queue_ms": round(q_ms, 1), "run_ms": round(r_ms, 1), "ahead": box.get("ahead"),
+                   "queued": box.get("queued"), "started": t0 is not None}
+            _LAST.call = rec
+            g = CALL_STATS.setdefault((self.client_id, name), [0, 0.0, 0.0, 0.0, 0.0])
+            g[0] += 1
+            g[1] += q_ms
+            g[2] = max(g[2], q_ms)
+            g[3] += r_ms
+            g[4] = max(g[4], r_ms)
+            if q_ms >= 100 or r_ms >= 500 or name in ORDER_CALLS:
+                CALLS.append((time.time(), self.client_id, name, q_ms, r_ms, box.get("ahead"), box.get("queued")))
+        except Exception:
+            pass
+
+    def _wait(self, box, timeout, queued):
         if queued is not None:
             box["started"].wait(queued)
             with self._box_lock:
@@ -1283,16 +1353,22 @@ class IbGateway:
         then cover what filled: the trading mode resizes them). Whenever shares came in and the stop isn't live (refused,
         at once or a moment later), a stop is placed again alone on them (never a position without one), and "warn"
         says so. {"parent", "stop", "target", "oca", "filled", "avg", "status", "confirmed", "note", "warn"}."""
+        stamps = []  # (1.597: each step's time, read only)
+        step = lambda k: stamps.append((k, time.time()))
+
         def go(ib):
             from ib_async import Stock
+            step("start")
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
+            step("qualified")
             if not getattr(c, "conId", 0):
                 raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
             parent, st, target, oca = radar_bracket(symbol, action, qty, limit, stop_kind, stop_pct, stop_price, tp_price,
                                                     ib.client.getReqId)
             legs = [st] + ([target] if target else [])
             trades = [ib.placeOrder(c, parent)] + [ib.placeOrder(c, o) for o in legs]
+            step("placed")
             out = "SELL" if action == "BUY" else "BUY"
             dead = lambda t: (getattr(t.orderStatus, "status", "") or "") in self.DEAD
             warn = None
@@ -1304,7 +1380,9 @@ class IbGateway:
                     raise
                 got = {"status": getattr(trades[0].orderStatus, "status", "") or "", "confirmed": True, "note": str(e)}
                 warn = str(e)
+            step("answered")
             filled, avg = self._await_fill(ib, trades[0], qty, wait)
+            step("filled" if filled >= qty - 1e-9 else "fill_wait_over")
             if filled < qty - 1e-9 and not dead(trades[0]) and (getattr(trades[0].orderStatus, "status", "") or "") != "Filled":
                 try:  # (the rest of the limit: not left to fill later, unseen)
                     ib.cancelOrder(parent)
@@ -1323,7 +1401,7 @@ class IbGateway:
                 target = None
             return {"parent": parent.orderId, "stop": st.orderId if st is not None else None,
                     "target": target.orderId if target is not None else None, "oca": oca, "filled": filled, "avg": avg,
-                    "warn": warn, **got}
+                    "warn": warn, **got, "steps": stamps}
         return self.call(go, timeout=60, queued=20)
 
     def _hook_echo(self, ib):
@@ -1479,10 +1557,15 @@ class IbGateway:
         `wait` (or refused): that order cancelled and confirmed, the position read again and the stop placed back, alone,
         on what is left (restore: {"kind", "pct", "price"}; the target is not), so a stop and a close never rest together.
         {"id", "filled", "avg", "cancelled", "left", "way", "qty", "live", "legs_filled", "warn", ...}."""
+        stamps = []  # (1.597: each step's time, read only: [(step, unix time)])
+        step = lambda k: stamps.append((k, time.time()))
+
         def go(ib):
             from ib_async import MarketOrder, Stock, util
+            step("start")
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
+            step("qualified")
             if not getattr(c, "conId", 0):
                 raise OrderRefused(f"אינטראקטיב לא מצא מניה בסימול {symbol}")
             done_ = lambda x: (getattr(x.orderStatus, "status", "") or "") in self.DEAD + ("Filled",)
@@ -1538,10 +1621,12 @@ class IbGateway:
                     ib.cancelOrder(x.order)
                 except Exception:
                     pass
+            step("cancel_sent")
             for _ in range(60):
                 if all(done_(x) for x in legs):
                     break
                 ib.sleep(0.25)
+            step("cancel_done")
             if legs:  # (a local "cancelled" is not IBKR's word: none of them may still be among its open orders)
                 still = bounded(ib.reqOpenOrdersAsync, 4, lambda: None)
                 ids = {x.order.orderId for x in legs}
@@ -1554,6 +1639,7 @@ class IbGateway:
                                   | {x.order.orderId for x in legs if not done_(x)})
             else:
                 left = []
+            step("open_orders")
             cancelled = [x.order.orderId for x in legs if x.order.orderId not in left]
             if left:
                 raise OrderRefused(f"ביטול הסטופ/היעד ({', '.join(f'#{i}' for i in left)}) לא אושר מול אינטראקטיב תוך 15 "
@@ -1563,8 +1649,9 @@ class IbGateway:
             ib.sleep(0.3)
             closed = max(legs_filled, unseen_closing())
             live = live_qty()
+            step("positions")
             n = float(int(max(0.0, min(float(qty) - closed, live * sign)) + 1e-9))  # (whole shares)
-            base = {"cancelled": cancelled, "left": [], "live": live, "legs_filled": closed}
+            base = {"cancelled": cancelled, "left": [], "live": live, "legs_filled": closed, "steps": stamps}
             short = (f"נסגרו רק {n:g} מתוך {float(qty) - closed:g}: הפוזיציה בחשבון קטנה יותר (תוכנית אחרת?)"
                      if 0 < n < float(qty) - closed - 1e-9 else None)
             if n <= 0:
@@ -1574,10 +1661,13 @@ class IbGateway:
             o.orderId, o.orderRef = ib.client.getReqId(), ref
             try:
                 t = ib.placeOrder(c, o)
+                step("placed")
                 got = self.await_answer(ib, [t], ["הסגירה"])
+                step("answered")
             except OrderRefused as e:
                 raise OrderRefused(stop_back(n, f"הסגירה נדחתה: {e}"))
             filled, avg = self._await_fill(ib, t, n, wait)
+            step("filled" if filled >= n - 1e-9 else "fill_wait_over")
             if filled < n - 1e-9:
                 try:
                     ib.cancelOrder(o)

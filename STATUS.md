@@ -1,8 +1,36 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.596. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.597. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.597 (18.12.2026): the order path's speed, first step (the owner: "אני מצפה לפקודות במילי שניות"; the team's verdict)
+- Measured (radar_trades #3, LAES, LIVE close): 14 s from the click to the answer. 10.5 s of it was waiting:
+  the radar's view held its lock while it read five days of 1-minute bars from IBKR (every 15 minutes), and that read
+  ran on the same IBKR thread as the orders (client 9). Then 2.2 s were our own steps inside the close (cancel the stop,
+  confirm, read the position) and 1.1 s the market's fill (7 pieces).
+- The team (an IBKR expert, an architecture expert, a chaos researcher) agreed on:
+  E (timing) first; A (no history read under the radar's lock, bookkeeping after the send); C (the history on a
+  connection of its own). B (a priority queue) no. An OCA close no (the 1.582 no-flip rule). Shorter polls inside the
+  close (0.25 s → 0.05 s, the 0.3 s sleep, the two reads together): they change how the live close runs, so PAPER first
+  and the owner's yes; not in 1.597.
+- In 1.597 (the orders themselves untouched: same checks, same order, same client id):
+  - every IBKR call's wait in its queue (and the call ahead of it) and its run, in `?view=perf` → `ibkr_calls`;
+  - the radar's, the semi's and the trading mode's locks are TimedLocks (long holds and waits in `?view=perf` → `locks`);
+  - each order (entry / add / close) writes one "timing" event after the send: ms from the click to each step (book,
+    checks, ready, sent, book_after) and IBKR's own steps inside it (qualified, cancel sent/done, the reads, placed,
+    answered, filled);
+  - the close's mark (bookkeeping) is read after the send, only when the radar's lock is free (never waited for); the
+    add's too;
+  - past bars are read on their own connection, client id 11 (CLIENT_ID + 4), opened in the background (until it is
+    up, the radar's own, as before); stale bars are read again in the background and serve meanwhile (today's come from
+    the stream); the view's history read is out of the radar's lock.
+- The chaos review of the diff (SHIP-WITH-FIXES, all applied): client 11 made and opened by one thread at a time; a stale
+  read never falls back to client 9 (it waits for client 11, the old bars serving); bars never read are read by one
+  caller at a time; a failed read is marked (not read again under the radar's lock); only the order calls themselves are
+  always kept in `ibkr_calls`.
+- Next, by the measures: what's left of the wait (the semi tick holds its lock during chart reads; the first follow's
+  history call on client 9), then the polls inside the close on PAPER, with the owner's yes.
 
 ## 1.596 (18.12.2026): a card at a trade's end, closed only by hand (the owner's ask)
 - `RadarSemi.exits()` pairs each exit in `semi_auto_trades.csv` with its entry (per mode and symbol) and gives

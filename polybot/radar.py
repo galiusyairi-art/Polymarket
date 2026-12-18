@@ -23,6 +23,7 @@ import urllib.request
 
 from . import floor_ceiling_detector as fcd
 from .marketdays import close_hm, is_trading_day
+from .locktime import TimedLock
 
 log = logging.getLogger("polybot")
 
@@ -198,7 +199,7 @@ class Radar:
 
     def __init__(self, atlas, yahoo=fetch_yahoo, clock=time.time, make_gw=None):
         self.atlas, self.yahoo, self.clock, self.make_gw = atlas, yahoo, clock, make_gw
-        self.lock = threading.RLock()
+        self.lock = TimedLock("radar")  # (1.597: its long holds and waits in ?view=perf; an RLock underneath)
         self._hist = {}  # (sym, tf, source) -> (read at, bars)
         self._hist_fail = {}  # (sym, tf) -> when IBKR last gave nothing (not asked again for HISTORY_RETRY seconds)
         self._ylive = {}  # (sym, ext) -> (read at, bars): Yahoo's today, when IBKR is not there
@@ -218,6 +219,17 @@ class Radar:
         self._fut_error = None
         self._final_at = {}  # (1.595) (sym, tf, ext) -> {bar ts: when it was first read final}
         self._heal_n, self._heal_next = {}, {}  # (1.594) symbol -> asks again in a row, when the next may be
+        # (1.597, the speed team) the past bars read on a connection of their own (client id CLIENT_ID + 4), never in the
+        # orders' queue; a stale read is read again in the background, the bars kept serving meanwhile (today's come from
+        # the stream), so no lock is held across it
+        self._hown = None
+        self._hconnecting = False
+        self._hconnect_tried = 0.0
+        self._refreshing = set()  # (sym, tf) being read again in the background
+        self._rlock = threading.Lock()
+        self._hglock = threading.Lock()  # (the history connection made and opened by one thread at a time)
+        self._miss_lock = threading.Lock()  # (bars never read: read by one caller at a time, the others then find them)
+        self._spawn = lambda fn: threading.Thread(target=fn, daemon=True, name="radar-history").start()
 
     # ---------- settings: the watchlist (1.570: 1 to MAX_SYMBOLS symbols, each one checked with IBKR when added) ----------
     def settings(self):
@@ -320,8 +332,8 @@ class Radar:
             if sym in S["symbols"]:
                 self._save([s for s in S["symbols"] if s != sym], S["ext"])
             for d in (self._hist, self._locked):
-                for k in [k for k in d if k[0] == sym]:
-                    del d[k]
+                for k in [k for k in list(d) if k[0] == sym]:  # (1.597: bars may come in meanwhile, out of the lock)
+                    d.pop(k, None)
             for k in [k for k in self._ylive if k[0] == sym]:
                 del self._ylive[k]
             self._stream.pop(sym, None)
@@ -467,24 +479,101 @@ class Radar:
             return None, f"IBKR לא זז {int(now - (x.get('at') or 0))} שניות"
         return x.get("bars") or [], x
 
+    def _hgw(self, now, fallback=True):
+        """(1.597, the speed team) The connection past bars are read on: one of their own (client id CLIENT_ID + 4), so a
+        read of five days of minutes (seconds long, every 15 minutes) never stands in the queue of the orders' connection
+        (a close waited 10.5 s behind one, 18.12.2026). Opened in the background; until it is up (or when it can't be
+        opened), the radar's own connection, as before 1.597 (fallback=False: None, for a read that can wait: a stale
+        one). A stand-in given from outside (a test's) serves as it is."""
+        from . import ibkr
+        main = getattr(self.atlas, "ibkr", None)
+        if main is None or not isinstance(main, ibkr.IbGateway):
+            return self._gw(now) if fallback else main
+        with self._hglock:  # (the chaos review: two first callers at once would open client 11 twice)
+            g = self._hown
+            if g is None or (g.host, g.port) != (main.host, main.port):
+                if g is not None:
+                    threading.Thread(target=g.close, daemon=True, name="ibkr-radar-history-close").start()
+                g = self._hown = (self.make_gw or ibkr.IbGateway)(main.host, main.port, client_id=ibkr.CLIENT_ID + 4)
+            if g.connected():
+                return g
+            start = not self._hconnecting and now - self._hconnect_tried >= self.CONNECT_RETRY
+            if start:
+                self._hconnecting, self._hconnect_tried = True, now
+        if start:
+            def up():
+                try:
+                    g.connect()
+                except Exception as e:
+                    log.warning("Radar: IBKR history connection: %s", e)
+                finally:
+                    self._hconnecting = False
+            try:
+                self._spawn(up)
+            except Exception as e:
+                self._hconnecting = False
+                log.warning("Radar: IBKR history connection: %s", e)
+        return self._gw(now) if fallback else None
+
+    def _refresh(self, syms, tf, now):
+        """(1.597) Stale past bars read again in the background, one read a timeframe; the old ones serve meanwhile."""
+        with self._rlock:
+            syms = [s for s in syms if (s, tf) not in self._refreshing]
+            self._refreshing.update((s, tf) for s in syms)
+        if not syms:
+            return
+
+        def go():
+            try:
+                gw = self._hgw(now, fallback=False)  # (the chaos review: never back in the orders' queue; the old bars
+                if gw is None:                        #  serve till the history's own connection is up)
+                    return
+                dur, size = IB_HISTORY[tf]
+                got = gw.radar_history(syms, dur, size) or {}
+                at = self.clock()  # (when they were read, not when they were asked for)
+                for sym in syms:
+                    if got.get(sym):
+                        self._hist[(sym, tf, "ibkr")] = (at, clean(got[sym]))
+                    else:
+                        self._hist_fail[(sym, tf)] = now
+            except Exception as e:
+                log.warning("Radar: IBKR history again %s: %s", tf, e)
+                for sym in syms:
+                    self._hist_fail[(sym, tf)] = now
+            finally:
+                with self._rlock:
+                    self._refreshing.difference_update((s, tf) for s in syms)
+        try:
+            self._spawn(go)
+        except Exception as e:
+            log.warning("Radar: history refresh %s: %s", tf, e)
+            with self._rlock:
+                self._refreshing.difference_update((s, tf) for s in syms)
+
     def _history(self, sym, tf, now, gw_ok):
-        """Past bars of a symbol on a timeframe, from IBKR when it is there, else Yahoo: (bars, source)."""
+        """Past bars of a symbol on a timeframe, from IBKR when it is there, else Yahoo: (bars, source). (1.597: stale
+        ones are read again in the background and serve meanwhile; only bars never read are waited for.)"""
         if gw_ok:
             key = (sym, tf, "ibkr")
             got = self._hist.get(key)
-            if (not got or now - got[0] > HISTORY_TTL[tf]) and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
-                gw = self._gw(now)
-                bars = None
-                if gw is not None:
-                    try:
-                        dur, size = IB_HISTORY[tf]
-                        bars = gw.radar_history([sym], dur, size).get(sym)
-                    except Exception as e:
-                        log.warning("Radar: IBKR history %s %s: %s", sym, tf, e)
-                if bars:
-                    got = self._hist[key] = (now, clean(bars))
-                else:
-                    self._hist_fail[(sym, tf)] = now
+            if got and now - got[0] > HISTORY_TTL[tf] and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
+                self._refresh([sym], tf, now)
+            elif not got and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
+                with self._miss_lock:  # (1.597: one reader at a time; another caller's read found, never asked twice)
+                    got = self._hist.get(key)
+                    if not got and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
+                        gw = self._hgw(now)
+                        bars = None
+                        if gw is not None:
+                            try:
+                                dur, size = IB_HISTORY[tf]
+                                bars = gw.radar_history([sym], dur, size).get(sym)
+                            except Exception as e:
+                                log.warning("Radar: IBKR history %s %s: %s", sym, tf, e)
+                        if bars:
+                            got = self._hist[key] = (now, clean(bars))
+                        else:
+                            self._hist_fail[(sym, tf)] = now
             if got:
                 return got[1], "ibkr"
         key = (sym, tf, "yahoo")
@@ -502,27 +591,35 @@ class Radar:
     def _prefetch(self, pairs, now):
         """The past bars the charts need and lack, read from IBKR in one call a timeframe (the four at once, not one by
         one: the first look at a timeframe within seconds)."""
-        need = {}
+        need, stale = {}, {}
         for sym, tf in pairs:
             got = self._hist.get((sym, tf, "ibkr"))
             if tf in TFS and (not got or now - got[0] > HISTORY_TTL[tf]) and now - self._hist_fail.get((sym, tf), 0) > HISTORY_RETRY:
-                need.setdefault(tf, []).append(sym)
+                (stale if got else need).setdefault(tf, []).append(sym)
+        for tf, syms in stale.items():  # (1.597: read again in the background, the old bars serve meanwhile)
+            self._refresh(syms, tf, now)
         if not need:
             return
-        gw = self._gw(now)
-        if gw is None:
-            return
-        for tf, syms in need.items():
-            try:
-                dur, size = IB_HISTORY[tf]
-                got = gw.radar_history(syms, dur, size) or {}
-                for sym in syms:
-                    if got.get(sym):
-                        self._hist[(sym, tf, "ibkr")] = (now, clean(got[sym]))
-                    else:
+        with self._miss_lock:  # (1.597, the chaos review: out of the radar's lock, so one reader at a time here)
+            gw = self._hgw(now)
+            if gw is None:
+                return
+            for tf, syms in need.items():
+                syms = [x for x in syms if not self._hist.get((x, tf, "ibkr"))]  # (another caller's read, meanwhile)
+                if not syms:
+                    continue
+                try:
+                    dur, size = IB_HISTORY[tf]
+                    got = gw.radar_history(syms, dur, size) or {}
+                    for sym in syms:
+                        if got.get(sym):
+                            self._hist[(sym, tf, "ibkr")] = (now, clean(got[sym]))
+                        else:
+                            self._hist_fail[(sym, tf)] = now
+                except Exception as e:
+                    log.warning("Radar: IBKR history %s: %s", tf, e)
+                    for sym in syms:  # (failed: not read again under the radar's lock by the next chart)
                         self._hist_fail[(sym, tf)] = now
-            except Exception as e:
-                log.warning("Radar: IBKR history %s: %s", tf, e)
 
     def _yahoo_today(self, sym, now, ext):
         key = (sym, ext)
@@ -664,7 +761,9 @@ class Radar:
         with self.lock:
             if not self._followed or now - self._stream_at > 2:
                 self.follow(now)
-            self._prefetch([(sym, tfs[i] if i < len(tfs) else tfs[-1]) for i, sym in enumerate(S["symbols"])], now)
+        # (1.597, the speed team: never IBKR's history under the radar's lock; an order's bookkeeping waited 10 s behind it)
+        self._prefetch([(sym, tfs[i] if i < len(tfs) else tfs[-1]) for i, sym in enumerate(S["symbols"])], now)
+        with self.lock:
             charts = []
             for i, sym in enumerate(S["symbols"]):
                 tf = tfs[i] if i < len(tfs) else tfs[-1]
@@ -688,7 +787,7 @@ class Radar:
                                "close": (x.get("bars") or [[None] * 5])[-1][4],
                                "parity": parity(x.get("last") or (x.get("bars") or [[None] * 5])[-1][4], x.get("bid"), x.get("ask"))}
                            for k, x in self._stream.items()},
-                "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in self._hist.items()},
+                "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in list(self._hist.items())},
                 "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()},
                 "heal": {k: {"asks": n, "next_in": round(self._heal_next.get(k, now) - now)} for k, n in self._heal_n.items()},
                 "futures": self.futures(now)}
