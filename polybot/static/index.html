@@ -2137,7 +2137,6 @@ html.atlas-on .tk-fab { display: block; }
           <div class="rd-seg" id="rd-preset"><button data-rd-preset="sensitive" title="M=3, L=6, tol 0.25 ATR, בלי סינון נפח">רגיש</button><button data-rd-preset="balanced" title="M=4, L=10, tol 0.18 ATR, נפח ≥ 1.1 מהממוצע">מאוזן</button><button data-rd-preset="strict" title="M=5, L=15, tol 0.12 ATR, נפח ≥ 1.4 מהממוצע, ורחוק לפחות ATR אחד מה-VWAP של היום (בגרף יומי אין VWAP של יום: התנאי הזה לא חל שם)">קפדני</button></div>
           <label title="גם נר שנוגע קצת מתחת לשפל הקודם וסוגר מעליו"><input type="checkbox" id="rd-spring"> Spring</label>
           <label><input type="checkbox" id="rd-ext"> טרום/אחרי מסחר</label>
-          <label><input type="checkbox" id="rd-sound"> 🔔 צליל בסימון חדש</label>
           <span class="rd-leg"><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M7 1 L13 11 L1 11 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>רצפה</span><span><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1 L7 1 L7 11 Z" fill="currentColor"/><path d="M1 1 L13 1 L7 11 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>תקרה</span></span>
         </div>
       </div>
@@ -2151,6 +2150,7 @@ html.atlas-on .tk-fab { display: block; }
           <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
           <span>טריגר</span><div class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></div>
           <div class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></div>
+          <label title="ציוץ עדין בכל רצפה או תקרה חדשה, גם כשהטאב של הרדאר פתוח ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
           <label><input type="checkbox" id="sa-auto"> יציאה אוטומטית בתקרה</label>
           <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
           <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
@@ -5487,7 +5487,8 @@ function rdControls() {
 }
 async function radarLoad() {
   clearTimeout(RD.timer);
-  if (atlasTab !== "big4" || document.hidden || RD.tsym) return;  // (the trading mode has a loop of its own)
+  if (atlasTab !== "big4" || (document.hidden && !rdPref.sound) || RD.tsym) return;  // (the trading mode has a loop of its own;
+  //  hidden, it keeps looking only for the sound)
   rdBuild(); rdControls();
   if (!RD.busy) {
     RD.busy = true;
@@ -5657,15 +5658,39 @@ function rdBadge() {
     b.className = "rd-badge " + cls; b.textContent = text + (RD.session === "ext" ? " · EXT" : ""); b.title = tip;
   }
 }
+// (1.592, the owner 18.12.2026: a soft bird's "chirp chirp" on every new floor / ceiling, the tab in the background
+//  too; its switch in the semi-automatic bar. Two short rising sweeps; a floor a little higher than a ceiling)
+function rdAudio() {
+  const A = rdPing.ctx = rdPing.ctx || new (window.AudioContext || window.webkitAudioContext)();
+  if (A.state === "suspended") A.resume().catch(() => {});
+  return A;
+}
 function rdPing(side) {
   try {
-    const A = rdPing.ctx = rdPing.ctx || new (window.AudioContext || window.webkitAudioContext)();
-    const o = A.createOscillator(), g = A.createGain();
-    o.frequency.value = side === "floor" ? 880 : 620; g.gain.setValueAtTime(0.0001, A.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.25, A.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, A.currentTime + 0.35);
-    o.connect(g).connect(A.destination); o.start(); o.stop(A.currentTime + 0.4);
+    const A = rdAudio(), base = side === "floor" ? 3400 : 2900, t0 = A.currentTime + 0.02;
+    for (const [at, k] of [[0, 1], [0.16, 1.06]]) {
+      const o = A.createOscillator(), g = A.createGain(), t = t0 + at;
+      o.type = "sine";
+      o.frequency.setValueAtTime(base * k, t);
+      o.frequency.exponentialRampToValueAtTime(base * k * 1.45, t + 0.045);
+      o.frequency.exponentialRampToValueAtTime(base * k * 1.15, t + 0.085);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.12, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      o.connect(g).connect(A.destination); o.start(t); o.stop(t + 0.1);
+    }
   } catch (e) {}
 }
+// (the browser lets a page play sound only after a click on it: the first click wakes the sound for later, hidden too)
+document.addEventListener("pointerdown", () => { if (rdPref.sound) try { rdAudio(); } catch (e) {} }, { capture: true });
+// (a hidden tab's timers slow to once a minute after 5 minutes; a worker's don't: it keeps the radar's look going while
+//  the sound is on, so a mark still chirps within seconds)
+RD.wk = (() => { try { return new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 3000)"], { type: "text/javascript" }))); }
+  catch (e) { return null; } })();
+if (RD.wk) RD.wk.onmessage = () => {
+  if (!document.hidden || !rdPref.sound || atlasTab !== "big4") return;
+  if (RD.tsym) { if (!RD.tbusy) rtLoad(); } else if (!RD.busy) radarLoad();
+};
 // (1.581, the owner: the feed's last column says how long ago the mark came, counted from its bar's close:
 //  the seconds up to 60, then 1m, 2m, 3m…; ticked every second by the big4 loop, only those few spans)
 const RD_TFS = { "1m": 60, "5m": 300, "1d": 86400 };
@@ -6022,7 +6047,7 @@ function rtClose() {
 }
 async function rtLoad() {
   clearTimeout(RD.ttimer);
-  if (!RD.tsym || atlasTab !== "big4" || document.hidden) return;
+  if (!RD.tsym || atlasTab !== "big4" || (document.hidden && !rdPref.sound)) return;
   if (!RD.tbusy) {
     RD.tbusy = true;
     const c = RD.T, sym = RD.tsym;

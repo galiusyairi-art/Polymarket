@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.592. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.592 (18.12.2026): a bird's chirp on every new floor / ceiling (the owner's ask)
+- A soft "chirp chirp" (two short rising sweeps, made in the page: no sound file; a floor a little higher than a
+  ceiling) on each new mark, in the radar and in the trading mode. Its switch "🐦 צליל ברצפה / תקרה" moved to the
+  semi-automatic bar (the old 🔔 box in the radar's bar is gone; the same saved setting).
+- The tab in the background: while the switch is on, the radar keeps looking (every 3 s, by a worker's timer: a hidden
+  tab's own timers slow to once a minute); off, it stops while hidden, as before. Only while the radar is the open view,
+  and the browser plays sound only after one click on the page since it was opened.
 
 ## 1.591 also: FairBot settles again (a bug found at the 18.12 review; the freeze ended with it, the team's "do now")
 - settle() / _settled_value() asked Gamma /markets?condition_ids= without closed=true: Gamma answers open markets only,
