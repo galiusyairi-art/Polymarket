@@ -1,8 +1,29 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.597. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.598. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.598 (18.12.2026): a flame to enter with one click; the sound on every tab; the entry card; a position the other way said (the owner's asks)
+- A small orange flame, blinking, by the stock's name on its radar card, with the seconds left, while the newest floor /
+  ceiling the semi-automatic mode would take (its timeframe and sensitivity; a ceiling only with "שורט בתקרה" on) is
+  inside its 30 seconds. A click on it, or on the blinking row in "סימונים אחרונים", enters at once, not armed, once:
+  `RadarSemi.take` (route `/api/atlas/radar/semi/take`) on the usual conditions (IBKR's live feed, the stop on the right
+  side of the price, the marketable limit, the day's guards, one order at a time, the page's SIM / LIVE must be the
+  robot's). In LIVE: real money with one click (the owner's ask: speed; no confirm). The robot then manages it like its
+  own (the ceiling / floor exit, the stop). An armed stock clicked: the robot never takes that mark again.
+- The sound (the owner: "כל עוד הצ'ק בוקס של הסאונד און ... כל עוד הטאב פתוח, גם אם אני לא עליו"): with 🐦 on, the
+  radar keeps looking on any tab of the site and in a hidden browser tab (every 3 s in the session, 30 s closed).
+- A card when the robot enters: the shares @ the price, the money in, the stop and its %, the money at risk.
+- A LIVE entry refused at the send is said in a toast (the owner, IONQ: armed after a short mark with a long of his own
+  open, nothing happened, silently). A position the other way: "אתה כבר בפוזיציה לונג ... בכיוון הנגדי: לא נכנסים".
+- The chaos review (SHIP-WITH-FIXES, applied): a mark entered on (a click or the robot) is never entered again, after a
+  quick stop-out too (`taken`; the flame and the blinking row go); "sent" only for a send that started; the page's mode
+  checked again under the lock; a LIVE entry cancelled before the send or not filled is said in a toast too; "כיבוי
+  הכול" stops a click on its way.
+- Open, the owner's decision (asked 18.12): (a) entering the same way beside a position the robot didn't open (today
+  refused: its stop and its exit would sit beside his shares; needs the team); (b) a trailing stop for the robot,
+  dragged by hand on the chart (today a fixed stop at floor - tol; needs the team, SIM first).
 
 ## 1.597 (18.12.2026): the order path's speed, first step (the owner: "אני מצפה לפקודות במילי שניות"; the team's verdict)
 - Measured (radar_trades #3, LAES, LIVE close): 14 s from the click to the answer. 10.5 s of it was waiting:

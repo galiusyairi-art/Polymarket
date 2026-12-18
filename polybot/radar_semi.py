@@ -123,6 +123,9 @@ class RadarSemi:
         self.watch = {}  # sym -> {"since", "seen"}: an open position's ceilings already on the chart
         self.cool = {}  # sym -> until when no new entry (single_shot off)
         self.busy = {}  # sym -> what is on its way (LIVE: an order thread)
+        self.taking = set()  # (1.598) stocks entered by the owner's click on a mark (take): not armed, still sent
+        self.alerts = []  # (1.598) a LIVE entry refused at the send: the page says it in a toast ({"ts", "sym", "why"})
+        self.taken = []  # (1.598) (sym, ts, side) of the marks entered on: never a second time (the flame, the robot)
         self.killed = None  # {"day", "why", "at"}
         self.disarmed_day = None  # (the 15:55 disarm, once a day)
         self.last_look = {}  # sym -> when its chart was last read
@@ -235,10 +238,94 @@ class RadarSemi:
             out["back"] = {"side": back["side"], "ago": round(now - back["at"], 1), "level": back.get("level")}
         return out
 
+    def take(self, sym, ts, side, expect=None, now=None):
+        """(1.598, the owner: "לחיצה על האייקון או על השורה המהבהבת תכניס אותי לטרייד גם אם אני לא arm שם") The floor /
+        ceiling he clicked, within ARM_BACK seconds of its lock, entered now, once, on the usual conditions (IBKR's live
+        feed, the stop on the right side of the price, the marketable limit, the day's guards, one order at a time); the
+        stock is not armed by it. {"ok", "mode", "entered" (SIM) | "sent" (LIVE)}; ValueError with why when not."""
+        sym = str(sym or "").upper()
+        now = now or self.clock()
+        if expect and expect != self.mode:  # (the page showed SIM and the robot is LIVE, or back: never a surprise order)
+            raise ValueError("מצב הרובוט השתנה מאז שהדף צויר (SIM / LIVE): לרענן ולנסות שוב")
+        if side not in ("floor", "ceiling"):
+            raise ValueError("סימון לא מוכר")
+        try:
+            ts = int(float(ts))
+        except (TypeError, ValueError):
+            raise ValueError("סימון לא מוכר")
+        if (sym, ts, side) in self.taken:
+            raise ValueError("כבר נכנסו על הסימון הזה: לא פעמיים")
+        if self._is_future(sym):
+            raise ValueError("חצי-אוטומטי רק במניות (לא חוזים עתידיים)")
+        if sym not in (self.radar.settings().get("symbols") or []):
+            raise ValueError("המניה לא ברשימת הרדאר")
+        S = self.settings()
+        if side == "ceiling" and not S.get("shorts"):
+            raise ValueError("\"שורט בתקרה\" כבוי: תקרה לא נכנסת")
+        if rd.session_state(now, False) != "open":
+            raise ValueError("השוק סגור: אין כניסה")
+        ch = self._chart(sym, S, now)
+        if ch.get("error"):
+            raise ValueError(f"הגרף לא נקרא: {ch['error']}")
+        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        sigs = ch.get("signals") or []
+        f = next((x for x in sigs if int(x["ts"]) == ts and x["side"] == side), None)
+        if f is None:
+            raise ValueError("הסימון כבר לא בגרף של החצי-אוטומטי (הטווח והרגישות שלו)")
+        age = now - (f.get("at") or 0)
+        if not 0 <= age <= ARM_BACK:
+            raise ValueError(f"עברו {int(age)} שניות מהסימון: מאוחר מדי (עד {ARM_BACK})")
+        if any(x["side"] in sides and x["ts"] > f["ts"] for x in sigs):
+            raise ValueError("יש כבר סימון חדש יותר במניה")
+        if ((ch.get("feed") or {}).get("badge") or "live") != "live":
+            raise ValueError("הגרף לא חי מ-IBKR (Yahoo / מושהה): לא נכנסים")
+        if self.mode == "SIM" and side == "ceiling" and not (self.lend.get(sym) or (None, None))[1]:
+            try:  # (a stock never armed has no lending answer yet: read now, the shadow shorts only what LIVE could)
+                gw = self.trade._gw()
+                got = gw.shortable(sym) if gw is not None and hasattr(gw, "shortable") else None
+                if got:
+                    self.lend[sym] = (self.clock(), got)
+            except Exception as e:
+                log.warning("Radar semi: shortable %s: %s", sym, e)
+        with self.lock:
+            if expect and expect != self.mode:  # (again under the lock: switched from another tab meanwhile)
+                raise ValueError("מצב הרובוט השתנה מאז שהדף צויר (SIM / LIVE): לרענן ולנסות שוב")
+            if (sym, ts, side) in self.taken:
+                raise ValueError("כבר נכנסו על הסימון הזה: לא פעמיים")
+            if self.mode == "LIVE" and (any(v == "entry" for v in self.busy.values()) or getattr(self.trade, "_busy", None)):
+                raise ValueError("הוראה אחרת של הרדאר בדרך: לנסות שוב בעוד רגע")
+            opn = self._open_positions()
+            if sym in opn or sym in self.busy:
+                raise ValueError("כבר בפוזיציה / הוראה בדרך במניה")
+            why = self._entry_blocked(sym, now, S, opn)
+            if why:
+                raise ValueError(why)
+            a = self.armed.get(sym)
+            if a is not None:  # (armed too: the robot never takes the same mark again)
+                a["seen"].add((f["ts"], f["side"]))
+            self.taking.add(sym)
+            n = len(self.alerts)
+            try:
+                started = self._enter(sym, f, now, S, {"tf": S["tf"], "preset": S["preset"], "spring": S["spring"]})
+            finally:
+                if self.mode == "SIM" or sym not in self.busy:  # (LIVE on its way: its thread lets go of it)
+                    self.taking.discard(sym)
+            why = next((w for t, x, w in reversed(self.skips) if x == sym and t >= now), None)
+            if not started:  # (the chaos review: never "sent" for what wasn't)
+                raise ValueError(why or "לא נכנס")
+            if self.mode == "SIM":
+                p = self._sim().get(sym) or {}
+                return {"ok": True, "mode": "SIM", "entered": True, "side": side_of(p) if p else None, "qty": p.get("qty"),
+                        "price": p.get("avg")}
+            if self.sync and len(self.alerts) > n and sym not in self._open_positions():  # (tests: the send ran here)
+                raise ValueError(self.alerts[-1]["why"])
+            return {"ok": True, "mode": "LIVE", "sent": True, "side": "long" if side == "floor" else "short"}
+
     def disarm_all(self, why="כיבוי הכול"):
         with self.lock:
             n = len(self.armed)
             self.armed.clear()
+            self.taking.clear()  # (1.598: a click on its way stopped too)
         if n:
             log.warning("Radar semi: %d disarmed (%s)", n, why)
         return {"ok": True, "disarmed": n}
@@ -485,50 +572,62 @@ class RadarSemi:
 
     # ---------- the entry ----------
     def _enter(self, sym, f, now, S, a):
+        """An entry on the mark f: SIM in the shadow's book, LIVE on a thread of its own. True when it went in / its send
+        started (the mark then remembered as taken: 1.598, the chaos review, never twice), False when skipped (why in
+        skips)."""
         q = self._quote(sym, now)
         if q is None:
             self._skip(now, sym, "אין Bid/Ask חי")
-            return
+            return False
         side = "long" if f["side"] == "floor" else "short"
         st = stop_of(f["level"], f.get("tol"), q["bid"] if side == "long" else q["ask"], side)
         if st is None:
             self._skip(now, sym, "המחיר כבר מתחת לרצפה: לא נכנסים" if side == "long" else "המחיר כבר מעל התקרה: לא נכנסים")
-            return
+            return False
         stop, pct = st
         px = q["ask"] if side == "long" else q["bid"]  # (SIM: a buy at the ask, a short sale at the bid)
         qty = int(math.floor(S["entry_usd"] / px + 1e-9))
         if qty < 1:
             self._skip(now, sym, "הסכום קטן ממניה אחת")
-            return
+            return False
         t0 = time.time()  # (1.597: the order's timing starts where the mark was taken; the wall clock, never self.clock)
         info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"], "side": side}
         if self.mode == "SIM":
             why = self._sim_lend_why(sym, qty) if side == "short" else None
             if why:
                 self._skip(now, sym, why)
-                return
+                return False
             book = self._sim()
             book[sym] = {"qty": qty, "avg": px, "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info}
             self._sim_save(book)
             self._ceil_watch(sym, now, self._cfg(book[sym], S))
             self._log(now, "SIM", sym, "entry", qty, px, qty, px, stop_px=stop, adds=0, **info)
-            return
+            self._taken(sym, f)
+            return True
         self.busy[sym] = "entry"
+        self._taken(sym, f)
         th = threading.Thread(target=self._live_enter, args=(sym, f, pct, S, info, t0), daemon=True, name="radar-semi-entry")
         if self.sync:
             th.run()
         else:
             th.start()
+        return True
+
+    def _taken(self, sym, f):
+        self.taken = (self.taken + [(sym, int(f["ts"]), f["side"])])[-200:]
 
     def _live_enter(self, sym, f, pct, S, info, t0=None):
         sent = self.clock()
         with self.lock:  # (checked again at the send: disarmed, the kill line, 15:55 meanwhile: nothing sent)
-            why = ("לא מסומנת יותר" if sym not in self.armed else
+            why = ("לא מסומנת יותר" if sym not in self.armed and sym not in self.taking else
                    self.killed["why"] if self.killed else
                    "אחרי 15:55" if self._minute(sent) >= self._close_m(sent) - DISARM_BEFORE else None)
         if why:
             self._skip(sent, sym, f"הכניסה בוטלה לפני השליחה: {why}")
+            self._alert(sym, f"הכניסה בוטלה לפני השליחה: {why}")
             self._unbusy(sym, "entry")
+            with self.lock:
+                self.taking.discard(sym)
             return
         try:
             # (the stop read again from IBKR's bid at the moment of sending: floor - tol, held 0.2%-3% under it)
@@ -544,8 +643,11 @@ class RadarSemi:
                           stop_px=t.get("stop_px"), adds=0, note=r.get("warn"), **info)
             else:
                 self._skip(self.clock(), sym, r.get("warn") or "הכניסה לא התמלאה")
+                self._alert(sym, r.get("warn") or "הכניסה לא התמלאה")
         except Exception as e:
             self._skip(self.clock(), sym, f"הכניסה נדחתה: {e}"[:200])
+            # (1.598, the owner: "להעלות לי טוסט שאי אפשר כי אני כבר בפוזיציה בכיוון הנגדי": every refused LIVE entry said)
+            self._alert(sym, f"הכניסה נדחתה: {e}")
             log.warning("Radar semi: entry %s: %s", sym, e)
             # (no answer from IBKR, the order perhaps filled: a row of the trading mode opened since the send is ours)
             row = self.trade.open_row(sym)
@@ -553,6 +655,11 @@ class RadarSemi:
                 self._adopt(sym, row["id"], S, info)
         finally:
             self._unbusy(sym, "entry")
+            with self.lock:
+                self.taking.discard(sym)
+
+    def _alert(self, sym, why):
+        self.alerts = (self.alerts + [{"ts": self.clock(), "sym": sym, "why": str(why)[:200]}])[-20:]
 
     def _adopt(self, sym, tid, S, info):
         with self.lock:
@@ -912,4 +1019,4 @@ class RadarSemi:
                 "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},
                 "positions": rows, "day_pnl": round(self.day_pnl(now), 2), "killed": self.killed,
                 "skips": [{"ts": t, "sym": s, "why": w} for t, s, w in self.skips[-10:]][::-1], "exits": self.exits(),
-                "session": rd.session_state(now, False)}
+                "alerts": self.alerts[-10:], "taken": [list(x) for x in self.taken[-40:]], "session": rd.session_state(now, False)}

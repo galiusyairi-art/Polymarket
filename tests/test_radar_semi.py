@@ -811,6 +811,123 @@ class RadarSemiTest(unittest.TestCase):
         self.assertAlmostEqual(enter[0][1].lmtPrice, 100.17)
         self.assertAlmostEqual(enter[0][2].auxPrice, 99.4)
 
+    # ---------- 1.598: a click on the flame / the blinking mark enters, not armed (the owner, 18.12.2026) ----------
+    def test_198_a_click_within_30_seconds_enters_once_without_arming(self):
+        a, rd, S, gw = self._make()
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 12)
+        r = S.take("PLTR", ts, "floor", expect="SIM")
+        self.assertEqual((r["mode"], r["entered"], r["side"], r["qty"]), ("SIM", True, "long", 39))
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 99.4)  # (the usual conditions: floor - tol)
+        self.assertNotIn("PLTR", S.armed)  # (never armed by it)
+        with self.assertRaisesRegex(ValueError, "לא פעמיים"):  # (a second click: nothing more)
+            S.take("PLTR", ts, "floor", expect="SIM")
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim()["PLTR"]["qty"], 39)
+        # (the chaos review: stopped out at once, the same mark still inside its 30 seconds: never a second time)
+        S._sim_close("PLTR", S._sim()["PLTR"], 99.4, "stop", gw.now, S.settings())
+        S.cool.pop("PLTR", None)
+        with self.assertRaisesRegex(ValueError, "לא פעמיים"):
+            S.take("PLTR", ts, "floor", expect="SIM")
+        self.assertEqual(S._sim(), {})
+        self.assertIn(["PLTR", ts, "floor"], S.view()["taken"])  # (the page hides its flame)
+        with self.assertRaisesRegex(ValueError, "סימון לא מוכר"):
+            S.take("PLTR", None, "floor", expect="SIM")
+
+    def test_198_a_click_is_refused_late_on_another_mode_on_a_newer_mark_or_under_the_floor(self):
+        a, rd, S, gw = self._make()
+        ts = self._bar(gw, 2)
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 31)
+        with self.assertRaisesRegex(ValueError, "מאוחר מדי"):
+            S.take("PLTR", ts, "floor", expect="SIM")
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 5)
+        with self.assertRaisesRegex(ValueError, "SIM / LIVE"):  # (the page showed LIVE: never a surprise)
+            S.take("PLTR", ts, "floor", expect="LIVE")
+        self._mark_at("PLTR", "ceiling", self._bar(gw, 1), 100.5, at=gw.now - 3)
+        with self.assertRaisesRegex(ValueError, "חדש יותר"):
+            S.take("PLTR", ts, "floor", expect="SIM")
+        with self.assertRaisesRegex(ValueError, "לא בגרף"):
+            S.take("PLTR", ts + 60 * 5, "floor", expect="SIM")
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 100.5, at=gw.now - 5)  # (the price fell through it)
+        with self.assertRaisesRegex(ValueError, "מתחת לרצפה"):
+            S.take("PLTR", self._bar(gw, 1), "floor", expect="SIM")
+        self.assertEqual(S._sim(), {})
+        a, rd, S, gw = self._make()
+        S.set(shorts=False)
+        self._mark_at("PLTR", "ceiling", self._bar(gw, 1), 100.5, at=gw.now - 5)
+        with self.assertRaisesRegex(ValueError, "כבוי"):
+            S.take("PLTR", self._bar(gw, 1), "ceiling", expect="SIM")
+
+    def test_198_a_click_on_a_ceiling_shorts_a_stock_never_armed_once_ibkr_lends_it(self):
+        a, rd, S, gw = self._make()
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "ceiling", ts, 100.5, at=gw.now - 8)
+        self.assertNotIn("PLTR", S.lend)
+        r = S.take("PLTR", ts, "ceiling", expect="SIM")
+        self.assertEqual((r["side"], S._sim()["PLTR"]["side"]), ("short", "short"))
+        a, rd, S, gw = self._make()
+        gw.short_tick = 1.0
+        self._mark_at("PLTR", "ceiling", ts, 100.5, at=gw.now - 8)
+        with self.assertRaisesRegex(ValueError, "גם בצל"):
+            S.take("PLTR", ts, "ceiling", expect="SIM")
+
+    def test_198_a_live_click_sends_the_usual_limit_and_the_robot_manages_the_exit(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 10)
+        r = S.take("PLTR", ts, "floor", expect="LIVE")
+        self.assertEqual((r["mode"], r["sent"]), ("LIVE", True))
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(len(enter), 1)
+        self.assertEqual((enter[0][1].action, enter[0][1].orderType), ("BUY", "LMT"))
+        self.assertAlmostEqual(enter[0][1].lmtPrice, 100.17)
+        self.assertAlmostEqual(enter[0][2].auxPrice, 99.4)
+        self.assertNotIn("PLTR", S.armed)
+        self.assertEqual(S.taking, set())
+        self.assertIn("PLTR", S._open_positions())  # (adopted: its ceiling closes it as any of the robot's)
+        with self.assertRaisesRegex(ValueError, "לא פעמיים"):
+            S.take("PLTR", ts, "floor", expect="LIVE")
+        self.assertEqual(len([c for c in gw.calls if c[0] == "enter"]), 1)
+
+    def test_198_an_armed_stock_clicked_is_never_entered_twice_on_that_mark(self):
+        a, rd, S, gw = self._make()
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 3)
+        S.arm("PLTR", True)
+        S.take("PLTR", ts, "floor", expect="SIM")
+        S._sim_close("PLTR", S._sim()["PLTR"], 100.0, "manual", gw.now, S.settings())  # (closed at once by hand)
+        S.cool.pop("PLTR", None)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})  # (the robot doesn't take the clicked mark again)
+
+    def test_198_a_live_entry_against_a_position_held_the_other_way_is_refused_and_said(self):
+        """(the owner 18.12.2026, IONQ: armed after a short mark, a long of his own open: nothing happened, silently)"""
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        gw.pos["PLTR"] = [300, 99.0]  # (his own long, not the robot's)
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "ceiling", ts, 100.5, at=gw.now - 6)
+        with self.assertRaisesRegex(ValueError, "בכיוון הנגדי"):  # (the click: told at once; the robot's own entry: a toast)
+            S.take("PLTR", ts, "ceiling", expect="LIVE")
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        al = S.view()["alerts"]
+        self.assertEqual(len(al), 1)
+        self.assertIn("בכיוון הנגדי", al[0]["why"])
+        self.assertIn("לונג", al[0]["why"])
+        self.assertIn("300", al[0]["why"])
+        # (the same way: still not beside a position the robot didn't open, said so)
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        gw.pos["PLTR"] = [300, 99.0]
+        self._mark_at("PLTR", "floor", ts, 99.5, at=gw.now - 6)
+        with self.assertRaisesRegex(ValueError, "לא נכנסים לידה"):
+            S.take("PLTR", ts, "floor", expect="LIVE")
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertIn("לא נכנסים לידה", S.view()["alerts"][0]["why"])
+
     def test_the_radar_stamps_when_a_mark_locked_never_later_than_its_bar_allows(self):
         from polybot import radar as R
         a, rd, S, gw = self._make()

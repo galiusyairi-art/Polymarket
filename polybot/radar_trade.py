@@ -390,7 +390,7 @@ class RadarTrade:
             self._others[sym] = (now, n)
         return n
 
-    def _blocked(self, sym, gw, book, now, entering, fresh=False, session=False):
+    def _blocked(self, sym, gw, book, now, entering, fresh=False, session=False, side=None):
         """Why the trading mode sends nothing on this symbol now (None: it may). An entry or an add (entering, or an add:
         entering "add") every check; the exits only: the trade is the radar's in the account logged in, its shares are in
         the account in its direction, and (session: the close, a market order) the regular session."""
@@ -425,7 +425,12 @@ class RadarTrade:
             if row:
                 return "כבר יש עסקה פתוחה של הרדאר בסימול הזה"
             if acct:
-                return f"יש בחשבון פוזיציה ב-{sym} ({acct:g} מניות) שלא נפתחה כאן (אטלס / המנטור / ידנית): לא נכנסים לידה"
+                held = "לונג" if acct > 0 else "שורט"
+                if side and (acct > 0) != (side == "long"):  # (1.598, the owner: the other way, said plainly)
+                    return (f"אתה כבר בפוזיציה {held} ב-{sym} ({abs(acct):g} מניות), בכיוון הנגדי ל"
+                            f"{'לונג' if side == 'long' else 'שורט'}: לא נכנסים")
+                return (f"יש בחשבון פוזיציה {held} ב-{sym} ({abs(acct):g} מניות) שלא נפתחה כאן (אטלס / המנטור / ידנית): "
+                        "לא נכנסים לידה")
             busy = self._atlas_open(sym)
             if busy:
                 return busy
@@ -828,7 +833,7 @@ class RadarTrade:
             book = gw.radar_book(sym) if gw is not None else None
             T.after("book")
             T.before()
-            why = self._blocked(sym, gw, book, now, True, fresh=True)
+            why = self._blocked(sym, gw, book, now, True, fresh=True, side=side)
             T.after("checks")
             if why:
                 raise ValueError(why)

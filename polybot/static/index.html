@@ -1829,7 +1829,12 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-day:first-child { border-top: 0; padding-top: 2px; }
 .rd-age { text-align: right; white-space: nowrap; }
 @keyframes rdwin { 0%, 100% { background: color-mix(in srgb, #f59e0b 30%, transparent); } 50% { background: transparent; } }
-.rd-row.rd-win { animation: rdwin 1s ease-in-out infinite; } .rd-cd { color: #f59e0b; margin-inline-start: 8px; font-weight: 800; }
+.rd-row.rd-win { animation: rdwin 1s ease-in-out infinite; cursor: pointer; }
+/* (1.598, the owner: a small orange flame by the stock's name, blinking, the seconds left; a click enters) */
+.rd-fire { border: 0; background: none; padding: 0 4px; margin-inline-start: 4px; color: #f59e0b; font: 800 14px system-ui, sans-serif;
+  cursor: pointer; animation: rdfire .8s ease-in-out infinite; white-space: nowrap; }
+.rd-fire:disabled { animation: none; opacity: .6; cursor: wait; }
+@keyframes rdfire { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.92); } } .rd-cd { color: #f59e0b; margin-inline-start: 8px; font-weight: 800; }
 .rd-row:hover { background: var(--chip); }
 /* (1.596: a trade's end, a card closed only by hand) */
 #sa-done { position: fixed; left: 16px; bottom: 16px; z-index: 70; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
@@ -1837,6 +1842,7 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
   padding: 10px 14px 10px 36px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); animation: sadonein .35s ease-out; }
 @keyframes sadonein { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sa-done.loss { border-inline-start-color: var(--bad); }
+.sa-done.in { border-inline-start-color: #3b82f6; }
 .sa-done-h { font-size: 13.5px; } .sa-done-big { font-size: 22px; font-weight: 800; margin: 2px 0; } .sa-done-big small { font-size: 14px; margin-inline-start: 6px; }
 .sa-done-row { font-size: 12.5px; color: var(--muted); }
 .sa-done-x { position: absolute; left: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--chip); color: var(--text); cursor: pointer; } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
@@ -2175,7 +2181,7 @@ html.atlas-on .tk-fab { display: block; }
           <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
           <span>טריגר</span><div class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></div>
           <div class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></div>
-          <label title="ציוץ עדין בכל רצפה או תקרה חדשה, גם כשהטאב של הרדאר פתוח ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
+          <label title="ציוץ עדין בכל רצפה או תקרה חדשה, וצ'צ'ינג בכניסה של החצי-אוטומטי: כל עוד הדף פתוח, גם בטאב אחר של האתר וגם כשהדפדפן ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
           <label title="תקרה ננעלת אחרי הסימון: כניסה לשורט, הסטופ קצת מעל התקרה, יציאה ברצפה הבאה (רק כש-IBKR משאילה את המניה בקלות)"><input type="checkbox" id="sa-shorts"> שורט בתקרה</label>
           <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
           <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
@@ -5490,7 +5496,7 @@ function rdBuild() {
   RD.built = key;
   if (RD.focus != null && RD.focus >= RD.syms.length) RD.focus = null;
   setHtml($("rd-grid"), RD.syms.map((sym, i) => `<div class="rd-card${RD.focus === i ? " on" : ""}" id="rd-card-${i}">
-    <div class="rd-ch"><span class="rd-sym">${esc(sym)}</span><span class="rd-px" id="rd-px-${i}"></span><span class="rd-chg" id="rd-chg-${i}"></span>
+    <div class="rd-ch"><span class="rd-sym">${esc(sym)}</span><button class="rd-fire hidden" type="button" id="rd-fire-${i}"></button><span class="rd-px" id="rd-px-${i}"></span><span class="rd-chg" id="rd-chg-${i}"></span>
       <span class="rd-tfs" id="rd-tfs-${i}">${["1m", "5m", "1d"].map((t) => `<button data-rd-ctf="${i}:${t}">${t}</button>`).join("")}</span>
       <span class="sp"></span><span class="rd-mini" id="rd-mini-${i}"></span>
       <label class="sa-arm" title="Arm: לונג ברצפה הבאה שננעלת (ושורט בתקרה, אם &quot;שורט בתקרה&quot; דלוק). גם סימון שננעל ב-30 השניות שלפני ה-Arm נכנס. גרף מסומן עובר לשמאל למעלה"><input type="checkbox" data-sa-arm="${esc(sym)}"> Arm</label><span class="sa-badge hidden" id="sa-b-${i}"></span>
@@ -5513,8 +5519,9 @@ function rdControls() {
 }
 async function radarLoad() {
   clearTimeout(RD.timer);
-  if (atlasTab !== "big4" || (document.hidden && !rdPref.sound) || RD.tsym) return;  // (the trading mode has a loop of its own;
-  //  hidden, it keeps looking only for the sound)
+  // (the trading mode has a loop of its own; hidden, or on another tab, it keeps looking only for the sound: 1.598, the
+  //  owner: "כל עוד הצ'ק בוקס של הסאונד און הוא משמיע אותו כל עוד הטאב פתוח, גם אם אני לא עליו")
+  if (((atlasTab !== "big4" || document.hidden) && !rdPref.sound) || RD.tsym) return;
   rdBuild(); rdControls();
   if (!RD.busy) {
     RD.busy = true;
@@ -5547,6 +5554,22 @@ function saDur(t) {
   const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = Math.round(t % 60);
   return h ? `${h}:${String(m).padStart(2, "0")} שעות` : m ? `${m}:${String(sec).padStart(2, "0")} דק׳` : `${sec} שנ׳`;
 }
+function saIn(p) {
+  // (1.598) a card when the robot enters: the shares, the price, the stop and the money at risk to it; it goes by itself
+  let box = $("sa-done");
+  if (!box) { box = document.createElement("div"); box.id = "sa-done"; document.body.appendChild(box); }
+  const short = p.side === "short", el = document.createElement("div");
+  const risk = p.stop != null && p.avg ? Math.abs(p.avg - p.stop) * p.shares : null;
+  const pct = p.stop != null && p.avg ? Math.abs(p.avg - p.stop) / p.avg * 100 : null;
+  el.className = "sa-done in";
+  el.innerHTML = `<button class="sa-done-x" type="button" aria-label="סגור" title="סגור">✕</button>
+    <div class="sa-done-h">🚀 נכנס · <b>${esc(p.sym)}</b> ${short ? "שורט" : "לונג"} · ${p.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</div>
+    <div class="sa-done-big"><span dir="ltr">${p.shares} @ ${p.avg == null ? "?" : (+p.avg).toFixed(2)}</span> <small dir="ltr">$${Math.round(p.shares * (p.avg || 0)).toLocaleString("en-US")}</small></div>
+    <div class="sa-done-row">🛑 סטופ <b dir="ltr">${p.stop == null ? "—" : (+p.stop).toFixed(2)}</b>${pct == null ? "" : ` (${pct.toFixed(2)}%)`}${p.stop_kind === "trail" ? " נגרר" : ""}${risk == null ? "" : ` · סיכון <b dir="ltr">$${risk.toFixed(0)}</b>`}${p.tp ? ` · 🎯 <span dir="ltr">${(+p.tp).toFixed(2)}</span>` : ""}</div>`;
+  el.querySelector(".sa-done-x").addEventListener("click", () => el.remove());
+  box.prepend(el);
+  setTimeout(() => el.remove(), 60000);
+}
 function saDone(x) {
   let box = $("sa-done");
   if (!box) { box = document.createElement("div"); box.id = "sa-done"; document.body.appendChild(box); }
@@ -5566,6 +5589,16 @@ function saRender(v) {
   const keys = new Set((v.positions || []).filter((p) => p.semi).map((p) => `${p.mode}:${p.sym}:${p.side || "long"}`));
   if (SA.keys && rdPref.sound && [...keys].some((k) => !SA.keys.has(k))) rdCash();
   SA.keys = keys;
+  // (1.598, the owner: "כאשר אני נכנס לפוזיציה אז להעלות פוסט עם הפרטים": once it holds shares; none for those
+  //  held when the page opened)
+  const held = (v.positions || []).filter((p) => p.semi && p.shares > 0);
+  const hk = (p) => `${p.mode}:${p.sym}:${p.side || "long"}`;
+  if (SA.inSeen) held.filter((p) => !SA.inSeen.has(hk(p))).forEach(saIn);
+  SA.inSeen = new Set(held.map(hk));
+  // (1.598, the owner: a LIVE entry refused at the send, said in a toast: "אי אפשר כי אני כבר בפוזיציה בכיוון הנגדי")
+  const al = v.alerts || [];
+  if (SA.alertSeen == null) SA.alertSeen = al.length ? al[al.length - 1].ts : 0;
+  else { al.filter((x) => x.ts > SA.alertSeen).forEach((x) => toast(`⛔ ${x.sym}: ${x.why}`, "bad")); if (al.length) SA.alertSeen = Math.max(SA.alertSeen, al[al.length - 1].ts); }
   // (1.596, the owner: at the end of a trade a card with its result, its length and its percent, closed by hand)
   const ex = v.exits || [];
   if (SA.exitSeen == null) SA.exitSeen = ex.length ? ex[0].ts : 0;  // (none for what ended before the page opened)
@@ -5788,7 +5821,9 @@ document.addEventListener("pointerdown", () => { if (rdPref.sound) try { rdAudio
 RD.wk = (() => { try { return new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 3000)"], { type: "text/javascript" }))); }
   catch (e) { return null; } })();
 if (RD.wk) RD.wk.onmessage = () => {
-  if (!document.hidden || !rdPref.sound || atlasTab !== "big4") return;
+  // (1.598: the radar's tab or another one, the page in front or hidden: while the sound is on, a look every 3 seconds at
+  //  most, unless the radar's own loop just looked)
+  if (!rdPref.sound || (!document.hidden && atlasTab === "big4") || Date.now() - (RD.okAt || 0) < (RD.session === "closed" ? 30000 : 2500)) return;
   if (RD.tsym) { if (!RD.tbusy) rtLoad(); } else if (!RD.busy) radarLoad();
 };
 // (1.581, the owner: the feed's last column says how long ago the mark came, counted from its bar's close:
@@ -5808,10 +5843,52 @@ function rdAges() {
   // (1.595, the owner: a mark still inside its 30 seconds (an Arm now enters on it) blinks, with the seconds left)
   const now = Date.now() / 1000 + (RD.skew || 0);
   box.querySelectorAll("[data-rd-lock]").forEach((e) => {
-    const left = RD_ARM_BACK - (now - +e.dataset.rdLock), on = left > 0, cd = e.querySelector(".rd-cd");
+    const left = RD_ARM_BACK - (now - +e.dataset.rdLock), cd = e.querySelector(".rd-cd");
+    const on = left > 0 && left <= RD_ARM_BACK + 1 && !saTaken(...(e.dataset.rdGo || "").split("|"));
     e.classList.toggle("rd-win", on);
-    if (cd) { const t = on ? `⏱ ${Math.ceil(left)}s ל-Arm` : ""; if (cd.textContent !== t) cd.textContent = t; }
+    if (cd) { const t = on ? `⏱ ${Math.ceil(left)}s · לחיצה = כניסה` : ""; if (cd.textContent !== t) cd.textContent = t; }
   });
+  rdFire(now);
+}
+// (1.598, the owner: "אייקון של אש קטן כתום גם מהבהב ... בכרטיס שלה למשך הזמן שיש לי להכנס - עם מספר השניות שנשאר
+//  להכנס. לחיצה על האייקון או על השורה המהבהבת תכניס אותי לטרייד גם אם אני לא arm שם") the newest floor / ceiling the
+//  semi-automatic mode would take, still inside its 30 seconds; none while the stock is in a position of the robot's
+function saTaken(sym, ts, side) {  // (1.598, the chaos review: a mark entered on is never entered again)
+  return !!(SA.v && (SA.v.taken || []).some((x) => x[0] === sym && +x[1] === +ts && x[2] === side));
+}
+function rdFire(now) {
+  RD.syms.forEach((sym, i) => {
+    const el = $("rd-fire-" + i), c = RD.charts[i]; if (!el || !c) return;
+    let best = null;
+    (c.signals || []).forEach((s) => { if (rdArmable({ s, tf: c.tf }) && (!best || s.ts > best.ts)) best = s; });
+    const left = best ? RD_ARM_BACK - (now - best.at) : 0;
+    const held = SA.v && (SA.v.positions || []).some((p) => p.semi && p.sym === sym);
+    const on = left > 0 && left <= RD_ARM_BACK + 1 && !held && !(SA.taking && SA.taking[sym]) && !saTaken(sym, best && best.ts, best && best.side);
+    if (!on) { if (!(SA.taking && SA.taking[sym])) el.classList.add("hidden"); return; }
+    el.classList.remove("hidden");
+    el.dataset.rdTake = `${sym}|${best.ts}|${best.side}`;
+    const t = `🔥 ${Math.ceil(left)}s`;
+    if (el.textContent !== t) el.textContent = t;
+    el.title = `${best.side === "floor" ? "רצפה" : "תקרה"} @ ${rdPx(best.level)}: לחיצה = כניסה ${best.side === "floor" ? "ללונג" : "לשורט"} עכשיו, בתנאים הרגילים (${SA.v && SA.v.mode === "LIVE" ? "LIVE · כסף אמיתי" : "SIM"}), גם בלי Arm`;
+  });
+}
+async function saTake(sym, ts, side) {
+  SA.taking = SA.taking || {};
+  if (SA.taking[sym]) return;
+  const mode = SA.v && SA.v.mode;
+  if (!mode) { toast("❌ החצי-אוטומטי עוד לא נטען: עוד רגע", "bad"); return; }
+  SA.taking[sym] = true;
+  const i = RD.syms.indexOf(sym), el = $("rd-fire-" + i);
+  if (el) { el.disabled = true; el.textContent = "⏳"; }
+  try {
+    const r = await post("/api/atlas/radar/semi/take", { sym, ts, side, mode });
+    if (r) toast(r.mode === "LIVE" ? `🔥 ${sym}: ${r.side === "short" ? "שורט" : "לונג"} נשלח ל-IBKR (LIVE · כסף אמיתי)`
+                                   : `🔥 ${sym}: נכנס ${r.side === "short" ? "לשורט" : "ללונג"} ${r.qty} @ ${rdPx(r.price)} (SIM)`);
+  } finally {
+    SA.taking[sym] = false;
+    if (el) { el.disabled = false; el.classList.add("hidden"); }
+    saLoad();
+  }
 }
 const RD_ARM_BACK = 30;  // (radar_semi.ARM_BACK: a mark locked this many seconds before an Arm still enters)
 function rdArmable(r) {  // (the semi-automatic mode would take it: its timeframe and preset, a ceiling only with shorts on)
@@ -6160,7 +6237,7 @@ function rtClose() {
 }
 async function rtLoad() {
   clearTimeout(RD.ttimer);
-  if (!RD.tsym || atlasTab !== "big4" || (document.hidden && !rdPref.sound)) return;
+  if (!RD.tsym || ((atlasTab !== "big4" || document.hidden) && !rdPref.sound)) return;
   if (!RD.tbusy) {
     RD.tbusy = true;
     const c = RD.T, sym = RD.tsym;
@@ -6449,7 +6526,7 @@ async function rtSend(kind) {
   rtState(); rtLoad();
 }
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest && e.target.closest("[data-rd-tf],[data-rd-preset],[data-rd-ctf],[data-rd-focus],[data-rd-go],[data-rd-trade],[data-rd-addsym],[data-rd-rm],[data-rd-rmc],[data-rd-mclose],[data-rd-addopen],#rd-add-open,#rd-manage-open,#rt-back,[data-rt-tf],[data-rt-mode],[data-rt-unit],[data-rt-sk],[data-rt-sp],[data-rt-tp],[data-rt-go],#rt-save,#rd-modal");
+  const t = e.target.closest && e.target.closest("[data-rd-tf],[data-rd-preset],[data-rd-ctf],[data-rd-focus],[data-rd-take],[data-rd-go],[data-rd-trade],[data-rd-addsym],[data-rd-rm],[data-rd-rmc],[data-rd-mclose],[data-rd-addopen],#rd-add-open,#rd-manage-open,#rt-back,[data-rt-tf],[data-rt-mode],[data-rt-unit],[data-rt-sk],[data-rt-sp],[data-rt-tp],[data-rt-go],#rt-save,#rd-modal");
   if (!t) return;
   if (t.id === "rd-modal") { if (e.target === t) rdModalClose(); return; }
   if (t.id === "rd-add-open" || t.dataset.rdAddopen) { if (RD.syms.length >= RD_MAX) { toast(`עד ${RD_MAX} מניות ברדאר: להסיר אחת קודם`, "bad"); return; } rdAddOpen(); return; }
@@ -6485,7 +6562,10 @@ document.addEventListener("click", async (e) => {
   else if (t.dataset.rdPreset) rdPref.preset = t.dataset.rdPreset;
   else if (t.dataset.rdCtf) { const [i, tf] = t.dataset.rdCtf.split(":"); rdPref.tfm[RD.syms[+i]] = tf; }
   else if (t.dataset.rdFocus) { rdFocus(+t.dataset.rdFocus); return; }
-  else if (t.dataset.rdGo) { const [sym, ts, side] = t.dataset.rdGo.split("|"); rdGo(sym, +ts, side); return; }
+  else if (t.dataset.rdTake) { const [sym, ts, side] = t.dataset.rdTake.split("|"); saTake(sym, +ts, side); return; }
+  else if (t.dataset.rdGo) { const [sym, ts, side] = t.dataset.rdGo.split("|");
+    if (t.classList.contains("rd-win")) { rdGo(sym, +ts, side); saTake(sym, +ts, side); return; }  // (1.598: inside its 30 seconds: in)
+    rdGo(sym, +ts, side); return; }
   rdSave(); rdControls();
   RD.charts.forEach((c) => { c.seen = null; });  // (another timeframe or sensitivity: what it shows is learnt again, no ping)
   if (RD.tsym) { RD.T.seen = null; rtLoad(); } else radarLoad();

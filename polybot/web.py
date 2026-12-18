@@ -1333,6 +1333,8 @@ def make_handler(engine, password=None):
                             got = R.semi.set_mode(str(body.get("mode") or ""), confirm=bool(body.get("confirm")))
                         elif self.route == "/api/atlas/radar/semi/arm":
                             got = R.semi.arm(sym, bool(body.get("on")))
+                        elif self.route == "/api/atlas/radar/semi/take":  # (1.598: the flame / the blinking mark clicked)
+                            got = R.semi.take(sym, body.get("ts"), str(body.get("side") or ""), expect=body.get("mode"))
                         elif self.route == "/api/atlas/radar/semi/disarm_all":
                             got = R.semi.disarm_all("הבעלים")
                         elif self.route == "/api/atlas/radar/semi/add":
