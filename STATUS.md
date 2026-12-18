@@ -4,6 +4,17 @@ Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## FairBot: the owner's decisions of 11.12 and the 7-day review of 18.12
+- 11.12 (a): 1.554 stayed frozen until 18.12 although the bucket check after its deploy failed; the markouts decide
+  whether the near-the-money gap is a real Polymarket mispricing or Deribit's Q-vs-P put risk premium. (b) No 1.555:
+  the gate's start stays at $598.67, measured at the review against $600.00 too (pass line $609.00 = +1.5%).
+- 18.12 review (read only, 08:00Z): raw paper equity $469.17 (-21.8% vs $600; the gate's -21.58%, $-129.5), 350
+  round trips, win rate 39%. Live-equivalent equity $619.07 (+3.2% vs $600, +3.4% since $598.67: over the $609 line).
+  Gate: no (pnl_pct and 4 drawdown days against 1). Mode B (taker): no, off since 12.12 (36 buys, 1h -2.2c, 24h
+  +7.43c). Markouts: Maker BUY 579 fills 1h -0.18c / 24h -4.81c; Maker SELL 350, 1h -1.58c / 24h +3.14c. Buckets
+  (BL fv - mid): 0.85-0.95 +0.93c, 0.95-1.00 +1.38c, 1.00-1.05 +0.51c (naive -3.88 / -4.47 / -1.26). Exposure inside
+  the caps. arb: retired, 0 trades. The near-the-money markouts by fill: in the owner's Neon ZIP (not in the read API).
+
 ## 1.591 also: the mentor's "לדעתי / כדאי / אפשר לסגור" is his order (the owner 17.12.2026: "לבצע אותן")
 - Before an exit / a reduce / a stop move, "לדעתי", "כדאי", "אפשר" no longer make it unclear: done live. Still not
   done (mailed): "אי אפשר", "לא כדאי", "כדאי לשקול", "תלוי בכם", for some of you ("מי שלחוץ אפשר"), another choice
