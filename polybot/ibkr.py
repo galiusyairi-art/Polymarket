@@ -25,6 +25,11 @@ log = logging.getLogger("polybot")
 
 # (1.597, the owner: "אני מצפה לפקודות במילי שניות") every call's wait in the connection's queue and its run, read only
 # (?view=perf): which call waited, behind which one, and for how long. Nothing else changes.
+# (1.599, S7 of the speed team: the connection's thread idle: waits this long for a call, then lets the library read the
+#  socket this long; was 0.5 + 0.2 s: a call waited up to 0.2 s to start and IBKR's messages up to 0.5 s to be read)
+IDLE_WAIT = 0.03
+IDLE_READ = 0.02
+POLL = 0.05  # (1.599, S6 of the speed team: the seconds between two looks at an order's state while waiting for it)
 CALLS = collections.deque(maxlen=1500)  # (ts, client, name, queue_ms, run_ms, ahead, queued): the notable ones
 CALL_STATS = {}  # (client, name) -> [n, queue_ms total, queue_ms max, run_ms total, run_ms max]
 _LAST = threading.local()  # (the caller's own last call: radar_trade's timing of an order)
@@ -385,11 +390,11 @@ class IbGateway:
         guard_futures(self.ib)  # (1.582: futures in shadow only, on every connection)
         while True:
             try:
-                fn, box = self._q.get(timeout=0.5)
+                fn, box = self._q.get(timeout=IDLE_WAIT)
             except queue.Empty:
                 try:
                     if self.ib.isConnected():
-                        self.ib.sleep(0.2)  # (lets the library take in what IBKR sent: fills, order states)
+                        self.ib.sleep(IDLE_READ)  # (lets the library take in what IBKR sent: fills, order states)
                 except Exception:
                     pass
                 continue
@@ -400,6 +405,11 @@ class IbGateway:
                 box["started"].set()
             box["t0"] = time.perf_counter()
             self._running = box.get("name")
+            try:
+                if self.ib.isConnected():  # (1.599, S7: what IBKR sent meanwhile taken in first: the call reads it fresh)
+                    self.ib.sleep(0)
+            except Exception:
+                pass
             try:
                 box["result"] = fn(self.ib)
             except Exception as e:
@@ -749,8 +759,8 @@ class IbGateway:
             w.reqId2Ticker[rid] = t
             try:
                 ib.client.reqMktData(rid, c, "236", False, False, [])
-                for _ in range(8):
-                    ib.sleep(0.5)
+                for _ in range(int(4.0 / POLL)):  # (1.599, S6: looked at every 50 ms, the same 4 seconds in all)
+                    ib.sleep(POLL)
                     v = getattr(t, "shortableShares", None)
                     tick = getattr(t, "shortable", None)
                     if tick is not None and not math.isnan(tick):
@@ -984,6 +994,15 @@ class IbGateway:
                 p = t.last if t.last is not None and not math.isnan(t.last) and t.last > 0 else None
                 return p, (t.time.timestamp() if p and t.time else None)
 
+            def printed(t, at):
+                """(1.599, S10 of the speed team) when the last trade printed: IBKR's own time of it (tick 45); t.time moves on
+                every bid / ask too, so a quote alone opened a new minute at an old price. None from IBKR: as before."""
+                lt = getattr(t, "lastTimestamp", None) if t is not None else None
+                try:
+                    return lt.timestamp() if lt is not None and at else at
+                except Exception:
+                    return at
+
             def side(t, k):
                 """(the best bid or ask now, real time only: IBKR's NBBO, the trading mode's prices; 1.570)"""
                 if t is None or getattr(t, "marketDataType", None) != 1:
@@ -997,7 +1016,8 @@ class IbGateway:
                 last, at = tick(t)
                 out[k[0]] = {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
                                        float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
-                             "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last, "last_at": at,
+                             "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last,
+                             "last_at": printed(t, at),
                              "healing": bool(x.get("healing")) and _now - (x.get("since") or 0) < HEAL_STUCK,
                              # (1.594, the chaos review: the last TRADE's time (tick 45); t.time moves on every bid / ask)
                              "trade_at": (t.lastTimestamp.timestamp() if t is not None and getattr(t, "marketDataType", None) == 1
@@ -1317,21 +1337,21 @@ class IbGateway:
 
     @staticmethod
     def _await_fill(ib, t, qty, seconds):
-        for _ in range(int(seconds / 0.25)):
+        for _ in range(int(seconds / POLL)):  # (1.599, S6: every 50 ms, the same seconds in all)
             if float(getattr(t.orderStatus, "filled", 0) or 0) >= qty - 1e-9:
                 break
             if (getattr(t.orderStatus, "status", "") or "") in IbGateway.DEAD:
                 break
-            ib.sleep(0.25)
+            ib.sleep(POLL)
         st = t.orderStatus
         return float(getattr(st, "filled", 0) or 0), (float(getattr(st, "avgFillPrice", 0) or 0) or None)
 
     def _settle(self, ib, t, seconds=3.0):
         """(ib's thread) An order whose answer came back mixed: waited for till it is done (filled or dead), its fill now."""
-        for _ in range(int(seconds / 0.25)):
+        for _ in range(int(seconds / POLL)):
             if (getattr(t.orderStatus, "status", "") or "") in self.DEAD + ("Filled",):
                 break
-            ib.sleep(0.25)
+            ib.sleep(POLL)
         return float(getattr(t.orderStatus, "filled", 0) or 0)
 
     def _radar_lone_stop(self, ib, c, symbol, action, qty, kind, pct, price, oca):
@@ -1622,10 +1642,10 @@ class IbGateway:
                 except Exception:
                     pass
             step("cancel_sent")
-            for _ in range(60):
+            for _ in range(int(15.0 / POLL)):  # (1.599, S6: every 50 ms; IBKR's open orders still asked after it)
                 if all(done_(x) for x in legs):
                     break
-                ib.sleep(0.25)
+                ib.sleep(POLL)
             step("cancel_done")
             if legs:  # (a local "cancelled" is not IBKR's word: none of them may still be among its open orders)
                 still = bounded(ib.reqOpenOrdersAsync, 4, lambda: None)
@@ -1673,10 +1693,10 @@ class IbGateway:
                     ib.cancelOrder(o)
                 except Exception:
                     pass
-                for _ in range(60):
+                for _ in range(int(15.0 / POLL)):
                     if done_(t):
                         break
-                    ib.sleep(0.25)
+                    ib.sleep(POLL)
                 filled = filled_(t)
                 avg = (float(getattr(t.orderStatus, "avgFillPrice", 0) or 0) or None)
                 if not done_(t):
@@ -1722,10 +1742,10 @@ class IbGateway:
             if t is None:
                 return False
             ib.cancelOrder(t.order)
-            for _ in range(12):
+            for _ in range(int(3.0 / POLL)):
                 if (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
                     return True
-                ib.sleep(0.25)
+                ib.sleep(POLL)
             return (getattr(t.orderStatus, "status", "") or "") in self.DEAD
         return self.call(go, timeout=20)
 

@@ -26560,6 +26560,102 @@ class RadarTradeTest(unittest.TestCase):
         tm = [e for e in T.ledger()[0]["events"] if e["kind"] == "timing" and e["of"] == "close"][0]
         self.assertIn("mark", tm)
 
+    def test_199_an_entry_never_waits_for_the_radars_lock_and_its_mark_is_read_after_the_send(self):
+        """(1.599, S4 of the speed team) An entry sent while a chart holds the radar's lock goes out at once (the feed fresh:
+        the lock never taken); the mark near the price, bookkeeping only, is read after the send and only if the lock is free."""
+        import threading
+        import time as _t
+        a, rd, T, gw = self._make()
+        rd.follow()
+        held, release = threading.Event(), threading.Event()
+
+        def chart_reader():
+            with rd.lock:
+                held.set()
+                release.wait(10)
+        th = threading.Thread(target=chart_reader, daemon=True)
+        th.start()
+        self.assertTrue(held.wait(5))
+        try:
+            t0 = _t.time()
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+            took = _t.time() - t0
+        finally:
+            release.set()
+            th.join(5)
+        self.assertLess(took, 1.0)
+        row = T.open_row("PLTR")
+        self.assertEqual(row["status"], "open")
+        self.assertIsNone((row.get("triangle") or {}).get("entry"))  # (the lock busy: no mark, never a wait)
+        self.assertEqual((row["triangle"]["tf"], row["triangle"]["preset"]), ("1m", "balanced"))
+        T.close("PLTR")
+        a, rd, T, gw = self._make()  # (the lock free: the mark read, after the send)
+        rd.follow()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        tm = [e for e in T.open_row("PLTR")["events"] if e["kind"] == "timing"][0]
+        self.assertLessEqual(tm["ms"]["sent"], tm["ms"]["mark"])
+
+    def test_199_the_order_waits_look_every_50_ms_and_the_idle_connection_reads_ibkr_often(self):
+        """(1.599, S6 and S7 of the speed team) The waits for a fill, a cancel, a settle and IBKR's lending answer look every
+        50 ms (the same seconds in all); the idle connection reads what IBKR sent at least every 50 ms."""
+        from polybot import ibkr
+        self.assertEqual(ibkr.POLL, 0.05)
+        self.assertLessEqual(ibkr.IDLE_WAIT + ibkr.IDLE_READ, 0.05)
+
+        class St:
+            filled, status, avgFillPrice = 0, "Submitted", 0
+
+        class Tr:
+            orderStatus = St()
+        naps = []
+
+        class IB:
+            def sleep(self, s):
+                naps.append(s)
+                if len(naps) == 3:
+                    Tr.orderStatus.filled, Tr.orderStatus.avgFillPrice, Tr.orderStatus.status = 10, 5.0, "Filled"
+        filled, avg = ibkr.IbGateway._await_fill(IB(), Tr(), 10, 8.0)
+        self.assertEqual((filled, avg), (10.0, 5.0))
+        self.assertEqual(naps, [0.05, 0.05, 0.05])  # (filled after 150 ms: seen then, not at 250 / 500 ms)
+        naps.clear()
+        Tr.orderStatus.filled, Tr.orderStatus.status = 0, "Submitted"
+
+        class Never:
+            def sleep(self, s):
+                naps.append(s)
+        ibkr.IbGateway._await_fill(Never(), Tr(), 10, 2.0)
+        self.assertAlmostEqual(sum(naps), 2.0, places=6)  # (the same 2 seconds in all)
+
+    def test_199_the_last_trades_time_is_ibkrs_own_so_a_quote_never_opens_a_minute(self):
+        """(1.599, S10 of the speed team) radar_bars' last_at is IBKR's time of the last trade (tick 45), not t.time (which
+        moves on every bid / ask); "at" (the feed's freshness) still counts the quotes."""
+        import datetime as _dt
+        from polybot import ibkr
+        g = ibkr.IbGateway(client_id=9)
+        T0 = 1797615600.0
+
+        class Bar:
+            def __init__(self, ts, c):
+                self.date = _dt.datetime.fromtimestamp(ts, _dt.timezone.utc)
+                self.open = self.high = self.low = self.close = c
+                self.volume = 100
+
+        class Tk:
+            marketDataType = 1
+            last, bid, ask = 100.0, 99.99, 100.01
+            time = _dt.datetime.fromtimestamp(T0 + 125, _dt.timezone.utc)  # (a quote 2 minutes later)
+            lastTimestamp = _dt.datetime.fromtimestamp(T0 + 10, _dt.timezone.utc)  # (the trade printed at T0 + 10)
+        g._radar = {("PLTR", True): {"bars": [Bar(T0, 100.0)], "at": T0 + 20, "since": T0, "error": None, "ticker": Tk()}}
+        g.call = lambda fn, timeout=40, queued=None: fn(None)
+        out = g.radar_bars()["PLTR"]
+        self.assertEqual(out["last_at"], T0 + 10)
+        self.assertEqual(out["at"], T0 + 125)  # (the feed alive: the quote counts)
+        from polybot import radar as rdm
+        bars = [(int(T0), 100.0, 100.0, 100.0, 100.0, 100.0)]
+        self.assertEqual(len(rdm.with_last(bars, out["last"], out["last_at"], ext=True)), 1)  # (no new minute at an old price)
+        Tk.lastTimestamp = None  # (IBKR never said: as before)
+        self.assertEqual(g.radar_bars()["PLTR"]["last_at"], T0 + 125)
+
     def test_197_ibkrs_own_steps_inside_the_close_and_the_entry_are_timed(self):
         """(1.597) radar_close and radar_enter hand back their steps (qualified, cancel sent / done, the reads, placed,
         answered, filled), the same orders as before (nothing in them changed)."""

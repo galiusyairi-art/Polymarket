@@ -998,6 +998,43 @@ class RadarSemiTest(unittest.TestCase):
         last = S.ledger()[-1]
         self.assertEqual((last["event"], int(last["qty"]), last["side"], last["exit_reason"]), ("exit", q, "short", "floor"))
 
+    def test_199_the_owners_buttons_never_wait_behind_the_loops_chart_reads(self):
+        """(1.599, S5 of the speed team) The loop reads its charts with no lock of its own held: while a chart holds the
+        radar's lock (a long read), the owner's stop drag on a SIM position answers at once; the look then goes on with
+        the charts it read, and a floor seen then is still entered."""
+        import threading
+        import time as _t
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        held, release = threading.Event(), threading.Event()
+
+        def chart_reader():
+            with rd.lock:
+                held.set()
+                release.wait(10)
+        th = threading.Thread(target=chart_reader, daemon=True)
+        th.start()
+        self.assertTrue(held.wait(5))
+        gw.now += 5
+        looks = threading.Thread(target=S.tick, daemon=True)  # (the loop's look: waits for the radar's lock)
+        looks.start()
+        try:
+            _t.sleep(0.2)
+            t0 = _t.time()
+            r = S.move("PLTR", "stop", 99.2)
+            took = _t.time() - t0
+        finally:
+            release.set()
+            th.join(5)
+            looks.join(5)
+        self.assertLess(took, 0.5)
+        self.assertEqual(r["price"], 99.2)
+        self.assertFalse(looks.is_alive())
+        self.assertIsNone(getattr(S._pre, "charts", None))  # (the look's charts never outlive it)
+
     # ---------- 1.595: the lines on the grid's chart, the stop dragged by hand ----------
     def test_a_sim_stop_dragged_on_the_chart_moves_the_shadows_stop(self):
         a, rd, S, gw = self._make()

@@ -375,9 +375,12 @@ class RadarTrade:
     def _fresh(self, sym, tf="1m", preset="balanced", spring=True):
         """The radar's feed for this symbol brought up to now (the trading mode reads it every second or two)."""
         now = self.clock()
-        with self.radar.lock:
-            if not self.radar._followed or now - self.radar._stream_at > 2:
-                self.radar.follow(now)
+        # (1.599, the speed team: the feed fresh already (the loop follows every 2 s), the radar's lock never taken: an
+        #  order never waits behind a chart being read)
+        if not self.radar._followed or now - self.radar._stream_at > 2:
+            with self.radar.lock:
+                if not self.radar._followed or now - self.radar._stream_at > 2:
+                    self.radar.follow(now)
         self.radar._prefetch([(sym, tf)], now)  # (1.597: outside the radar's lock; a stale read refreshed in the background)
 
     def _others_on(self, gw, sym, now, fresh=False):
@@ -884,9 +887,7 @@ class RadarTrade:
             if abs(base - stop) <= (q["ask"] - q["bid"]) + 1e-9:
                 raise ValueError(f"סטופ של {stop_pct:g}% קרוב מהמרווח בין ה-Bid ל-Ask: להרחיק אותו")
             tp = rd_px(tp_level(side, ref, tp_pct)) if tp_pct else None
-            with self.radar.lock:
-                mark = near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
-            T.at("mark")
+            mark = None  # (1.599, S4 of the speed team: the mark near the price is bookkeeping, read after the send)
             mode, acc, _ = self._mode(gw, now)
             rid = self._insert({"sym": sym, "side": side, "mode": mode, "account": acc, "status": "sending", "opened": now,
                                 "qty": 0, "entry_qty": 0, "avg": 0, "exit_qty": 0, "stop_kind": stop_kind,
@@ -908,9 +909,11 @@ class RadarTrade:
                 self._update(rid, note="לא הגיעה תשובה מ-IBKR: לא ידוע אם נשלחה")
                 raise self._unknown(sym, self._rows("WHERE id = ?", (rid,))[0], "כניסה", e)
             T.after("sent", r.get("steps"))
+            mark = self._mark_nowait(sym, tf, preset, spring, now)
+            T.at("mark")
             self._update(rid, oca=r.get("oca"), ids={"parent": r["parent"], "stop": r.get("stop"), "tp": r.get("target"),
                                                      "closes": [], "adds": []},
-                         note=r.get("warn"))
+                         triangle={"entry": mark, "tf": tf, "preset": preset}, note=r.get("warn"))
             secs = float(wait) if wait is not None else 8.0
             if not r.get("filled"):  # (the limit didn't fill in its seconds and was cancelled: no trade; a leg left
                 try:

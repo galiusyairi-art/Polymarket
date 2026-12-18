@@ -10,8 +10,22 @@ portfolio value until then.
   ahead of the pointer, past the price. Reproduced in the browser: aimed at 117.13, sent 118.16; with the fix, 117.13.
 - The scale is now held as it was when the line was taken, until it is let go (the semi grid's charts and the trading mode's).
 - The semi positions table shows each position's size in dollars (shares × the price now), the owner's ask.
-- Open, with the team: the speed audit's findings (the order channel blocked after a restart, at 9:30 and by history reads;
-  calls under radar.lock; the idle loop's 0.5 s) and the semi trailing stop in SIM (designed; the chaos review next).
+- Speed, stage 1 of the team's plan (the owner: "תעבור על הקוד ותקצץ כמה שיותר דיליי"; two experts + chaos, verdicts DO):
+  - S5: the semi loop reads its charts with no lock of its own held; the owner's buttons never wait behind a chart read.
+  - S4: an entry's mark near the price (bookkeeping) read after the send; the entry takes the radar's lock only when the
+    feed is stale (the loop keeps it fresh every 2 s).
+  - S6: the waits for a fill / a cancel / a settle / IBKR's lending answer look every 50 ms (were 0.25-0.5 s), the same
+    seconds in all. await_answer's first 0.5 s stays (chaos: a refused stop leg must be seen; PAPER + the owner first).
+  - S7: the idle IBKR thread reads the socket every ~50 ms (was 0.5 + 0.2 s); IBKR's news taken in before each call.
+  - S10: the last trade's time is IBKR's own (tick 45): a quote alone never opens a minute bar at an old price.
+- The team's next stages (chaos order): S3 follow() out of radar.lock + a lock on _gw; S9 radar market data on its own
+  client 12 (orders alone on 9) + S8 the contract cached; S1/S2 the first follow and missing history in the background
+  (a "pending" chart, semi refuses entries on it); then the SIM trailing card (design + chaos fixes kept in the session).
+- The owner's decisions (PAPER first): O1 a stop move done on IBKR's echo (not 3 s of silence); O2 the 0.3 s in the
+  close; O4 the limit from the bid/ask at the send; O5 the semi check on each new bar; O7 a stop dragged past the price
+  → "close now?". Not: O3 (a sale inside the stop's OCA: reverses 1.582), O6 (no confirm on LIVE drags: chaos says no).
+- Asked by the owner: a stop moved in IBKR's own app shown in Atlas. Today the semi line shows our saved price; to check
+  on PAPER first whether IBKR tells our connection (client 9) of such a change, else an add's resize could undo it.
 
 ## 1.598 (18.12.2026): a flame to enter with one click; the sound on every tab; the entry card; a position the other way said (the owner's asks)
 - A small orange flame, blinking, by the stock's name on its radar card, with the seconds left, while the newest floor /

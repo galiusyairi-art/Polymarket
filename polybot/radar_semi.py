@@ -132,6 +132,7 @@ class RadarSemi:
         self.skips = []  # [(ts, sym, why)]: the last reasons an armed trigger did nothing
         self.known_live = {}  # trade id -> sym, open at the last look (to see one closed by its stop)
         self.sync = False  # (tests: the LIVE orders on the caller's thread)
+        self._pre = threading.local()  # (1.599, S5: the charts the loop read before taking the lock, its own thread's only)
         self.lend = {}  # sym -> (when, IBKR's shortable answer or None): the shadow's shorts on the live rule (1.593)
         path = getattr(getattr(atlas, "store", None), "path", None)
         self.csv_path = os.path.join(os.path.dirname(os.path.abspath(path)), CSV_NAME) if path else None
@@ -197,8 +198,31 @@ class RadarSemi:
         return sym in roots or any(sym.startswith(r) and len(sym) > len(r) and not sym.isalpha() for r in roots)
 
     def _chart(self, sym, S, now):
+        got = (getattr(self._pre, "charts", None) or {}).get((sym, S["tf"], S["preset"], S["spring"]))
+        if got is not None:  # (read by this loop's look a moment ago, with no lock of ours held)
+            return got
         with self.radar.lock:
             return self.radar.chart(sym, S["tf"], S["preset"], S["spring"], 0, now)
+
+    def _due(self, now):
+        """(1.599, S5 of the speed team) The charts this look will read: the armed stocks' and the open positions' that
+        are due, the same conditions as _floor / _ceiling. Read under the lock (a moment), the charts then read without it."""
+        S = self.settings()
+        if rd.session_state(now, False) != "open":
+            return []
+        out = []
+        for sym, a in list(self.armed.items()):
+            if now - self.last_look.get(sym, 0) >= EVERY:
+                out.append((sym, {**S, "tf": a["tf"], "preset": a["preset"], "spring": a["spring"]}))
+        if S["auto_exit"]:
+            for sym, pos in self._open_positions().items():
+                w = self.watch.get(sym)
+                if sym in self.busy or (w and w.get("exit")):
+                    continue
+                if w and w.get("ok") and now - self.last_look.get(("x", sym), 0) < EVERY:
+                    continue
+                out.append((sym, self._cfg(pos, S)))
+        return out
 
     def arm(self, sym, on):
         sym = str(sym or "").upper()
@@ -424,8 +448,30 @@ class RadarSemi:
         """Every two seconds (the radar's loop): the day's guards, the SIM stops, a stop that closed a LIVE position, the
         ceilings of the open positions, then the floors of the armed stocks. Under the lock (the SIM book and the busy
         marks shared with the owner's buttons); a stock's failure never stops the others'."""
-        with self.lock:
-            self._tick(now or self.clock())
+        now = now or self.clock()
+        # (1.599, S5 of the speed team: the charts read with no lock of ours held, so the owner's buttons (close, add, a
+        #  stop dragged) never wait behind a chart being read; then the lock, for the decisions, on what was just read)
+        charts = {}
+        try:
+            with self.lock:
+                due = self._due(now)
+            for sym, C in due:
+                key = (sym, C["tf"], C["preset"], C["spring"])
+                if key in charts:
+                    continue
+                try:
+                    with self.radar.lock:
+                        charts[key] = self.radar.chart(sym, C["tf"], C["preset"], C["spring"], 0, now)
+                except Exception as e:
+                    log.warning("Radar semi: chart %s: %s", sym, e)
+        except Exception as e:
+            log.warning("Radar semi: the look's charts: %s", e)
+        self._pre.charts = charts
+        try:
+            with self.lock:
+                self._tick(now)
+        finally:
+            self._pre.charts = None
 
     def _tick(self, now):
         S = self.settings()
