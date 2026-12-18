@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.601. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.602. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.602 (18.12.2026): the semi bar's day shows LIVE and SIM; a trades' history tab
+- The owner: "עשיתי איזה 150 דולר רווח היום" and the bar said -$10.12. Cause: "היום" followed the robot's next-entry mode,
+  and a deploy's restart puts it back on SIM, so it showed the SIM shadow's day. LIVE today was +$160.97 (6 trades).
+  The bar now shows both: "LIVE +$X · SIM $Y" (view fields `day_live`, `day_sim`; the kill line unchanged).
+- The marks' card has two tabs: "איתותים" (as before) and "היסטוריית עסקאות": stock and side, $ and %, the entry fill
+  price, the average with adds, the entry time, the time held; a heading per day with its count and result. Route
+  `/api/atlas/radar/history` (`RadarTrade.history`, one short line per trade; the mark entered on kept for later).
+- Next, the owner's "שהמערכת תלמד באיזה איתות אני נכנס": later, as a research card (the mark of each trade is kept).
 
 ## 1.601 (18.12.2026): the order channel never waits for the charts' first load (speed stage S1/S2, team + chaos)
 - Measured live after the 1.599 deploy: the first load of today's minutes ran 135 s on client 9 (the orders' connection)

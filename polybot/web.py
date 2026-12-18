@@ -750,7 +750,8 @@ def make_handler(engine, password=None):
             elif self.route == "/api/atlas/discovery/export":  # (1.584: radar-discovery-YYYYMMDD.zip)
                 name, body = engine.atlas.discovery.export()
                 self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
-            elif self.route in ("/api/atlas/radar/search", "/api/atlas/radar/trade", "/api/atlas/radar/ledger"):
+            elif self.route in ("/api/atlas/radar/search", "/api/atlas/radar/trade", "/api/atlas/radar/ledger",
+                                "/api/atlas/radar/history"):
                 # (1.570: the watchlist's search with IBKR, the trading mode's chart and position, its ledger)
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query or "").items()}
                 R = engine.atlas.radar
@@ -759,6 +760,8 @@ def make_handler(engine, password=None):
                         self._send(200, {"items": R.search(q.get("q", ""))})
                     elif self.route == "/api/atlas/radar/ledger":
                         self._send(200, {"trades": R.trade.ledger(int(q.get("limit") or 50))})
+                    elif self.route == "/api/atlas/radar/history":  # (1.602: the trades' history tab)
+                        self._send(200, {"trades": R.trade.history(min(500, int(q.get("limit") or 100)))})
                     else:
                         since = int(q.get("since") or 0) if str(q.get("since") or "0").isdigit() else 0
                         self._send(200, R.trade.state(q.get("sym", ""), q.get("tf", "1m"), q.get("preset", "balanced"),

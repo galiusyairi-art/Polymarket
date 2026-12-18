@@ -1842,6 +1842,16 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 @media (prefers-reduced-motion: reduce) { .rd-streak .tri, .rd-streak .rays { animation: none !important; } }
 .rd-tip { position: absolute; pointer-events: none; z-index: 3; background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 8px; padding: 6px 9px; font: 12.5px/1.45 system-ui, sans-serif; white-space: nowrap; direction: ltr; }
 .rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
+/* (1.602, the owner: two tabs, the marks and the trades' history) */
+.rd-tabs { display: flex; gap: 6px; margin: 0 0 8px; }
+.rd-tabs button { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 8px; padding: 5px 12px; font: 700 14px system-ui, sans-serif; cursor: pointer; }
+.rd-tabs button.on { color: var(--text); border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.rd-hist { max-height: 300px; overflow: auto; }
+.rd-hist table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rd-hist th { position: sticky; top: 0; background: var(--panel); text-align: start; font-size: 12px; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rd-hist td { padding: 4px 6px; border-top: 1px solid var(--line); white-space: nowrap; }
+.rd-hist td.n { direction: ltr; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.rd-hist tr.rd-hday td { font-weight: 700; font-size: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .rd-row { display: grid; grid-template-columns: 96px 58px 1fr 62px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
 .rd-day { position: sticky; top: 0; z-index: 1; direction: rtl; font-weight: 700; font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--panel); padding: 8px 6px 4px; border-top: 2px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -2214,7 +2224,7 @@ html.atlas-on .tk-fab { display: block; }
       <div class="rd-wrap">
         <div class="rd-grid" id="rd-grid"></div>
         <div class="card section sa-pos" id="sa-pos-card"><h3 style="margin:0 0 6px;font-size:16px">📋 פוזיציות</h3><div id="sa-pos"><p class="muted">טוען…</p></div></div>
-        <div class="card section rd-feed"><h3>סימונים אחרונים</h3><div class="rd-rows" id="rd-feed"><p class="muted">טוען…</p></div></div>
+        <div class="card section rd-feed"><div class="rd-tabs"><button type="button" class="on" data-rd-tab="feed">איתותים</button><button type="button" data-rd-tab="hist">היסטוריית עסקאות</button></div><div class="rd-rows" id="rd-feed"><p class="muted">טוען…</p></div><div class="rd-hist hidden" id="rd-hist"><p class="muted">טוען…</p></div></div>
       </div>
       <details class="card section" id="dc-card"><summary>🧪 קופסה שחורה ו-3 זרועות צל (צל בלבד: שום פקודה לא נשלחת)</summary>
         <div id="dc-body" class="muted">טוען…</div>
@@ -5669,7 +5679,12 @@ function saRender(v) {
   if (ae !== $("sa-sides")) $("sa-sides").value = saSides(S);
   document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
   document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
-  $("sa-day").innerHTML = `היום: <b class="${(v.day_pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(v.day_pnl)}</b>${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
+  // (1.602: both days, LIVE's first: after a restart the robot is on SIM and the real money's day was hidden)
+  const saDay = (lbl, x) => `${lbl} <b class="${(x || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(x)}</b>`;
+  const dl = v.day_live != null ? v.day_live : (live ? v.day_pnl : 0), ds = v.day_sim != null ? v.day_sim : (live ? 0 : v.day_pnl);
+  const days = [(live || dl) ? saDay("LIVE", dl) : "", (!live || ds) ? saDay("SIM", ds) : ""].filter(Boolean).join(" · ");
+  rdHist(false);  // (1.602: the history tab, every 10 s while it's open)
+  $("sa-day").innerHTML = `היום: ${days}${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
   setHtml($("sa-skips"), (v.skips || []).slice(0, 3).map((x) => `${esc(x.sym)}: ${esc(x.why)}`).join(" · "));
   if (!RD.tsym) (RD.syms || []).forEach((_, i) => { const c = rdC(i); if (c && !c.drag && !c.pending) rdDraw(i); });  // (1.595: the lines)
   const lb = $("sa-live-bar");
@@ -5959,6 +5974,63 @@ function rdArmable(r) {  // (a click enters it: the semi-automatic mode's timefr
 }
 // (1.600) the marks an armed stock enters on by itself: both, longs only (floors), shorts only (ceilings)
 function saSides(S) { return S && ["both", "long", "short"].includes(S.sides) ? S.sides : (S && S.shorts === false ? "long" : "both"); }
+// (1.602, the owner: "היסטוריית עסקאות: ... שם המניה, רווח הפסד בדולרים ובאחוזים, מחיר כניסה, מחיר ממוצע, זמן כניסה,
+//  משך זמן הטרייד") the trading mode's trades, newest first, a heading line per day with its result
+function rdDur(s) {
+  if (s == null || s < 0) return "–";
+  s = Math.round(s); if (s < 60) return s + "s";
+  const m = Math.floor(s / 60); if (m < 60) return m + "m " + String(s % 60).padStart(2, "0") + "s";
+  return Math.floor(m / 60) + "h " + (m % 60) + "m";
+}
+function rdHistTab(t) {
+  RD.tab = t;
+  document.querySelectorAll("[data-rd-tab]").forEach((b) => b.classList.toggle("on", b.dataset.rdTab === t));
+  $("rd-feed").classList.toggle("hidden", t !== "feed"); $("rd-hist").classList.toggle("hidden", t !== "hist");
+  if (t === "hist") rdHist(true);
+}
+async function rdHist(now) {
+  if (RD.tab !== "hist" || RD.histBusy || (!now && Date.now() - (RD.histAt || 0) < 10000)) return;
+  RD.histBusy = true; RD.histAt = Date.now();
+  try {
+    const r = await fetch("/api/atlas/radar/history?limit=200", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+    if (r.ok) rdHistDraw((await r.json()).trades || []);
+  } catch (e) { /* the next look */ }
+  RD.histBusy = false;
+}
+function rdHistDraw(T) {
+  const box = $("rd-hist"); if (!box) return;
+  if (!T.length) { setHtml(box, '<p class="muted">עוד אין עסקאות.</p>'); return; }
+  const today = new Date().toLocaleDateString("en-GB", { timeZone: RD_TZ });
+  const yest = new Date(Date.now() - 86400000).toLocaleDateString("en-GB", { timeZone: RD_TZ });
+  const dayV = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { timeZone: RD_TZ });
+  const dayName = (ts) => { const d = dayV(ts); if (d === today) return "היום"; if (d === yest) return "אתמול";
+    return new Date(ts * 1000).toLocaleDateString("he-IL", { timeZone: RD_TZ, weekday: "long", day: "numeric", month: "numeric" }); };
+  const sum = {};
+  T.forEach((t) => { const d = dayV(t.opened); sum[d] = sum[d] || { n: 0, pnl: 0 }; sum[d].n++; sum[d].pnl += t.pnl || 0; });
+  const cls = (x) => x == null ? "muted" : x >= 0 ? "sa-up" : "sa-down";
+  const px = (x) => x == null ? "–" : x < 10 ? String(+x.toFixed(4)) : rdPx(x);  // (LAES at 2.7159: its cents matter)
+  const usd2 = (x) => `<span dir="ltr">${x < 0 ? "-" : "+"}$${Math.abs(x).toFixed(2)}</span>`;
+  const nowS = Date.now() / 1000 + (RD.skew || 0);
+  let last = null;
+  const rows = T.map((t) => {
+    const d = dayV(t.opened), open = t.status === "open" || t.status === "sending";
+    const head = d !== last ? `<tr class="rd-hday"><td colspan="7">${esc(dayName(t.opened))} · ${sum[d].n} עסקאות · <span class="${cls(sum[d].pnl)}">${usd2(sum[d].pnl)}</span></td></tr>` : "";
+    last = d;
+    const sideT = t.side === "short" ? "שורט" : "לונג", arrow = t.side === "short" ? "▼" : "▲";
+    const tag = t.mode === "paper" ? ' <span class="muted">PAPER</span>' : "";
+    const res = open ? '<span class="muted">פתוחה</span>' : t.pnl == null ? '<span class="muted" title="נסגרה מחוץ למערכת">–</span>'
+      : `<span class="${cls(t.pnl)}">${usd2(t.pnl)}</span>`;
+    const pct = t.pnl_pct == null ? "–" : `<span class="${cls(t.pnl_pct)}">${t.pnl_pct >= 0 ? "+" : ""}${t.pnl_pct.toFixed(2)}%</span>`;
+    const dur = rdDur((open ? nowS : (t.closed || nowS)) - t.opened);
+    const mk = t.mark ? ` title="נכנס על ${t.mark.side === "floor" ? "רצפה" : "תקרה"} @ ${rdPx(t.mark.level)}${t.mark.kind ? " · " + esc(t.mark.kind) : ""}"` : "";
+    return `${head}<tr${mk}><td><b>${esc(t.sym)}</b> <span class="${t.side === "short" ? "sa-down" : "sa-up"}">${arrow} ${sideT}</span>${tag}</td>
+      <td class="n">${res}</td><td class="n">${pct}</td><td class="n">${px(t.entry)}</td>
+      <td class="n">${px(t.avg)}${t.adds ? ` <span class="muted">(+${t.adds})</span>` : ""}</td>
+      <td class="n">${rdNy(t.opened, d !== today)}</td><td class="n">${dur}</td></tr>`;
+  }).join("");
+  setHtml(box, `<table><thead><tr><th>מניה</th><th>רווח/הפסד $</th><th>%</th><th>מחיר כניסה</th><th>מחיר ממוצע</th><th>זמן כניסה</th><th>משך</th></tr></thead><tbody>${rows}</tbody></table>`);
+}
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-rd-tab]"); if (b) rdHistTab(b.dataset.rdTab); });
 function rdFeed(fresh) {
   const rows = [];
   RD.charts.forEach((c) => c.signals.forEach((s) => rows.push({ s, sym: c.sym, tf: c.tf })));

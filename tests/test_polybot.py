@@ -26509,6 +26509,25 @@ class RadarTradeTest(unittest.TestCase):
         self.assertAlmostEqual(done["pnl"], round((101.0 - (100.02 * 49 + 100.02 * 10) / 59) * 59, 2))
         self.assertIsNone(T.holds("PLTR"))
 
+    def test_202_the_trades_history_one_line_each(self):
+        """(1.602, the owner: "היסטוריית עסקאות: שם המניה, רווח הפסד בדולרים ובאחוזים, מחיר כניסה, מחיר ממוצע, זמן כניסה,
+        משך זמן הטרייד")"""
+        a, rd, T, gw = self._make()
+        T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "trail", 2, 3)
+        T.add("PLTR", {"mode": "qty", "value": 10})
+        self.assertEqual(T.history()[0]["status"], "open")
+        gw.bid, gw.ask, gw.px = 101.0, 101.04, 101.02
+        rd.follow()
+        T.close("PLTR")
+        h = T.history()
+        self.assertEqual(len(h), 1)
+        x, done = h[0], T.ledger()[0]
+        self.assertEqual((x["sym"], x["side"], x["status"], x["pnl"], x["adds"], x["opened"], x["closed"]),
+                         ("PLTR", "long", "closed", done["pnl"], 1, done["opened"], done["closed"]))
+        self.assertAlmostEqual(x["avg"], done["avg"], 3)
+        self.assertAlmostEqual(x["pnl_pct"], done["pnl"] / (done["entry_qty"] * done["avg"]) * 100, 2)
+        self.assertNotIn("events", x)  # (one short line: the page never gets the whole ledger)
+
     def test_197_an_order_is_timed_and_its_close_never_waits_for_the_radars_lock(self):
         """(1.597, the owner: "אני מצפה לפקודות במילי שניות"; the speed team) A close sent while a chart holds the radar's
         lock (its five days of minutes being read: 10.5 s on 18.12) goes out at once; the mark near the price for the

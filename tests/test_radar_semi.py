@@ -568,6 +568,19 @@ class RadarSemiTest(unittest.TestCase):
         self.assertIsNotNone(S.killed)
         self.assertEqual(S.armed, {})
 
+    def test_202_the_bar_shows_the_real_moneys_day_after_the_mode_is_back_on_sim(self):
+        """(1.602, the owner: "עשיתי איזה 150 דולר רווח היום" and the bar said -$10.12: a restart puts the robot on SIM)"""
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        live = S.view(gw.now)["day_live"]
+        self.assertNotEqual(live, 0.0)
+        S.set_mode("SIM")  # (what a restart does)
+        v = S.view(gw.now)
+        self.assertEqual((v["mode"], v["day_live"], v["day_sim"], v["day_pnl"]), ("SIM", live, 0.0, 0.0))
+
     def test_an_entry_checked_again_at_the_send(self):
         a, rd, S, gw = self._make()
         S.set_mode("LIVE", confirm=True)

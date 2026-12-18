@@ -337,6 +337,30 @@ class RadarTrade:
     def ledger(self, limit=50):
         return self._rows("ORDER BY id DESC LIMIT ?", (int(limit),))
 
+    def history(self, limit=100):
+        """(1.602, the owner: "היסטוריית עסקאות: שם המניה, רווח הפסד בדולרים ובאחוזים, מחיר כניסה, מחיר ממוצע, זמן כניסה,
+        משך זמן הטרייד") One short line per trade, newest first: the first order's own fill price (the entry), the average
+        with the adds, the result in $ and in % of the money put in, the minutes held, and the mark it was entered on."""
+        out = []
+        for r in self.ledger(limit):
+            ev = r.get("events") or []
+            fills = [e for e in ev if e.get("kind") == "fill" and e.get("of") == "entry" and e.get("qty") and e.get("price")]
+            q = sum(float(e["qty"]) for e in fills)
+            entry = sum(float(e["qty"]) * float(e["price"]) for e in fills) / q if q else r.get("avg")
+            n = float(r.get("entry_qty") or r.get("exit_qty") or r.get("qty") or 0)
+            cost = n * float(r.get("avg") or 0)
+            pnl = r.get("pnl")
+            m = (r.get("triangle") or {}).get("entry") or {}
+            out.append({"id": r["id"], "sym": r["sym"], "side": r["side"], "mode": r["mode"], "status": r["status"],
+                        "qty": n, "entry": round(entry, 4) if entry else None,
+                        "avg": round(float(r["avg"]), 4) if r.get("avg") else None,
+                        "exit": round(float(r["exit_avg"]), 4) if r.get("exit_avg") else None,
+                        "pnl": pnl, "pnl_pct": round(pnl / cost * 100, 2) if pnl is not None and cost else None,
+                        "opened": r.get("opened"), "closed": r.get("closed"),
+                        "adds": len((r.get("ids") or {}).get("adds") or []),
+                        "mark": {k: m.get(k) for k in ("side", "kind", "level", "ts")} if m else None})
+        return out
+
     def holds(self, sym):
         """(Atlas' books and the mentor ask this, as they ask the mentor's) Why no other book trades a symbol now: the
         radar's trade open in it, in the account logged in. None when there's none."""

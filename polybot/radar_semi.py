@@ -1079,5 +1079,8 @@ class RadarSemi:
         return {"now": now, "mode": self.mode, "settings": S,
                 "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},
                 "positions": rows, "day_pnl": round(self.day_pnl(now), 2), "killed": self.killed,
+                # (1.602, the owner: "עשיתי איזה 150 דולר רווח היום" and the bar said -$10.12: after a restart the mode is
+                # SIM and day_pnl followed it; the bar shows both days, the real money's first)
+                "day_live": round(self.day_pnl(now, "LIVE"), 2), "day_sim": round(self.day_pnl(now, "SIM"), 2),
                 "skips": [{"ts": t, "sym": s, "why": w} for t, s, w in self.skips[-10:]][::-1], "exits": self.exits(),
                 "alerts": self.alerts[-10:], "taken": [list(x) for x in self.taken[-40:]], "session": rd.session_state(now, False)}
