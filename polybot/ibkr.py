@@ -257,6 +257,7 @@ def yh(symbol):
     return str(symbol).replace(" ", "-")
 
 
+HEAL_STUCK = 120  # (1.594) seconds after which a radar line still "asked again" is taken as stuck: asked anew
 RADAR_BUFFER = 0.003  # (1.570) the entry's limit this far past the ask (a buy) / the bid (a sale): it fills at once
 
 
@@ -808,18 +809,64 @@ class IbGateway:
         return self.call(go, timeout=20)
 
     # ---------- the radar's minutes (radar.py: the Big 4 tab's floors and ceilings; read only, nothing is sent) ----------
-    def radar_follow(self, symbols, rth=True):
+    def radar_follow(self, symbols, rth=True, again=()):
         """Today's 1-minute bars of these symbols kept up to date by IBKR as they trade, on lines of their own (not the
         live lab's follow()); the others are let go. rth False: the pre-market and after-hours too. When each one's bars
-        last moved is kept (radar_bars), and IBKR's own words when it refuses one (a missing market-data permission)."""
+        last moved is kept (radar_bars), and IBKR's own words when it refuses one (a missing market-data permission).
+        again (1.594): followed symbols whose minutes IBKR dropped (a request timed out, so cancelled: error 162 "query
+        cancelled", or bars that stopped while trades print): their bars asked again on the connection's own loop,
+        never waited for here (the connection's thread never held up: the orders queue behind it)."""
+        def heal(ib, R, sym, x):
+            import asyncio
+            import time as _t
+            try:
+                ib.cancelHistoricalData(x["bars"])
+            except Exception:
+                pass
+            asking = "IBKR: הדקות נשאלות שוב"
+            x.update(healing=True, since=_t.time(), error=asking)  # (IBKR's own words, when it refuses, replace it)
+
+            async def fetch():
+                try:
+                    bars = await ib.reqHistoricalDataAsync(x["contract"], "", "1 D", "1 min", "TRADES", rth, 2,
+                                                           keepUpToDate=True, timeout=60)
+                except BaseException as e:  # (a cancelled task too: never left "asking" for good)
+                    x.update(error=x.get("error") if x.get("error") != asking else f"{type(e).__name__}: {e}"[:200])
+                    if not isinstance(e, Exception):
+                        raise
+                    return
+                finally:
+                    x["healing"] = False
+                if R.get((sym, rth)) is not x:  # (let go meanwhile)
+                    try:
+                        ib.cancelHistoricalData(bars)
+                    except Exception:
+                        pass
+                    return
+                if not len(bars):  # (refused: IBKR's words kept; else timed out, ib_async cancelled it)
+                    if x.get("error") == asking:
+                        x["error"] = "IBKR לא החזירה את הדקות תוך 60 שניות (תישאל שוב)"
+                    return
+                bars.updateEvent += (lambda *a, x=x: x.update(at=_t.time()))
+                x.update(bars=bars, error=None, since=_t.time(), at=_t.time())
+            x["heal_task"] = asyncio.ensure_future(fetch())  # (kept: a task nobody holds may be collected mid-run)
+
+        def asking(x):
+            import time as _t
+            return bool(x.get("healing")) and _t.time() - (x.get("since") or 0) < HEAL_STUCK
+
         def go(ib):
             from ib_async import Stock
             import time as _t
             R = self._radar = getattr(self, "_radar", {})
             if not getattr(self, "_radar_hooked", False):
                 def said(reqId, code, msg, *a):
+                    contract = a[0] if a else None
                     for k, x in list(getattr(self, "_radar", {}).items()):
-                        if getattr(x["bars"], "reqId", None) == reqId and code not in (2104, 2106, 2158, 2107, 2108):
+                        # (1.594: while asked again, the new request's words too: matched by its contract)
+                        mine = getattr(x["bars"], "reqId", None) == reqId or (
+                            x.get("healing") and contract is not None and contract is x.get("contract"))
+                        if mine and code not in (2104, 2106, 2158, 2107, 2108):
                             x["error"] = f"{code}: {msg}"[:200]
                 ib.errorEvent += said
                 self._radar_hooked = True
@@ -846,6 +893,11 @@ class IbGateway:
                     x["ticker"] = ib.reqMktData(c, "", False, False)
                 except Exception as e:
                     log.warning("IBKR radar %s: %s", sym, e)
+            for sym in again or ():
+                x = R.get((sym, rth))
+                if x is not None and x.get("contract") is not None and not asking(x):
+                    log.warning("IBKR radar %s: its minutes asked again (%s)", sym, x.get("error") or "stopped")
+                    heal(ib, R, sym, x)
             return sorted(k[0] for k in R)
         return self.call(go, timeout=180)
 
@@ -869,12 +921,17 @@ class IbGateway:
                 v = getattr(t, k, None)
                 return float(v) if v is not None and not math.isnan(v) and v > 0 else None
             out = {}
+            _now = __import__("time").time()
             for k, x in getattr(self, "_radar", {}).items():
                 t = x.get("ticker")
                 last, at = tick(t)
                 out[k[0]] = {"bars": [(int(b.date.timestamp()), float(b.open), float(b.high), float(b.low), float(b.close),
                                        float(b.volume or 0)) for b in x["bars"] if hasattr(b.date, "timestamp")],
                              "at": max(x["at"], at or 0), "since": x["since"], "error": x["error"], "last": last, "last_at": at,
+                             "healing": bool(x.get("healing")) and _now - (x.get("since") or 0) < HEAL_STUCK,
+                             # (1.594, the chaos review: the last TRADE's time (tick 45); t.time moves on every bid / ask)
+                             "trade_at": (t.lastTimestamp.timestamp() if t is not None and getattr(t, "marketDataType", None) == 1
+                                          and getattr(t, "lastTimestamp", None) is not None else None),
                              "bid": side(t, "bid"), "ask": side(t, "ask"),
                              "quote_at": t.time.timestamp() if t is not None and getattr(t, "time", None) and side(t, "bid") else None}
             return out

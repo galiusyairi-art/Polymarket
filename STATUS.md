@@ -1,8 +1,22 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.593. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.594. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.594 (18.12.2026): a chart IBKR dropped is asked again (never Yahoo for the day)
+- The owner: "אני רואה לפעמים שיש מניות שהם Delayed - Yahoo... חייבים להיות תמיד עם הגרף הכי מעודכן".
+- Found on real data (view=radar): after each restart today 2 of the 7 followed stocks had 0 IBKR minutes and IBKR's
+  "162 ... query cancelled" (SNDK + TSLL, then INTC + IONQ after 1.593's deploy): the request for their minutes timed
+  out (ib_async cancels it after 30 s), and nothing asked again (radar_follow only when the list changes): their
+  charts on Yahoo's delayed bars all day. The semi-automatic mode already refused to enter on them (not live).
+- Now (Radar._heal, every 2 s): a followed stock with no minutes (an error, or 90 s with none) or whose minutes stopped
+  while its trades print (3 minutes) is asked again, 20 s, 40 s ... at most 5 minutes apart, on the connection's own
+  loop (never waited for: the orders never queue behind it). view=radar shows "heal": the asks per stock.
+- The chaos review (SHIP-WITH-FIXES), its fixes in: "stopped" judged by the last TRADE's time (IBKR's tick 45; a quote
+  tick moves the ticker's time too) and only on a minute of today (at the open "1 D" still ends at yesterday's close);
+  IBKR's refusal of the new request kept (matched by its contract), not a "timed out" text; an ask never left "asking"
+  (cancelled too), one stuck 2 minutes asked anew, its task kept.
 
 ## 1.593 (18.12.2026): the semi-automatic mode shorts a ceiling; a "ka-ching" on its entries (the owner's asks)
 - The owner: "שהמערכת תדע להכנס לשורט כשהיא מסמנת תקרה. אני הרי מחליט אם לחמש או לא אז גם שורט זה בסדר להכנס. כמובן

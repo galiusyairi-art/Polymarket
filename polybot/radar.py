@@ -42,6 +42,9 @@ HISTORY_TTL = {"1m": 900, "5m": 1800, "1d": 3600}  # seconds a past-bars read is
 YAHOO_LIVE_TTL = 15
 HISTORY_RETRY = 300
 LOCK_GRACE = 35  # seconds after a minute's close before its marks lock, unless IBKR has begun a later minute
+HEAL_EMPTY = 90  # (1.594) seconds a followed symbol may sit with no minutes (and no word from IBKR) before asked again
+HEAL_STOPPED = 180  # seconds of trades printing past its last minute's end: IBKR's minutes stopped, asked again
+HEAL_FIRST, HEAL_MAX = 20, 300  # seconds between two asks of the same symbol: 20, 40, 80 ... at most 5 minutes
 STALE_AFTER = 30  # seconds without a move from IBKR, in the session: STALE
 OPEN_M, CLOSE_M = 570, 960  # 9:30 and 16:00 New York
 PRE_M, POST_M = 240, 1200  # 4:00 and 20:00
@@ -213,6 +216,7 @@ class Radar:
         self._fut_front = {}  # root -> fut_follow()'s answer
         self._fut_asked = 0.0
         self._fut_error = None
+        self._heal_n, self._heal_next = {}, {}  # (1.594) symbol -> asks again in a row, when the next may be
 
     # ---------- settings: the watchlist (1.570: 1 to MAX_SYMBOLS symbols, each one checked with IBKR when added) ----------
     def settings(self):
@@ -381,6 +385,45 @@ class Radar:
         except Exception as e:
             self.error = f"IBKR: {type(e).__name__}: {e}"[:200]
             self._followed = None
+            return
+        if want[0]:
+            try:
+                self._heal(gw, want, now)
+            except Exception as e:
+                log.warning("Radar: heal: %s", e)
+
+    def _heal(self, gw, want, now):
+        """(1.594, the owner: "חייבים להיות תמיד עם הגרף הכי מעודכן") A followed symbol whose IBKR minutes are gone (a
+        request that timed out after a restart, 162 "query cancelled") or stopped while its trades print was never asked
+        again: its chart sat on Yahoo's delayed bars for the rest of the day. Asked again, 20 s, 40 s ... 5 minutes apart."""
+        due = []
+        for gone_sym in [k for k in self._heal_n if k not in want[0]]:  # (taken off the radar)
+            self._heal_n.pop(gone_sym, None)
+            self._heal_next.pop(gone_sym, None)
+        for sym in want[0]:
+            x = self._stream.get(sym)
+            if not x or x.get("healing"):
+                continue
+            bars = x.get("bars") or []
+            gone = not bars and (x.get("error") or now - (x.get("since") or now) > HEAL_EMPTY)
+            # (stopped: trades printing (tick 45, the last TRADE's time, never a quote's) 3 minutes past the last minute's
+            #  end, that minute of today: at the open IBKR's "1 D" still ends at yesterday's close for a moment)
+            trade_at = x.get("trade_at")
+            stopped = (bool(bars) and bool(trade_at) and ny(bars[-1][0]).date() == ny(now).date()
+                       and trade_at - (bars[-1][0] + 60) > HEAL_STOPPED)
+            if not (gone or stopped):
+                self._heal_n.pop(sym, None)
+                self._heal_next.pop(sym, None)
+                continue
+            if now < self._heal_next.get(sym, 0):
+                continue
+            n = self._heal_n.get(sym, 0)
+            self._heal_n[sym] = n + 1
+            self._heal_next[sym] = now + min(HEAL_MAX, HEAL_FIRST * 2 ** n)
+            due.append(sym)
+        if due:
+            log.warning("Radar: IBKR's minutes asked again: %s", ", ".join(due))
+            gw.radar_follow(list(want[0]), rth=want[1], again=due)
 
     def follow_futures(self, gw, now):
         """(1.582) The futures' front contracts followed (asked again every FUT_REFRESH seconds: a roll, or a line IBKR
@@ -635,6 +678,7 @@ class Radar:
                            for k, x in self._stream.items()},
                 "history": {f"{k[0]}:{k[1]}:{k[2]}": {"bars": len(v[1]), "age": round(now - v[0])} for k, v in self._hist.items()},
                 "locked": {f"{k[0]}:{k[1]}:{k[2]}": len(v["sigs"]) for k, v in self._locked.items()},
+                "heal": {k: {"asks": n, "next_in": round(self._heal_next.get(k, now) - now)} for k, n in self._heal_n.items()},
                 "futures": self.futures(now)}
 
     def loop(self, stop):
