@@ -184,6 +184,8 @@ class IbkrHealTest(unittest.TestCase):
         gw.radar_follow(["SNDK"], again=["SNDK"])
         self.loop.run_until_complete(asyncio.sleep(0.01))
         self.assertTrue(x["healing"])
+        first = x["heal_task"]
+        self.addCleanup(lambda: (first.cancel(), self.loop.run_until_complete(asyncio.sleep(0))))
         gw.radar_follow(["SNDK"], again=["SNDK"])
         self.assertEqual(len(ib.asked), 1)  # (asking: not twice)
         x["since"] -= ibkr.HEAL_STUCK + 1  # (stuck two minutes: asked anew)

@@ -1337,6 +1337,8 @@ def make_handler(engine, password=None):
                             got = R.semi.add(sym, expect=body.get("mode"))
                         elif self.route == "/api/atlas/radar/semi/close":
                             got = R.semi.close(sym, expect=body.get("mode"))
+                        elif self.route == "/api/atlas/radar/semi/move":  # (1.595: a line dragged on the grid's chart)
+                            got = R.semi.move(sym, str(body.get("leg") or ""), body.get("price"), expect=body.get("mode"))
                         else:
                             self._send(404, {"error": "not found"})
                             return

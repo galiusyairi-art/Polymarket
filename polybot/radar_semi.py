@@ -734,6 +734,51 @@ class RadarSemi:
             return {"ok": True, "sent": True}
         return self._live_close(sym, reason, S)
 
+    def move(self, sym, leg, price, expect=None, now=None):
+        """(1.595, the owner: the lines on the grid's chart, moved by hand) A position's stop (or a LIVE take-profit) dragged
+        on the radar's chart. SIM: the shadow's stop, on the right side of the price it closes at. LIVE: IBKR's own order
+        moved by the trading mode (radar_trade.move: its checks, the stop re-sent to IBKR). {"ok", "price", ...}."""
+        sym = str(sym or "").upper()
+        now = now or self.clock()
+        price = round(float(price), 2)
+        if leg not in ("stop", "tp"):
+            raise ValueError("קו לא מוכר")
+        if not price > 0:
+            raise ValueError("מחיר לא תקין")
+        with self.lock:
+            if sym in self.busy:
+                raise ValueError("הוראה כבר בדרך במניה הזו")
+            p = self._sim().get(sym)
+            where = "SIM" if p is not None else ("LIVE" if self.trade.open_row(sym) else None)
+            if where is None:
+                raise ValueError("אין פוזיציה פתוחה במניה")
+            if expect and expect != where:
+                raise ValueError("הפוזיציה השתנתה מאז שהגרף צויר: לרענן ולנסות שוב")
+            if where == "SIM":
+                if leg != "stop":
+                    raise ValueError("לפוזיציית SIM אין טייק פרופיט")
+                q = self._quote(sym, now)
+                if q is None:
+                    raise ValueError("אין Bid/Ask חי")
+                sd = side_of(p)
+                px = mark_px(q, sd)
+                if (sd == "long" and price >= px) or (sd == "short" and price <= px):
+                    raise ValueError(f"הסטופ בצד הלא נכון של המחיר ({px:.2f}): לא הוזז")
+                book = self._sim()
+                old = book[sym]["stop"]
+                book[sym]["stop"] = price
+                self._sim_save(book)
+                self._log(now, "SIM", sym, "stop_move", p["qty"], price, p["qty"], p["avg"], stop_px=price,
+                          tf=p.get("tf"), preset=p.get("preset"), side=sd, note=f"הוזז ידנית מ-{old}")
+                return {"ok": True, "price": price, "mode": "SIM"}
+        r = self.trade.move(sym, leg, price)  # (LIVE: outside the lock, IBKR answers in seconds)
+        row = self.trade.open_row(sym)
+        if row is not None and row["id"] in set(self._live_ids()):
+            self._log(self.clock(), "LIVE", sym, "stop_move" if leg == "stop" else "tp_move", row["qty"], r.get("price"),
+                      row["qty"], row["avg"], stop_px=r.get("price") if leg == "stop" else row.get("stop_px"),
+                      side=row.get("side"), note="הוזז ידנית בגרף")
+        return dict(r, mode="LIVE")
+
     def _live_close(self, sym, reason, S):
         row = self.trade.open_row(sym)
         C = self._cfg(row, S)
@@ -825,7 +870,8 @@ class RadarSemi:
                          "avg": r["avg"], "bid": bid,
                          "pnl": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, r["qty"]), 2),
                          "pnl_pct": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, 1) / r["avg"] * 100, 2),
-                         "stop": r.get("stop_px"), "adds": len((r.get("ids") or {}).get("adds") or []),
+                         "stop": r.get("stop_px"), "stop_kind": r.get("stop_kind"), "tp": r.get("tp_px"),
+                         "adds": len((r.get("ids") or {}).get("adds") or []),
                          "busy": self.busy.get(r["sym"])})
         return {"now": now, "mode": self.mode, "settings": S,
                 "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},

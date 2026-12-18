@@ -333,7 +333,11 @@ html.atlas-on .a-bell-wrap { display: block; }
 .a-live-bar { display: none; background: var(--bad); color: #fff; text-align: center; font-weight: 700; font-size: 13px; padding: 4px; }
 html.atlas-on .a-live-bar.on { display: block; }
 .a-live-bar.on:not(.ok) { cursor: pointer; }
-.a-live-bar.ok { background: #1a7f4b; }  /* (a deep green: white text stays readable in both themes) */
+.a-live-bar.ok { background: #1a7f4b; }
+/* (1.595, the owner: "כשאני במסחר חי אני רוצה לראות פס אדום למעלה": the semi-automatic robot in LIVE, on every tab) */
+.sa-live-bar { position: sticky; top: 0; z-index: 55; background: #d4202a; color: #fff; text-align: center; font-weight: 800;
+  font-size: 14px; padding: 6px 10px; cursor: pointer; letter-spacing: .2px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+html:not(.atlas-on) .sa-live-bar { display: none; }  /* (a deep green: white text stays readable in both themes) */
 .a-props { display: grid; gap: 6px; margin-top: 10px; }
 .a-prop { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .a-prop .acts { display: flex; gap: 6px; }
@@ -1800,6 +1804,12 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-grid.focus { grid-template-columns: 1fr; } .rd-grid.focus .rd-card:not(.on) { display: none; }
 .rd-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 8px 10px 10px; min-width: 0; }
 .rd-card.flash { box-shadow: 0 0 0 2px var(--text); }
+/* (1.595, the owner: "אאוליין אדום מאוד עדין לכל כרטיס מניה שסימנתי כarm") */
+/* (then: "אאוטליין לפי הרווח - הפסד שווה אדום רווח שווה ירוק... ותחליף את האאוטליין של מי שעשיתי לו arm לכתום": a
+   position's card outlined by its P&L, over the armed orange) */
+.rd-card.sa-armed { border-color: color-mix(in srgb, #f59e0b 60%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 25%, transparent); }
+.rd-card.sa-win { border-color: color-mix(in srgb, var(--good) 65%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--good) 30%, transparent); }
+.rd-card.sa-loss { border-color: color-mix(in srgb, var(--bad) 65%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 30%, transparent); }
 .rd-ch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; direction: ltr; margin-bottom: 6px; }
 .rd-sym { font-size: 18px; font-weight: 800; }
 .rd-sym input { width: 90px; font: inherit; font-size: 16px; font-weight: 800; text-transform: uppercase; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
@@ -1818,6 +1828,8 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-day { position: sticky; top: 0; z-index: 1; direction: rtl; font-weight: 700; font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--panel); padding: 8px 6px 4px; border-top: 2px solid var(--line); border-bottom: 1px solid var(--line); }
 .rd-day:first-child { border-top: 0; padding-top: 2px; }
 .rd-age { text-align: right; white-space: nowrap; }
+@keyframes rdwin { 0%, 100% { background: color-mix(in srgb, #f59e0b 30%, transparent); } 50% { background: transparent; } }
+.rd-row.rd-win { animation: rdwin 1s ease-in-out infinite; } .rd-cd { color: #f59e0b; margin-inline-start: 8px; font-weight: 800; }
 .rd-row:hover { background: var(--chip); } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
 @keyframes rdnew { from { background: color-mix(in srgb, var(--text) 22%, transparent); } to { background: transparent; } }
 /* (1.570) the watchlist's buttons, its dialogs, a new mark's blue glow, the trading mode */
@@ -2013,6 +2025,7 @@ html.atlas-on .tk-fab { display: block; }
 </div></div>
 <div class="live-bar">מסחר בכסף אמיתי פעיל · כל המיילים, הסיכומים והכרטיסים מראים כסף אמיתי</div>
 <div class="a-live-bar" id="a-live-bar"></div>
+<div class="sa-live-bar hidden" id="sa-live-bar" role="status" title="לחיצה: אל הרובוט החצי-אוטומטי ברדאר"></div>
 <div class="wrap">
   <header class="topbar">
     <div class="brand">
@@ -5539,10 +5552,22 @@ function saRender(v) {
   document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
   $("sa-day").innerHTML = `היום: <b class="${(v.day_pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(v.day_pnl)}</b>${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
   setHtml($("sa-skips"), (v.skips || []).slice(0, 3).map((x) => `${esc(x.sym)}: ${esc(x.why)}`).join(" · "));
+  if (!RD.tsym) (RD.syms || []).forEach((_, i) => { const c = rdC(i); if (c && !c.drag && !c.pending) rdDraw(i); });  // (1.595: the lines)
+  const lb = $("sa-live-bar");
+  if (lb) {
+    lb.classList.toggle("hidden", !live);
+    const na = Object.keys(v.armed || {}).length, np = (v.positions || []).filter((p) => p.semi && p.mode === "LIVE").length;
+    if (live) lb.textContent = `🔴 LIVE · הרובוט החצי-אוטומטי במסחר חי בכסף אמיתי · ${na} ב-Arm · ${np} פוזיציות חיות`;
+  }
   const armedOrder = Object.keys(v.armed || {}).sort((x, y) => (v.armed[x].ts - v.armed[y].ts) || x.localeCompare(y));
   (RD.syms || []).forEach((sym, i) => {
     const card = $("rd-card-" + i), k = armedOrder.indexOf(sym);
-    if (card) card.style.order = k >= 0 ? k : 100 + i;  // (armed first, in the order armed; the rest as listed)
+    const pos = (v.positions || []).find((x) => x.sym === sym), pl = pos ? (pos.pnl || 0) : null;
+    if (card) {
+      card.style.order = k >= 0 ? k : 100 + i;
+      card.classList.toggle("sa-win", pl != null && pl >= 0); card.classList.toggle("sa-loss", pl != null && pl < 0);
+      card.classList.toggle("sa-armed", k >= 0 && pl == null);
+    }  // (armed first, in the order armed; the rest as listed)
     const a = (v.armed || {})[sym], box = document.querySelector(`[data-sa-arm="${sym}"]`), b = $("sa-b-" + i);
     if (box && box !== ae) box.checked = !!a;
     if (b) { b.classList.toggle("hidden", !a); b.classList.toggle("live", live); if (a) b.textContent = `ARMED · $${Number(S.entry_usd).toLocaleString("en-US")} · ${a.tf}`; }
@@ -5556,12 +5581,20 @@ function saRender(v) {
     <td>${!p.semi ? `<small class="muted">ב"מצב מסחר"</small>` : p.busy ? `<small class="muted">${esc(p.busy)}…</small>` : `<button class="btn small" data-sa-add="${esc(p.sym)}">+ $${Number(S.entry_usd).toLocaleString("en-US")}</button> <button class="btn small danger" data-sa-close="${esc(p.sym)}">סגור</button>`}</td></tr>`).join("")}</tbody></table>`
     : `<p class="muted">אין פוזיציות פתוחות</p>`);
 }
+// (1.595: the red bar on every tab: the semi-automatic mode looked at every 15 s off the radar's tab too; a click opens it)
+const saAway = () => { if (document.documentElement.classList.contains("atlas-on") && atlasTab !== "big4" && !document.hidden) saLoad(); };
+setInterval(saAway, 15000); setTimeout(saAway, 3000);
+document.addEventListener("click", (e) => {
+  if (!e.target.closest || !e.target.closest("#sa-live-bar")) return;
+  showATab("big4");
+  setTimeout(() => { const el = $("sa-card"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 200);
+});
 async function saSet(body) { const r = await post("/api/atlas/radar/semi/set", body); if (r) saLoad(); }
 document.addEventListener("change", async (e) => {
   const box = e.target.closest && e.target.closest("[data-sa-arm]");
   if (box) {
     const sym = box.dataset.saArm, on = box.checked, card = box.closest(".rd-card");
-    if (card) card.style.order = on ? 99 : 100 + RD.syms.indexOf(sym);  // (at once: after the armed ones, then saRender)
+    if (card) { card.style.order = on ? 99 : 100 + RD.syms.indexOf(sym); card.classList.toggle("sa-armed", on); }  // (at once: after the armed ones, then saRender)
     const r = await post("/api/atlas/radar/semi/arm", { sym, on });
     if (!r) box.checked = !on;
     else if (r.back) toast(`${sym}: ${r.back.side === "floor" ? "רצפה" : "תקרה"} מלפני ${Math.round(r.back.ago)} שניות - נכנסת עכשיו בתנאים הרגילים`);
@@ -5634,6 +5667,7 @@ function rdHead(i) {
   mini.title = f.why || "";
 }
 function rdTake(D) {
+  if (D.now) RD.skew = D.now - Date.now() / 1000;  // (1.595: the server's clock, for the 30 seconds' countdown)
   rdSyncCharts(D.settings);
   RD.session = D.session;
   const fresh = [];
@@ -5740,6 +5774,18 @@ function rdAge(at) {
 function rdAges() {
   const box = $("rd-feed"); if (!box) return;
   box.querySelectorAll("[data-rd-at]").forEach((e) => { const t = rdAge(+e.dataset.rdAt); if (e.textContent !== t) e.textContent = t; });
+  // (1.595, the owner: a mark still inside its 30 seconds (an Arm now enters on it) blinks, with the seconds left)
+  const now = Date.now() / 1000 + (RD.skew || 0);
+  box.querySelectorAll("[data-rd-lock]").forEach((e) => {
+    const left = RD_ARM_BACK - (now - +e.dataset.rdLock), on = left > 0, cd = e.querySelector(".rd-cd");
+    e.classList.toggle("rd-win", on);
+    if (cd) { const t = on ? `⏱ ${Math.ceil(left)}s ל-Arm` : ""; if (cd.textContent !== t) cd.textContent = t; }
+  });
+}
+const RD_ARM_BACK = 30;  // (radar_semi.ARM_BACK: a mark locked this many seconds before an Arm still enters)
+function rdArmable(r) {  // (the semi-automatic mode would take it: its timeframe and preset, a ceiling only with shorts on)
+  const S = SA.v && SA.v.settings;
+  return !!(S && r.s.at && r.tf === S.tf && rdPref.preset === S.preset && (r.s.side === "floor" || S.shorts !== false));
 }
 function rdFeed(fresh) {
   const rows = [];
@@ -5756,9 +5802,10 @@ function rdFeed(fresh) {
   setHtml($("rd-feed"), rows.length ? rows.slice(0, 40).map((r) => {
     const d = dayV(r.s.ts), head = d !== lastDay ? `<div class="rd-day">${esc(dayName(r.s.ts))}</div>` : "";
     lastDay = d;
-    return `${head}<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}" data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
+    const lock = rdArmable(r) ? ` data-rd-lock="${r.s.at}"` : "";
+    return `${head}<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}"${lock} data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
       <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
-      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}</span><span class="muted rd-age" title="${esc(r.tf)}" data-rd-at="${rdAt(r.s.ts, r.tf)}">${rdAge(rdAt(r.s.ts, r.tf))}</span></div>`; }).join("")
+      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}${lock ? ` <b class="rd-cd"></b>` : ""}</span><span class="muted rd-age" title="${esc(r.tf)}" data-rd-at="${rdAt(r.s.ts, r.tf)}">${rdAge(rdAt(r.s.ts, r.tf))}</span></div>`; }).join("")
     : '<p class="muted">אין עדיין סימונים בטווח שעל המסך.</p>');
 }
 // ---- one chart on a canvas: the candles, the volume, the marks, a crosshair; drag to pan, the wheel or a pinch to zoom.
@@ -5785,7 +5832,7 @@ function rdDraw(k) {
   if (!all.length) { ctx.fillStyle = MUTED; ctx.fillText(c.error ? c.error : "טוען…", 12, 24); c._geo = null; return; }
   const vis = all.slice(a, b);
   let lo = Math.min(...vis.map((x) => x[3])), hi = Math.max(...vis.map((x) => x[2]));
-  const lines = k === "T" ? rtLines() : [];
+  const lines = k === "T" ? rtLines() : saLines(k);
   const lp = all[all.length - 1][4];
   lines.forEach((L) => { if (L.price > 0 && Math.abs(L.price / lp - 1) < 0.35) { lo = Math.min(lo, L.price); hi = Math.max(hi, L.price); } });
   const pad = (hi - lo || hi * 0.01) * 0.1; lo -= pad; hi += pad;
@@ -5901,12 +5948,12 @@ function rdBind(k) {
   const cv = $("rd-cv-" + k), pts = new Map();
   let drag = null, pinch = null;
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  const near = (c, p) => k === "T" && (c._lines || []).find((L) => L.drag && Math.abs(L.y - p.y) <= 8 && p.x < (c._geo ? c._geo.PW : 0));
+  const near = (c, p) => (c._lines || []).find((L) => L.drag && Math.abs(L.y - p.y) <= 8 && p.x < (c._geo ? c._geo.PW : 0));
   cv.addEventListener("pointerdown", (e) => {
     const c = rdC(k); if (!c) return;
     cv.setPointerCapture(e.pointerId);
     const p = pos(e), L = near(c, p);
-    if (L && !RD.tsend) { c.drag = { key: L.key, price: c._geo.P(p.y), y0: p.y, moved: false }; rdDraw(k); return; }  // (a line taken: no pan)
+    if (L && !(k === "T" ? RD.tsend : SA.moving)) { c.drag = { key: L.key, price: c._geo.P(p.y), y0: p.y, moved: false }; rdDraw(k); return; }  // (a line taken: no pan)
     pts.set(e.pointerId, p);
     const w = rdWin(c, cv.clientWidth);
     if (pts.size === 1) drag = { x: p.x, right: w.N - w.b, bw: (cv.clientWidth - 58) / w.n };
@@ -5929,7 +5976,7 @@ function rdBind(k) {
   });
   const up = (e) => {
     const c = rdC(k);
-    if (c && c.drag) { const d = c.drag; c.drag = null; if (d.moved) rtMove(d.key, d.price); else rdDraw(k); return; }
+    if (c && c.drag) { const d = c.drag; c.drag = null; if (d.moved) (k === "T" ? rtMove(d.key, d.price) : saMove(k, d.key, d.price)); else rdDraw(k); return; }
     pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null;
   };
   cv.addEventListener("pointerup", up);
@@ -6123,6 +6170,52 @@ function rtTake(d) {
   }
   rtState();
   rdDraw("T");
+}
+// (1.595, the owner: "שיש כניסה אז רואים ויזואלית על הגרף של המניה את קו הכניסה את הסטופ לוס והטייקפרופיט ככה שאוכל גם
+//  להזיז ידנית": the grid's chart of a stock in a position (the semi-automatic mode's, SIM or LIVE, or the trading mode's)
+//  draws its entry, its stop and a LIVE take-profit; the stop and the take-profit dragged move it (LIVE: IBKR's own order))
+function saLines(k) {
+  const c = rdC(k), v = SA.v; if (!c || !v || !c.sym) return [];
+  const p = (v.positions || []).find((x) => x.sym === c.sym); if (!p || !p.avg) return [];
+  const sgn = p.side === "short" ? -1 : 1, sh = p.shares, px = p.bid, out = [];
+  const who = `${p.mode === "LIVE" ? "LIVE" : "SIM"} ${p.side === "short" ? "שורט" : "לונג"} ${sh}`;
+  out.push({ key: "entry", price: p.avg, label: `${who} @ ${rdUsd(p.avg, 2)}${p.pnl == null ? "" : ` · \u200E${p.pnl >= 0 ? "+" : ""}${rdUsd(p.pnl, 2)}`}` });
+  const drag = c.drag, pend = c.pending, canMove = !p.busy && (p.semi || p.mode === "LIVE");
+  if (p.stop) {
+    let price = p.stop, ghost = false, bad = false;
+    if (drag && drag.key === "stop") { price = drag.price; ghost = true; bad = !px || (sgn > 0 ? price >= px : price <= px); }
+    else if (pend && pend.key === "stop") { price = pend.price; ghost = true; }
+    const risk = (p.avg - price) * sh * sgn;
+    out.push({ key: "stop", price, drag: canMove, ghost, bad,
+      label: bad ? `SL · ${rdUsd(price, 2)} · הצד הלא נכון של המחיר` : `SL · ${rdUsd(price, 2)} · ${risk >= 0 ? "סיכון " + rdUsd(risk) : "רווח נעול " + rdUsd(-risk)}` });
+  }
+  if (p.tp) {
+    let price = p.tp, ghost = false, bad = false;
+    if (drag && drag.key === "tp") { price = drag.price; ghost = true; bad = !px || (sgn > 0 ? price <= px : price >= px); }
+    else if (pend && pend.key === "tp") { price = pend.price; ghost = true; }
+    const gain = (price - p.avg) * sh * sgn;
+    out.push({ key: "tp", price, drag: canMove && p.mode === "LIVE", ghost, bad,
+      label: bad ? `TP @ ${rdUsd(price, 2)} · הצד הלא נכון של המחיר` : `TP @ ${rdUsd(price, 2)} · \u200E${gain >= 0 ? "+" : ""}${rdUsd(gain)}` });
+  }
+  return out;
+}
+async function saMove(k, key, price) {
+  const c = rdC(k), p = SA.v && (SA.v.positions || []).find((x) => x.sym === (c && c.sym));
+  if (!c || !p) { rdDraw(k); return; }
+  const sgn = p.side === "short" ? -1 : 1, px = p.bid, nm = key === "stop" ? "הסטופ" : "הטייק פרופיט";
+  const wrong = !px || (key === "stop" ? (sgn > 0 ? price >= px : price <= px) : (sgn > 0 ? price <= px : price >= px));
+  if (wrong) { toast(`❌ ${nm} בצד הלא נכון של המחיר: הקו חזר למקומו`, "bad"); rdDraw(k); return; }
+  price = Math.round(price * 100) / 100;
+  c.pending = { key, price }; rdDraw(k);
+  if (p.mode === "LIVE" && !(await confirmDialog(`⚠️ כסף אמיתי: להזיז את ${nm}?`,
+      `<p>${esc(p.sym)}: ${nm} יוזז ל-<b dir="ltr">${rdUsd(price, 2)}</b>, הוראה אמיתית באינטראקטיב.</p>`, { okText: "כן, להזיז", okClass: "danger" }))) {
+    c.pending = null; rdDraw(k); toast("הקו חזר למקומו"); return;
+  }
+  SA.moving = true;
+  const r = await post("/api/atlas/radar/semi/move", { sym: p.sym, leg: key, price, mode: p.mode });
+  SA.moving = false;
+  if (r && r.ok) { toast(`✓ ${nm} ב-${p.sym} הוזז: ${rdUsd(r.price, 2)}${p.mode === "LIVE" ? " (באינטראקטיב)" : " (SIM)"}`); if (key === "stop") p.stop = r.price; else p.tp = r.price; }
+  c.pending = null; rdDraw(k); saLoad();
 }
 // (the lines the chart draws: from IBKR's own resting orders and the trade's fills; a line being dragged at the pointer)
 function rtLines() {

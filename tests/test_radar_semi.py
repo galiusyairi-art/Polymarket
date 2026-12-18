@@ -826,6 +826,131 @@ class RadarSemiTest(unittest.TestCase):
         self.assertEqual(at["ceiling"], 1310)  # (locked at this read)
 
 
+    # ---------- the owner 18.12.2026: after "+$", the stop covers every share and the automatic exit closes them all ----------
+    def test_a_live_short_added_to_then_the_floor_buys_back_every_share(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        st = [c for c in gw.calls if c[0] == "enter"][0][2]
+        n0 = rd.trade.open_row("PLTR")["qty"]
+        r = S.add("PLTR")
+        self.assertTrue(r["ok"])
+        add = [c for c in gw.calls if c[0] == "add"][-1]
+        self.assertEqual(add[1], "SELL")  # (a short strengthened: sold more, never bought)
+        n = rd.trade.open_row("PLTR")["qty"]
+        self.assertGreater(n, n0)
+        self.assertEqual(gw.pos["PLTR"][0], -n)
+        self.assertEqual(next(g for g in gw.legs["PLTR"] if g["id"] == st.orderId)["qty"], float(n))  # (the STP: every share)
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.0)
+        self._step(rd, gw, 65)
+        close = [c for c in gw.calls if c[0] == "close"][-1]
+        self.assertEqual(close[1:3], ("BUY", n))  # (the whole position, at once on the floor)
+        self.assertEqual(gw.pos["PLTR"][0], 0)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+
+    def test_a_live_long_added_to_then_the_ceiling_sells_every_share(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        S.add("PLTR")
+        S.add("PLTR")
+        n = rd.trade.open_row("PLTR")["qty"]
+        self.assertEqual(n, 117)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 100.6)
+        self._step(rd, gw, 65)
+        close = [c for c in gw.calls if c[0] == "close"][-1]
+        self.assertEqual(close[1:3], ("SELL", 117))
+        self.assertEqual(gw.pos["PLTR"][0], 0)
+
+    def test_a_sim_short_added_to_then_the_floor_closes_every_share(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        q0 = S._sim()["PLTR"]["qty"]
+        S.add("PLTR")
+        q = S._sim()["PLTR"]["qty"]
+        self.assertEqual(q, 2 * q0)
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.0)
+        self._step(rd, gw, 65)
+        self.assertNotIn("PLTR", S._sim())
+        last = S.ledger()[-1]
+        self.assertEqual((last["event"], int(last["qty"]), last["side"], last["exit_reason"]), ("exit", q, "short", "floor"))
+
+    # ---------- 1.595: the lines on the grid's chart, the stop dragged by hand ----------
+    def test_a_sim_stop_dragged_on_the_chart_moves_the_shadows_stop(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 99.4)
+        with self.assertRaises(ValueError):
+            S.move("PLTR", "stop", 100.5)  # (over the bid: the wrong side)
+        with self.assertRaises(ValueError):
+            S.move("PLTR", "tp", 101.0)  # (SIM has no take-profit)
+        with self.assertRaises(ValueError):
+            S.move("PLTR", "stop", 99.0, expect="LIVE")  # (the page drew another position)
+        r = S.move("PLTR", "stop", 99.123)
+        self.assertEqual((r["price"], r["mode"]), (99.12, "SIM"))
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 99.12)
+        self.assertEqual(S.ledger()[-1]["event"], "stop_move")
+        v = [x for x in S.view()["positions"] if x["sym"] == "PLTR"][0]
+        self.assertAlmostEqual(v["stop"], 99.12)
+        gw.bid, gw.ask = 99.10, 99.14  # (the moved stop is the one that works)
+        self._step(rd, gw, 5)
+        self.assertNotIn("PLTR", S._sim())
+        self.assertEqual(S.ledger()[-1]["exit_reason"], "stop")
+
+    def test_a_sim_short_stop_dragged_only_over_the_ask(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        with self.assertRaises(ValueError):
+            S.move("PLTR", "stop", 99.9)  # (under the ask)
+        self.assertEqual(S.move("PLTR", "stop", 101.0)["price"], 101.0)
+
+    def test_a_live_stop_dragged_on_the_chart_moves_ibkrs_order(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        st = [c for c in gw.calls if c[0] == "enter"][0][2]
+        r = S.move("PLTR", "stop", 98.9, expect="LIVE")
+        self.assertTrue(r["ok"])
+        self.assertEqual(gw.calls[-1][0], "modify")
+        self.assertEqual(gw.calls[-1][1], st.orderId)
+        self.assertAlmostEqual(gw.calls[-1][2]["auxPrice"], 98.9)
+        v = [x for x in S.view()["positions"] if x["sym"] == "PLTR"][0]
+        self.assertAlmostEqual(v["stop"], 98.9)
+        self.assertEqual(S.ledger()[-1]["event"], "stop_move")
+
+    def test_no_position_nothing_to_move(self):
+        a, rd, S, gw = self._make()
+        with self.assertRaises(ValueError):
+            S.move("PLTR", "stop", 99.0)
+
+    def test_a_marks_lock_time_is_when_its_bar_was_first_read_final_by_any_view(self):
+        # (1.595: the page reads the chart with its preset at the bar's close; the robot's own view first reads it 60 s
+        #  later at the Arm: the mark's "at" is still the page's, so the 30 seconds are counted from when it showed)
+        from polybot import radar as R
+        a, rd, S, gw = self._make()
+        bars = [[1000 + 60 * k, 1, 1, 1, 1, 1] for k in range(5)]
+        fa = rd._final_at.setdefault(("ZZ", "1m", False), {})
+        fa[1240] = 1305  # (the page saw bar 1240 final 5 s after its close)
+        orig = R.fcd.detect
+        R.fcd.detect = lambda b, *x: [{"ts": 1240, "side": "floor", "level": 1, "i": 4}]
+        try:
+            out = rd._lock("ZZ", "1m", "strict", True, False, bars, True, now=1365, final_at=fa)
+        finally:
+            R.fcd.detect = orig
+        self.assertEqual(out[0]["at"], 1305)
+
     def test_an_old_ledger_gets_the_side_column(self):
         a, rd, S, gw = self._make()
         old = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset",

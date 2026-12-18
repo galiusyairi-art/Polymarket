@@ -216,6 +216,7 @@ class Radar:
         self._fut_front = {}  # root -> fut_follow()'s answer
         self._fut_asked = 0.0
         self._fut_error = None
+        self._final_at = {}  # (1.595) (sym, tf, ext) -> {bar ts: when it was first read final}
         self._heal_n, self._heal_next = {}, {}  # (1.594) symbol -> asks again in a row, when the next may be
 
     # ---------- settings: the watchlist (1.570: 1 to MAX_SYMBOLS symbols, each one checked with IBKR when added) ----------
@@ -599,7 +600,15 @@ class Radar:
         #  mark shows faint, as the forming bar's does)
         fin = max(own_last, now - 60 - LOCK_GRACE) if own_last else now
         n_final = sum(1 for b in bars if tf == "1d" or b[0] + TFS[tf] - 60 < fin)
-        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday, now)
+        # (1.595: when each bar became final, whoever read it first (the page's preset or the robot's): a mark's "at",
+        #  the same for every view of the stock, so an Arm's 30 seconds count from when the owner could first see it)
+        fa = self._final_at.setdefault((sym, tf, ext), {})
+        for bb in bars[max(0, n_final - 5):n_final]:
+            fa.setdefault(bb[0], min(now, bb[0] + period + LOCK_GRACE))
+        if len(fa) > 400:
+            for t0 in sorted(fa)[:-200]:
+                del fa[t0]
+        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday, now, fa)
         pend = bars + ([forming] if forming else [])
         pre = [x for x in fcd.detect(pend, preset, spring, intraday) if x["i"] >= n_final] if len(pend) > n_final else []
         first_ts = bars[0][0] if bars else 0
@@ -618,7 +627,7 @@ class Radar:
                 "feed": {"badge": badge, "source": source, "history": hsrc, "age": None if age is None else round(age, 1),
                          "why": None if source == "ibkr" else (why if isinstance(why, str) else None), "session": state}}
 
-    def _lock(self, sym, tf, preset, spring, ext, bars, intraday, now=None):
+    def _lock(self, sym, tf, preset, spring, ext, bars, intraday, now=None, final_at=None):
         """The marks of these closed bars, as first found at each bar's close: a mark once shown stays (IBKR revising a
         bar later cannot move or remove it), and no mark appears afterwards on a bar already judged. Each mark carries
         "at": when it locked (no later than its bar's close + LOCK_GRACE: history read late is never "just now")."""
@@ -632,7 +641,10 @@ class Radar:
             for s in fcd.detect(bars, preset, spring, intraday):
                 if s["ts"] > book["upto"]:
                     nominal = s["ts"] + TFS.get(tf, 60) + LOCK_GRACE
-                    book["sigs"][(s["ts"], s["side"])] = dict(s, at=nominal if now is None else min(now, nominal))
+                    at = nominal if now is None else min(now, nominal)
+                    if final_at and s["ts"] in final_at:
+                        at = min(at, final_at[s["ts"]])
+                    book["sigs"][(s["ts"], s["side"])] = dict(s, at=at)
             book["upto"] = bars[-1][0]
         first = bars[0][0]
         for k in [k for k in book["sigs"] if k[0] < first]:

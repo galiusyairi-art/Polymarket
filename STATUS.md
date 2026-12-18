@@ -1,8 +1,28 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.594. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.595. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.595 (18.12.2026): the position's lines on the radar's grid, dragged by hand; the red LIVE bar; the armed outline
+- The owner: "שיש כניסה אז רואים ויזואלית על הגרף של המניה את קו הכניסה את הסטופ לוס והטייקפרופיט ככה שאוכל גם להזיז
+  ידנית" (then "לבנות קווים ברשת"). Until now the lines were only in "מצב מסחר" (LIVE: entry and a draggable stop).
+- Now every grid chart of a stock in a position (the semi-automatic mode's SIM or LIVE, or the trading mode's) draws
+  its entry (dashed, side, shares, P&L), its stop (with the risk), and a LIVE take-profit when there is one. Dragging the
+  stop: SIM moves the shadow's stop (only on the right side of the price it closes at; logged "stop_move"); LIVE asks
+  first ("כסף אמיתי") and moves IBKR's own order through the trading mode (radar_trade.move, its checks). Route
+  /api/atlas/radar/semi/move. The semi-automatic robot has no take-profit (out on the opposite mark): none is drawn
+  for it; adding one is the owner's decision (a shadow card first).
+- The owner: "כשאני במסחר חי אני רוצה לראות פס אדום למעלה": a red bar at the top, on every Atlas tab, while the
+  semi-automatic mode is LIVE (the armed count, the live positions); a click opens it. Looked at every 15 s off the tab.
+- The owner: a mark still inside its 30 seconds (an Arm now enters on it: the robot's timeframe and preset, a ceiling
+  only with shorts on) blinks orange in "סימונים אחרונים", with a countdown "⏱ 20s ל-Arm" (the server's clock). A
+  mark's "at" is now when its bar was first read final by any view of the stock (the page's or the robot's), so the
+  30 seconds count from when the owner could first see it (before: from the robot's own first read, up to ~1 min later).
+- Checked for the owner (tests added): "+$" on a short SELLS more (a sale, never a buy), IBKR's STP resized to every
+  share (its price kept), and the automatic exit (or a stop) closes the whole position, the added shares too.
+- The owner: an outline on every armed stock's card (faint orange, as the owner then asked), and a stock in a position
+  outlined by its P&L: green in profit, red in a loss (over the orange).
 
 ## 1.594 (18.12.2026): a chart IBKR dropped is asked again (never Yahoo for the day)
 - The owner: "אני רואה לפעמים שיש מניות שהם Delayed - Yahoo... חייבים להיות תמיד עם הגרף הכי מעודכן".
