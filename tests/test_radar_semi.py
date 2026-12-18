@@ -2,7 +2,6 @@
 a stock armed, a long on its next locked floor, out on its next locked ceiling; SIM after every restart."""
 import csv
 import datetime as dt
-import hashlib
 import os
 import tempfile
 import threading
@@ -590,9 +589,10 @@ class RadarSemiTest(unittest.TestCase):
         self.assertTrue(any("בוטלה לפני השליחה" in x[2] for x in S.skips))
 
     def test_fairbot_untouched(self):
+        # (FairBot's freeze (its sha pinned here) ended with the 18.12 review: the semi mode never reaches it)
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "polybot", "fairbot.py"), "rb") as f:
-            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
+        with open(os.path.join(root, "polybot", "radar_semi.py"), encoding="utf-8") as f:
+            self.assertNotIn("fairbot", f.read())
 
 
 if __name__ == "__main__":
