@@ -5637,13 +5637,18 @@ function saRender(v) {
     if (b) { b.classList.toggle("hidden", !a); b.classList.toggle("live", live); if (a) b.textContent = `ARMED · $${Number(S.entry_usd).toLocaleString("en-US")} · ${a.tf}`; }
   });
   const rows = v.positions || [];
-  setHtml($("sa-pos"), rows.length ? `<table><thead><tr><th>מניה</th><th>מצב</th><th>מניות</th><th>ממוצע</th><th title="המחיר שבו נסגר: ה-Bid בלונג, ה-Ask בשורט">מחיר</th><th>רווח $</th><th>רווח %</th><th>STP פעיל</th><th></th></tr></thead><tbody>${rows.map((p) => `<tr>
+  setHtml($("sa-pos"), rows.length ? `<table><thead><tr><th>מניה</th><th>מצב</th><th>מניות</th><th title="גודל הפוזיציה בדולרים: מניות × המחיר עכשיו">גודל $</th><th>ממוצע</th><th title="המחיר שבו נסגר: ה-Bid בלונג, ה-Ask בשורט">מחיר</th><th>רווח $</th><th>רווח %</th><th>STP פעיל</th><th></th></tr></thead><tbody>${rows.map((p) => `<tr>
     <td><b>${esc(p.sym)}</b>${p.side === "short" ? ` <b class="sa-down">שורט</b>` : ""}${p.semi ? "" : ` <small class="muted">(ידני)</small>`}</td><td>${p.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</td>
-    <td>${p.shares}</td><td>${p.avg == null ? "—" : Number(p.avg).toFixed(2)}</td><td>${p.bid == null ? "—" : Number(p.bid).toFixed(2)}</td>
+    <td>${p.shares}</td><td>${saSize(p)}</td><td>${p.avg == null ? "—" : Number(p.avg).toFixed(2)}</td><td>${p.bid == null ? "—" : Number(p.bid).toFixed(2)}</td>
     <td class="${(p.pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(p.pnl)}</td><td class="${(p.pnl_pct || 0) >= 0 ? "sa-up" : "sa-down"}">${p.pnl_pct == null ? "—" : `<span dir="ltr">${p.pnl_pct.toFixed(2)}%</span>`}</td>
     <td>${p.stop == null ? "—" : Number(p.stop).toFixed(2)}</td>
     <td>${!p.semi ? `<small class="muted">ב"מצב מסחר"</small>` : p.busy ? `<small class="muted">${esc(p.busy)}…</small>` : `<button class="btn small" data-sa-add="${esc(p.sym)}">+ $${Number(S.entry_usd).toLocaleString("en-US")}</button> <button class="btn small danger" data-sa-close="${esc(p.sym)}">סגור</button>`}</td></tr>`).join("")}</tbody></table>`
     : `<p class="muted">אין פוזיציות פתוחות</p>`);
+}
+// (1.599, the owner: "חסר לי מחיר כללי - אז לשים גם את גודל הפוזיציה בדולרים": shares × the price now, else × the average)
+function saSize(p) {
+  const px = p.bid != null ? Number(p.bid) : Number(p.avg), n = Math.abs(Number(p.shares));
+  return px > 0 && n ? `$${Math.round(px * n).toLocaleString("en-US")}` : "—";
 }
 // (1.595: the red bar on every tab: the semi-automatic mode looked at every 15 s off the radar's tab too; a click opens it)
 const saAway = () => { if (document.documentElement.classList.contains("atlas-on") && atlasTab !== "big4" && !document.hidden) saLoad(); };
@@ -5944,6 +5949,10 @@ function rdDraw(k) {
   const lp = all[all.length - 1][4];
   lines.forEach((L) => { if (L.price > 0 && Math.abs(L.price / lp - 1) < 0.35) { lo = Math.min(lo, L.price); hi = Math.max(hi, L.price); } });
   const pad = (hi - lo || hi * 0.01) * 0.1; lo -= pad; hi += pad;
+  // (1.599, the owner's PLTR stop "dragged under the price" yet refused: the scale took in the dragged line itself, so a stop
+  //  that was the chart's lowest point shrank the scale as it rose and ran away above the pointer, past the price. The scale
+  //  is now held as it was when the line was taken, until it is let go)
+  if (c.drag && c.drag.lo != null) { lo = c.drag.lo; hi = c.drag.hi; }
   const bw = PW / n, X = (q) => (q - a + 0.5) * bw, Y = (p) => T + (hi - p) / (hi - lo) * (PH - VH);
   const P = (y) => hi - (y - T) / (PH - VH) * (hi - lo);
   const vmax = Math.max(...vis.map((x) => x[5] || 0)) || 1;
@@ -6061,7 +6070,7 @@ function rdBind(k) {
     const c = rdC(k); if (!c) return;
     cv.setPointerCapture(e.pointerId);
     const p = pos(e), L = near(c, p);
-    if (L && !(k === "T" ? RD.tsend : SA.moving)) { c.drag = { key: L.key, price: c._geo.P(p.y), y0: p.y, moved: false }; rdDraw(k); return; }  // (a line taken: no pan)
+    if (L && !(k === "T" ? RD.tsend : SA.moving)) { c.drag = { key: L.key, price: c._geo.P(p.y), y0: p.y, moved: false, lo: c._geo.lo, hi: c._geo.hi }; rdDraw(k); return; }  // (a line taken: no pan)
     pts.set(e.pointerId, p);
     const w = rdWin(c, cv.clientWidth);
     if (pts.size === 1) drag = { x: p.x, right: w.N - w.b, bw: (cv.clientWidth - 58) / w.n };

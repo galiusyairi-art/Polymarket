@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.598. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.599. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.599 (18.12.2026): a stop dragged on the grid lands where it was let go (the owner's PLTR report)
+- The owner dragged PLTR's LIVE stop up, under the price, and got "הסטופ בצד הלא נכון של המחיר". Cause: the chart's price
+  scale took in the dragged line itself; a stop that was the chart's lowest point shrank the scale as it rose, so the line ran
+  ahead of the pointer, past the price. Reproduced in the browser: aimed at 117.13, sent 118.16; with the fix, 117.13.
+- The scale is now held as it was when the line was taken, until it is let go (the semi grid's charts and the trading mode's).
+- The semi positions table shows each position's size in dollars (shares × the price now), the owner's ask.
+- Open, with the team: the speed audit's findings (the order channel blocked after a restart, at 9:30 and by history reads;
+  calls under radar.lock; the idle loop's 0.5 s) and the semi trailing stop in SIM (designed; the chaos review next).
 
 ## 1.598 (18.12.2026): a flame to enter with one click; the sound on every tab; the entry card; a position the other way said (the owner's asks)
 - A small orange flame, blinking, by the stock's name on its radar card, with the seconds left, while the newest floor /
