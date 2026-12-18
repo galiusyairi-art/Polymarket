@@ -265,6 +265,18 @@ class RadarSemiTest(unittest.TestCase):
             self.assertEqual(post("/api/atlas/radar/semi/arm", {"sym": "MNQ", "on": True})[0], 400)  # (a future: never)
             self.assertEqual(post("/api/atlas/radar/semi/disarm_all", {})[0], 200)
             self.assertEqual(engine.atlas.radar.semi.mode, "SIM")
+            # (1.605: the owner brain around the routes: an arming written with its peers; a refused close never)
+            B = engine.atlas.radar.brain
+            B.sync = True
+            ok = post("/api/atlas/radar/semi/arm", {"sym": "PLTR", "on": True})[0] == 200  # (refused out of the session)
+            self.assertEqual([r["sym"] for r in B.rows() if r["event_type"] == "ARM"], ["PLTR"] if ok else [])
+            self.assertEqual(len([r for r in B.rows() if r["event_type"] == "UNARMED_PEER"]), 3 if ok else 0)
+            self.assertEqual(post("/api/atlas/radar/semi/close", {"sym": "PLTR"})[0], 400)  # (no position: refused)
+            self.assertFalse([r for r in B.rows() if r["event_type"] == "MANUAL_CLOSE"])
+            self.assertFalse(B._closing)
+            with urllib.request.urlopen(base + "/api/atlas/brain/export", timeout=10) as r:
+                self.assertEqual(r.headers["Content-Type"], "application/zip")
+                self.assertTrue(r.read().startswith(b"PK"))
         finally:
             server.shutdown()
             server.server_close()
@@ -1112,6 +1124,74 @@ class RadarSemiTest(unittest.TestCase):
         self._step(rd, gw, 5)
         self.assertNotIn("PLTR", S._sim())
         self.assertEqual(S.ledger()[-1]["exit_reason"], "stop")
+
+    def test_205_a_sim_trailing_stop_ratchets_on_the_bid_and_its_twin_is_written(self):
+        """(1.605, the owner: "סטופ נגרר ב-SIM"; the team's design and the chaos review)"""
+        from polybot.radar_semi import trail_step, quote_ok
+        self.assertEqual(trail_step("long", 99.4, 100.98, 0.58, 99.98), (100.39, 100.98))
+        self.assertEqual(trail_step("long", 100.39, 100.5, 0.58, 100.98), (100.39, 100.98))  # (never back)
+        self.assertEqual(trail_step("short", 100.6, 99.0, 0.5, 99.5), (99.5, 99.0))
+        self.assertFalse(quote_ok({"bid": 101.0, "ask": 100.9}))  # (crossed: never moves a stop)
+        a, rd, S, gw = self._make()
+        S.set(trail=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        p = S._sim()["PLTR"]
+        self.assertEqual((p["trail"], p["trail_pct"], p["stop"], p["stop0"], p["trail_ref"]), (True, 0.58, 99.4, 99.4, "bid"))
+        S.set(trail=False)  # (frozen per position: this one keeps trailing)
+        gw.bid, gw.ask = 100.98, 101.02
+        self._step(rd, gw, 3)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 100.39)
+        gw.bid, gw.ask = 102.0, 101.9  # (a crossed book: no step)
+        self._step(rd, gw, 3)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 100.39)
+        gw.bid, gw.ask = 100.5, 100.54  # (back down: the stop stays)
+        self._step(rd, gw, 3)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 100.39)
+        v = [x for x in S.view()["positions"] if x["sym"] == "PLTR"][0]
+        self.assertEqual((v["stop_kind"], v["trail_pct"]), ("trail", 0.58))
+        S.add("PLTR")  # (an add keeps the stop, its % and its best price)
+        q = S._sim()["PLTR"]
+        self.assertEqual((q["stop"], q["trail_pct"], q["mark"]), (100.39, 0.58, 100.98))
+        gw.bid, gw.ask = 100.3, 100.34
+        self._step(rd, gw, 3)
+        self.assertNotIn("PLTR", S._sim())
+        x = S.ledger()[-1]
+        self.assertEqual((x["event"], x["exit_reason"], float(x["price"]), x["trail"], x["alt_kind"], x["dragged"]),
+                         ("exit", "trail", 100.3, "1", "static", "0"))
+        self.assertEqual(float(x["alt_px"]), 100.3)  # (the static twin, 99.4, never hit: out at the same moment)
+        # (trail off: the position's stop static, its twin trails and is written when it would have been hit)
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 100.98, 101.02
+        self._step(rd, gw, 3)
+        gw.bid, gw.ask = 100.3, 100.34
+        self._step(rd, gw, 3)
+        p = S._sim()["PLTR"]
+        self.assertEqual((p["stop"], p["alt_stop"], p["alt_px"]), (99.4, 100.39, 100.3))
+        S.close("PLTR")
+        x = S.ledger()[-1]
+        self.assertEqual((x["exit_reason"], x["trail"], x["alt_kind"], float(x["alt_px"])), ("manual", "0", "trail", 100.3))
+        # (a drag on a trailing stop: the dragged price, its % from the bid; too close: refused, the bid named)
+        a, rd, S, gw = self._make()
+        S.set(trail=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 100.98, 101.02
+        self._step(rd, gw, 3)
+        with self.assertRaisesRegex(ValueError, "Bid 100.98"):
+            S.move("PLTR", "stop", 100.95)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 100.39)
+        S.move("PLTR", "stop", 100.0)  # (a loosening drag: allowed)
+        p = S._sim()["PLTR"]
+        self.assertEqual((p["stop"], p["trail_pct"], p["mark"], p["dragged"]), (100.0, 0.97, 100.98, True))
+        gw.bid, gw.ask = 101.5, 101.54
+        self._step(rd, gw, 3)
+        self.assertAlmostEqual(S._sim()["PLTR"]["stop"], 100.51)  # (101.5 less 0.97%)
 
     def test_a_sim_short_stop_dragged_only_over_the_ask(self):
         a, rd, S, gw = self._make()

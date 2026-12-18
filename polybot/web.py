@@ -387,6 +387,19 @@ def make_handler(engine, password=None):
                         name, body = D.export()
                         self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
                     return
+                if view in ("owner_brain", "owner_brain_zip"):
+                    # (1.605: the owner brain, owner_brain.py: every owner action on the radar with its snapshot; read only)
+                    A = getattr(engine, "atlas", None)
+                    B = getattr(getattr(A, "radar", None), "brain", None) if A else None
+                    if B is None:
+                        self._send(404, {"error": "owner brain not running"})
+                    elif view == "owner_brain":
+                        since = float((q.get("since") or ["0"])[0] or 0)
+                        self._send(200, {"summary": B.summary(), "rows": B.rows(since, 5000)})
+                    else:
+                        name, body = B.export()
+                        self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
+                    return
                 if view == "radar_trades":
                     # (1.570: the trading mode's ledger: entries, adds, exits, the stop and target asked, the mark near)
                     import sqlite3
@@ -747,6 +760,15 @@ def make_handler(engine, password=None):
             elif self.route == "/api/atlas/discovery":  # (1.584: the black box's state and the arms' verdicts)
                 D = engine.atlas.discovery
                 self._send(200, {"health": D.health(), "summary": D.summary()})
+            elif self.route in ("/api/atlas/brain/export", "/api/atlas/brain"):  # (1.605: owner-brain-YYYYMMDD.zip)
+                OB = getattr(engine.atlas.radar, "brain", None)
+                if OB is None:
+                    self._send(404, {"error": "owner brain not running"})
+                elif self.route == "/api/atlas/brain":
+                    self._send(200, OB.summary())
+                else:
+                    name, body = OB.export()
+                    self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
             elif self.route == "/api/atlas/discovery/export":  # (1.584: radar-discovery-YYYYMMDD.zip)
                 name, body = engine.atlas.discovery.export()
                 self._send(200, body, "application/zip", [("Content-Disposition", f'attachment; filename="{name}"')])
@@ -1302,6 +1324,35 @@ def make_handler(engine, password=None):
                     cs = dict(tf=str(body.get("tf") or "1m"), preset=str(body.get("preset") or "balanced"),
                               spring=bool(body.get("spring", True)))
                     sym = str(body.get("sym") or "")
+                    # (1.605: the owner brain: what he did, its position as it stood before the action, written once the
+                    #  action went through: a refused one never; never in its way)
+                    B = getattr(R, "brain", None)
+                    usym = sym.upper()
+                    pend, now_b = [], time.time()
+                    try:
+                        if B is not None:
+                            # (the trading mode's buttons: its radar trade; the semi table's: where the semi robot has it)
+                            if self.route.startswith("/api/atlas/radar/trade/"):
+                                where = "trade"
+                            else:
+                                where = "sim" if R.semi._where(usym) == "SIM" else "trade"
+                            leg_tp = str(body.get("leg")) == "tp"
+                            ev = {"/api/atlas/radar/semi/add": "MANUAL_ADD", "/api/atlas/radar/trade/add": "MANUAL_ADD",
+                                  "/api/atlas/radar/semi/close": "MANUAL_CLOSE", "/api/atlas/radar/trade/close": "MANUAL_CLOSE",
+                                  "/api/atlas/radar/semi/move": "DRAG_TP" if leg_tp else "DRAG_SL",
+                                  "/api/atlas/radar/trade/move": "DRAG_TP" if leg_tp else "DRAG_SL",
+                                  "/api/atlas/radar/trade/move_floor": "DRAG_SL"}.get(self.route)
+                            if ev:
+                                pos = B.position(usym, where)
+                                if pos:
+                                    ctx = {"exit_reason": "manual"} if ev == "MANUAL_CLOSE" else {}
+                                    if ev in ("DRAG_SL", "DRAG_TP"):
+                                        ctx = {"old_px": None if leg_tp else pos.get("stop"), "new_px": body.get("price")}
+                                    pend.append(B.snap(ev, usym, now_b, pos, **ctx))
+                            elif self.route == "/api/atlas/radar/semi/disarm_all":
+                                pend += [("DISARM", a_sym) for a_sym in list(getattr(R.semi, "armed", {}) or {})]
+                    except Exception as e:
+                        log.warning("Owner brain: %s: %s", self.route, e)
                     try:
                         if self.route == "/api/atlas/radar/add":
                             got = R.add(sym)
@@ -1350,8 +1401,26 @@ def make_handler(engine, password=None):
                         else:
                             self._send(404, {"error": "not found"})
                             return
+                        try:  # (1.605: the owner brain, after the action went through)
+                            for x in pend:
+                                if isinstance(x, tuple):  # (("DISARM", sym))
+                                    B.arm(x[1], False, ts=now_b)
+                                elif x:
+                                    if x["ctx"].get("new_px") is None and isinstance(got, dict) and got.get("price") is not None:
+                                        if x["event_type"] in ("DRAG_SL", "DRAG_TP"):
+                                            x["ctx"]["new_px"] = got.get("price")
+                                    B.commit(x)
+                            if B is not None and self.route == "/api/atlas/radar/semi/arm":
+                                B.arm(usym, bool(body.get("on")))
+                            elif B is not None and self.route == "/api/atlas/radar/trade/enter":
+                                B.entry(usym, "trade_mode", B.position(usym, "trade"), via="trade_mode")
+                        except Exception as e:
+                            log.warning("Owner brain: %s: %s", self.route, e)
                         self._send(200, got)
                     except Exception as e:
+                        for x in pend:  # (refused: nothing he did, his close never sent)
+                            if isinstance(x, dict):
+                                B.drop(x)
                         log.warning("Radar %s %s: %s", self.route, sym, e)
                         self._send(400, {"error": str(e)[:400]})
                     return

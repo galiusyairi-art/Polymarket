@@ -787,6 +787,8 @@ class Radar:
                     self.trade.tick()  # (the trading mode's open trades: their fills taken in, the page open or not)
                 if getattr(self, "semi", None) is not None:
                     self.semi.tick()  # (1.591: the armed stocks' floors, the open positions' ceilings and stops)
+                if getattr(self, "brain", None) is not None:
+                    self.brain.tick()  # (1.605: the owner brain's holds, skipped marks, stop-outs and outcomes; never raises)
             except Exception as e:
                 log.warning("Radar: %s", e)
             stop.wait(2)

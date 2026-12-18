@@ -40,7 +40,11 @@ log = logging.getLogger("polybot")
 
 DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": True, "auto_exit": True, "single_shot": True,
             "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True, "shorts": True,
-            "sides": None}
+            "sides": None,
+            # (1.605, the owner: "סטופ נגרר ב-SIM"; the team's design + the chaos review) a SIM position's stop trails the
+            #  bid (a long) / the ask (a short) by the entry's own stop %, ratchet only; frozen per position at its entry;
+            #  LIVE ignores it. Off by default: the research card's shadow twin measures it either way
+            "trail": False}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -67,7 +71,13 @@ ARM_BACK = 30.0  # (the owner 18.12.2026) a mark locked up to this many seconds 
 FRESH = 15.0  # (the chaos review) seconds past its lock a floor may still be taken: after a stall / an outage, never
 CSV_NAME = "semi_auto_trades.csv"
 CSV_COLS = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset", "floor_level",
-            "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note", "side")
+            "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note", "side", "source", "trail", "alt_kind",
+            "alt_px", "alt_pnl", "dragged")
+# (1.605, the SIM trailing stop's card: each SIM exit also writes its twin's: the same position under the other stop
+#  ("trail" when the position's own was static, "static" when it trailed), alt_px / alt_pnl its exit; dragged: 1 when
+#  the owner moved the stop by hand (the twin's results reported apart for those))
+# (1.605, the owner & advisor 18.12.2026: an entry's source, "armed" (the robot on an armed stock's mark) or "flame" (his
+#  click on the flame / the blinking mark); the trading mode's own entries are not in this ledger: "trade_mode")
 
 
 def entry_limit(ask):
@@ -110,6 +120,28 @@ def stop_of(level, tol, ref, side="long"):
         raw = math.floor(ref * (1 - held / 100) * 100 + 1e-9) / 100
         pct = (ref - raw) / ref * 100
     return raw, round(pct, 3)
+
+
+def trail_step(side, stop, ref, pct, mark):
+    """(1.605) A trailing stop's step: the best price seen (mark: the highest bid of a long, the lowest ask of a short)
+    updated with ref (the bid / ask now), the stop moved to pct% from it, toward the price only (a ratchet).
+    (stop, mark)."""
+    if not ref or ref <= 0 or not pct:
+        return stop, mark
+    if side == "short":
+        mark = min(mark, ref) if mark else ref
+        cand = math.ceil(mark * (1 + pct / 100) * 100 - 1e-9) / 100
+        return (min(stop, cand) if stop else cand), mark
+    mark = max(mark or 0, ref)
+    cand = math.floor(mark * (1 - pct / 100) * 100 + 1e-9) / 100
+    return max(stop or 0, cand), mark
+
+
+def quote_ok(q):
+    """(1.605, the chaos review) A quote a trailing stop may follow: a bid and an ask, the bid under the ask, the spread
+    under 2% of the price (a stale or crossed book never moves a stop)."""
+    b, a = (q or {}).get("bid"), (q or {}).get("ask")
+    return bool(b and a and 0 < b < a and (a - b) / a < 0.02)
 
 
 def side_of(p):
@@ -175,7 +207,7 @@ class RadarSemi:
             elif k == "preset":
                 if v not in PRESETS:
                     raise ValueError("רגישות לא מוכרת")
-            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts"):
+            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail"):
                 v = bool(v)
             elif k == "sides":
                 if v not in SIDES:
@@ -347,7 +379,8 @@ class RadarSemi:
             self.taking.add(sym)
             n = len(self.alerts)
             try:
-                started = self._enter(sym, f, now, S, {"tf": S["tf"], "preset": S["preset"], "spring": S["spring"]})
+                started = self._enter(sym, f, now, S, {"tf": S["tf"], "preset": S["preset"], "spring": S["spring"],
+                                                       "source": "flame"})
             finally:
                 if self.mode == "SIM" or sym not in self.busy:  # (LIVE on its way: its thread lets go of it)
                     self.taking.discard(sym)
@@ -395,6 +428,12 @@ class RadarSemi:
 
     def _live_ids(self):
         return list(self.atlas._get("radar_semi_live") or [])
+
+    def source_of(self, tid):
+        """(1.605) A radar trade's entry source: "armed" / "flame" (the semi robot's), "trade_mode" (the trading mode's own
+        buttons), or "semi" (the robot's, from before the source was kept)."""
+        src = (self.atlas._get("radar_semi_src") or {}).get(str(tid))
+        return src or ("semi" if tid in set(self._live_ids()) else "trade_mode")
 
     def _live_rows(self, open_only=True):
         ids = self._live_ids()
@@ -654,18 +693,25 @@ class RadarSemi:
             self._skip(now, sym, "הסכום קטן ממניה אחת")
             return False
         t0 = time.time()  # (1.597: the order's timing starts where the mark was taken; the wall clock, never self.clock)
-        info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"], "side": side}
+        info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"], "side": side,
+                "source": a.get("source") or "armed"}
         if self.mode == "SIM":
             why = self._sim_lend_why(sym, qty) if side == "short" else None
             if why:
                 self._skip(now, sym, why)
                 return False
             book = self._sim()
-            book[sym] = {"qty": qty, "avg": px, "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info}
+            ref = q["bid"] if side == "long" else q["ask"]
+            # (1.605: the trailing stop's fields, frozen at the entry; the twin (the other stop) followed beside it)
+            book[sym] = {"qty": qty, "avg": px, "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info,
+                         "trail": bool(S.get("trail")), "trail_pct": pct, "trail_ref": "bid" if side == "long" else "ask",
+                         "mark": ref, "stop0": stop, "alt_stop": stop, "alt_mark": ref, "alt_px": None, "dragged": False}
             self._sim_save(book)
             self._ceil_watch(sym, now, self._cfg(book[sym], S))
             self._log(now, "SIM", sym, "entry", qty, px, qty, px, stop_px=stop, adds=0, **info)
             self._taken(sym, f)
+            self._brain("entry", sym, info["source"], {"trade_ref": f"sim:{sym}:{int(now)}", "mode": "SIM", "side": side,
+                                                       "avg": px, "qty": qty, "stop": stop, "adds": 0, "entry_ts": now}, ts=now)
             return True
         self.busy[sym] = "entry"
         self._taken(sym, f)
@@ -721,6 +767,16 @@ class RadarSemi:
             with self.lock:
                 self.taking.discard(sym)
 
+    def _brain(self, what, *a, **k):
+        """(1.605) The owner brain told (entry / act); never in a trade's way."""
+        B = getattr(self.radar, "brain", None)
+        if B is None:
+            return
+        try:
+            getattr(B, what)(*a, **k)
+        except Exception as e:
+            log.warning("Radar semi: owner brain %s: %s", what, e)
+
     def _alert(self, sym, why):
         self.alerts = (self.alerts + [{"ts": self.clock(), "sym": sym, "why": str(why)[:200]}])[-20:]
 
@@ -730,6 +786,17 @@ class RadarSemi:
             if tid not in ids:
                 self.atlas._set("radar_semi_live", (ids + [tid])[-500:])
             self.known_live[tid] = sym
+            try:  # (1.605: each LIVE trade's entry source, by its id, and the owner brain told; never in a fill's way)
+                src = dict(self.atlas._get("radar_semi_src") or {})
+                if info.get("source") and str(tid) not in src:
+                    src[str(tid)] = info["source"]
+                    self.atlas._set("radar_semi_src", dict(list(src.items())[-500:]))
+                    B = getattr(self.radar, "brain", None)
+                    rows = self.trade._rows("WHERE id = ?", (tid,)) if B is not None else []
+                    if rows:
+                        self._brain("entry", sym, info["source"], B._row_pos(rows[0]))
+            except Exception as e:
+                log.warning("Radar semi: entry source %s: %s", sym, e)
         self._ceil_watch(sym, self.clock(), {**S, "tf": info["tf"], "preset": info["preset"]})
 
     # ---------- the exits ----------
@@ -774,24 +841,61 @@ class RadarSemi:
 
     def _sim_stops(self, now, S):
         book = self._sim()
+        moved = False
         for sym, p in list(book.items()):
             q = self._quote(sym, now)
             if not q or not p.get("qty"):
                 continue
-            if side_of(p) == "long" and q["bid"] <= p["stop"]:
-                self._sim_close(sym, p, min(p["stop"], q["bid"]), "stop", now, S)
-            elif side_of(p) == "short" and q["ask"] >= p["stop"]:  # (a short's stop: the ask up to it, bought back there)
-                self._sim_close(sym, p, max(p["stop"], q["ask"]), "stop", now, S)
+            sd = side_of(p)
+            ref = q["bid"] if sd == "long" else q["ask"]
+            if p.get("trail_pct") and quote_ok(q):
+                # (1.605: the trailing stop (when the position trails) and its twin's (the other stop) move on a fresh,
+                #  sane quote only; the twin's stop is the trail when the position's own is static, and the reverse)
+                if p.get("trail"):
+                    new, mk = trail_step(sd, p["stop"], ref, p["trail_pct"], p.get("mark"))
+                    if (new, mk) != (p["stop"], p.get("mark")):
+                        p["stop"], p["mark"], moved = new, mk, True
+                elif p.get("alt_px") is None:
+                    new, mk = trail_step(sd, p.get("alt_stop"), ref, p["trail_pct"], p.get("alt_mark"))
+                    if (new, mk) != (p.get("alt_stop"), p.get("alt_mark")):
+                        p["alt_stop"], p["alt_mark"], moved = new, mk, True
+            alt = p.get("alt_stop")
+            if p.get("trail_pct") and p.get("alt_px") is None and alt and (
+                    (sd == "long" and q["bid"] <= alt) or (sd == "short" and q["ask"] >= alt)):
+                p["alt_px"], p["alt_at"], moved = (min(alt, q["bid"]) if sd == "long" else max(alt, q["ask"])), now, True
+            if (sd == "long" and q["bid"] <= p["stop"]) or (sd == "short" and q["ask"] >= p["stop"]):
+                if moved:
+                    self._sim_save(book)
+                    moved = False
+                hit = min(p["stop"], q["bid"]) if sd == "long" else max(p["stop"], q["ask"])
+                past = p.get("stop0") is not None and (p["stop"] > p["stop0"] if sd == "long" else p["stop"] < p["stop0"])
+                self._sim_close(sym, p, hit, "trail" if p.get("trail") and past else "stop", now, S)
+                book.pop(sym, None)  # (closed and saved by _sim_close: never written back)
+        if moved:
+            self._sim_save(book)
+
+    @staticmethod
+    def _sim_pos(sym, p):
+        return {"trade_ref": f"sim:{sym}:{int(p.get('entry_ts') or 0)}", "mode": "SIM", "side": side_of(p), "avg": p.get("avg"),
+                "qty": p.get("qty"), "stop": p.get("stop"), "adds": p.get("adds", 0), "entry_ts": p.get("entry_ts")}
 
     def _sim_close(self, sym, p, price, reason, now, S):
+        if reason in ("stop", "trail"):  # (1.605: the owner brain: the shadow's stop-out, the position as it stood)
+            self._brain("act", "AUTO_EXIT_STOP", sym, ts=now, exit_reason=reason, pos=self._sim_pos(sym, p))
         book = self._sim()
         book.pop(sym, None)
         self._sim_save(book)
         pnl = round(pnl_of(side_of(p), p["avg"], price, p["qty"]), 2)
         self._sim_realised(now, pnl)
+        twin = {}
+        if p.get("trail_pct"):  # (1.605: the twin's exit: its own stop's if hit before, else this one's, the same moment)
+            apx = p.get("alt_px") if p.get("alt_px") is not None else price
+            twin = {"trail": 1 if p.get("trail") else 0, "alt_kind": "static" if p.get("trail") else "trail",
+                    "alt_px": apx, "alt_pnl": round(pnl_of(side_of(p), p["avg"], apx, p["qty"]), 2),
+                    "dragged": 1 if p.get("dragged") else 0}
         self._log(now, "SIM", sym, "exit", p["qty"], price, 0, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
                   floor_level=p.get("floor_level"), stop_px=p.get("stop"), adds=p.get("adds"), reason=reason, pnl=pnl,
-                  side=side_of(p))
+                  side=side_of(p), **twin)
         self._after_exit(sym, now, S)
 
     def _after_exit(self, sym, now, S):
@@ -899,6 +1003,8 @@ class RadarSemi:
                 if q is None:
                     raise ValueError("אין Bid/Ask חי")
                 px = mark_px(q, side_of(p))  # (a long sold at the bid, a short bought back at the ask)
+                if reason in ("ceiling", "floor"):  # (1.605: the owner brain: the ceiling's exit, the position as it stood)
+                    self._brain("act", "AUTO_EXIT_CEILING", sym, ts=now, exit_reason=reason, pos=self._sim_pos(sym, p))
                 self._sim_close(sym, p, px, reason, now, S)
                 return {"ok": True, "qty": p["qty"], "price": px}
             self.busy[sym] = "close"
@@ -936,11 +1042,22 @@ class RadarSemi:
                     raise ValueError("אין Bid/Ask חי")
                 sd = side_of(p)
                 px = mark_px(q, sd)
+                name = "ה-Bid" if sd == "long" else "ה-Ask"
                 if (sd == "long" and price >= px) or (sd == "short" and price <= px):
-                    raise ValueError(f"הסטופ בצד הלא נכון של המחיר ({px:.2f}): לא הוזז")
+                    raise ValueError(f"הסטופ בצד הלא נכון של המחיר ({name} {px:.2f}): לא הוזז")
+                pct = abs(px - price) / px * 100
+                if p.get("trail") and (pct < STOP_MIN_PCT or abs(px - price) <= (q["ask"] - q["bid"])):
+                    # (1.605, the team: never clamped: under 0.2% or inside the spread, refused, the bid / ask named)
+                    raise ValueError(f"סטופ נגרר במרחק {pct:.2f}% מ{name} {px:.2f}: קרוב מדי (מינימום "
+                                     f"{STOP_MIN_PCT:.2f}% ומעבר למרווח {q['bid']:.2f}/{q['ask']:.2f}): לא הוזז")
                 book = self._sim()
                 old = book[sym]["stop"]
                 book[sym]["stop"] = price
+                book[sym]["dragged"] = True
+                if book[sym].get("trail"):
+                    # (the dragged price is the stop, its distance from the bid / ask the new %, the best price seen from
+                    #  now; a drag may loosen it)
+                    book[sym].update(trail_pct=round(pct, 3), mark=px)
                 self._sim_save(book)
                 self._log(now, "SIM", sym, "stop_move", p["qty"], price, p["qty"], p["avg"], stop_px=price,
                           tf=p.get("tf"), preset=p.get("preset"), side=sd, note=f"הוזז ידנית מ-{old}")
@@ -956,9 +1073,17 @@ class RadarSemi:
     def _live_close(self, sym, reason, S, t0=None):
         row = self.trade.open_row(sym)
         C = self._cfg(row, S)
+        job = None
+        if row and reason in ("ceiling", "floor"):  # (1.605: the owner brain: the ceiling's exit as it stood, written once sent)
+            B = getattr(self.radar, "brain", None)
+            try:
+                job = B.snap("AUTO_EXIT_CEILING", sym, pos=B._row_pos(row), exit_reason=reason) if B is not None else None
+            except Exception as e:
+                log.warning("Radar semi: owner brain: %s", e)
         try:
             r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"], t0=t0)
         except Exception as e:
+            self._brain("drop", job)
             log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
             if reason not in ("ceiling", "floor"):
                 raise
@@ -966,6 +1091,7 @@ class RadarSemi:
             return None
         finally:
             self._unbusy(sym, "close")
+        self._brain("commit", job)
         with self.lock:
             tid = next((t for t, s in self.known_live.items() if s == sym), None)
             rows = self.trade._rows("WHERE id = ?", (tid,)) if tid else []
@@ -981,13 +1107,15 @@ class RadarSemi:
 
     # ---------- the ledger ----------
     def _log(self, now, mode, sym, event, qty, price, total, avg, tf=None, preset=None, floor_level=None, stop_px=None,
-             adds=None, reason=None, commission=None, pnl=None, note=None, floor_ts=None, side=None):
+             adds=None, reason=None, commission=None, pnl=None, note=None, floor_ts=None, side=None, source=None,
+             trail=None, alt_kind=None, alt_px=None, alt_pnl=None, dragged=None):
         if not self.csv_path:
             return
         row = {"ts": round(now, 3), "time_ny": rd.ny(now).strftime("%Y-%m-%d %H:%M:%S"), "mode": mode, "sym": sym,
                "event": event, "qty": qty, "price": price, "total_qty": total, "avg": avg, "trigger_tf": tf,
                "preset": preset, "floor_level": floor_level, "stop_px": stop_px, "adds_count": adds,
-               "exit_reason": reason, "commission": commission, "pnl": pnl, "note": note, "side": side}
+               "exit_reason": reason, "commission": commission, "pnl": pnl, "note": note, "side": side, "source": source,
+               "trail": trail, "alt_kind": alt_kind, "alt_px": alt_px, "alt_pnl": alt_pnl, "dragged": dragged}
         try:
             with self.lock:
                 self._write(row)
@@ -1066,7 +1194,10 @@ class RadarSemi:
                 rows.append({"sym": sym, "mode": "SIM", "semi": True, "side": sd, "shares": p["qty"], "avg": p["avg"], "bid": bid,
                              "pnl": None if not px else round(pnl_of(sd, p["avg"], px, p["qty"]), 2),
                              "pnl_pct": None if not px else round(pnl_of(sd, p["avg"], px, 1) / p["avg"] * 100, 2), "stop": p["stop"],
-                             "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym)})
+                             "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym),
+                             # (1.605: a trailing SIM stop, its % and the price it follows)
+                             "stop_kind": "trail" if p.get("trail") else "static",
+                             "trail_pct": p.get("trail_pct") if p.get("trail") else None})
         semi = set(self._live_ids())
         for r in self.trade._rows("WHERE status IN ('sending', 'open')"):
             q, sd = self.trade._quote(r["sym"]), side_of(r)

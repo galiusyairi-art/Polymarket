@@ -179,6 +179,14 @@ class Atlas:
         # (1.591: the semi-automatic mode, the owner & advisor's spec of 17.12.2026: a stock armed, a long on its next
         #  locked floor, out on its next locked ceiling; SIM after every restart, nothing armed: radar_semi.py)
         self.radar.semi = radar_semi.RadarSemi(self, self.radar, self.radar.trade)
+        # (1.605: the owner brain, the owner & advisor's spec of 18.12.2026: every owner action on the radar and what he
+        #  chose not to do, with a causal snapshot; recording only: owner_brain.py)
+        try:
+            from . import owner_brain
+            self.radar.brain = owner_brain.OwnerBrain(self)
+        except Exception as e:  # (recording only: never a reason for the bot not to start)
+            log.warning("Owner brain: %s", e)
+            self.radar.brain = None
         # (1.584: the radar's black box and its three shadow arms, the owner & advisor's spec of 15.12.2026: shadow only,
         #  on an IBKR connection of its own, client id +3, data only: discovery.py)
         self.discovery = discovery.Discovery(self)

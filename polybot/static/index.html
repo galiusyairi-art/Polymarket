@@ -2214,6 +2214,7 @@ html.atlas-on .tk-fab { display: block; }
           <label title="במה מניה מסומנת (Arm) נכנסת לבד: רצפה = לונג, תקרה = שורט (רק כש-IBKR משאילה את המניה בקלות). לחיצה על 🔥 או על שורה מהבהבת נכנסת למה שנלחץ, בלי קשר לבחירה כאן">כניסה אוטומטית <select id="sa-sides"><option value="both">2 הצדדים</option><option value="long">רק לונגים</option><option value="short">רק שורטים</option></select></label>
           <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
           <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
+          <label title="SIM בלבד: הסטופ עולה עם ה-Bid (לונג) / יורד עם ה-Ask (שורט) באחוז של סטופ הכניסה, ואף פעם לא חוזר אחורה. נקבע לכל פוזיציה בכניסה; LIVE לא מושפע"><input type="checkbox" id="sa-trail"> סטופ נגרר (SIM)</label>
           <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
           <label>מקסימום פוזיציות <input type="number" id="sa-max" min="1" max="12" step="1"></label>
           <label>עצירה בהפסד יומי $ <input type="number" id="sa-kill" min="10" max="50000" step="10"></label>
@@ -2229,6 +2230,7 @@ html.atlas-on .tk-fab { display: block; }
       <details class="card section" id="dc-card"><summary>🧪 קופסה שחורה ו-3 זרועות צל (צל בלבד: שום פקודה לא נשלחת)</summary>
         <div id="dc-body" class="muted">טוען…</div>
         <p><a class="btn small" href="/api/atlas/discovery/export">⬇ הורד radar-discovery ZIP</a></p>
+        <p><a class="btn small" href="/api/atlas/brain/export">🧠 הורד owner-brain ZIP</a> <span class="muted">כל פעולה שלך ברדאר ומה שלא עשית, לאימון (תיעוד בלבד)</span></p>
       </details>
       <div class="rd-trade hidden" id="rd-trade">
         <div class="card section rt-card">
@@ -5676,6 +5678,7 @@ function saRender(v) {
   const ae = document.activeElement;
   [["sa-usd", S.entry_usd], ["sa-max", S.max_open], ["sa-kill", Math.abs(S.kill || 0)]].forEach(([id, x]) => { if (ae !== $(id)) $(id).value = x; });
   $("sa-auto").checked = !!S.auto_exit; $("sa-single").checked = !!S.single_shot; $("sa-open").checked = !!S.block_open;
+  if ($("sa-trail")) $("sa-trail").checked = !!S.trail;  // (1.605)
   if (ae !== $("sa-sides")) $("sa-sides").value = saSides(S);
   document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
   document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
@@ -5746,6 +5749,7 @@ document.addEventListener("change", async (e) => {
   else if (id === "sa-kill") saSet({ kill: -Math.abs(Number(e.target.value)) });
   else if (id === "sa-auto") saSet({ auto_exit: e.target.checked });
   else if (id === "sa-single") saSet({ single_shot: e.target.checked });
+  else if (id === "sa-trail") saSet({ trail: e.target.checked });
   else if (id === "sa-open") saSet({ block_open: e.target.checked });
   else if (id === "sa-sides") saSet({ sides: e.target.value });
 });
@@ -6437,7 +6441,7 @@ function saLines(k) {
     else if (pend && pend.key === "stop") { price = pend.price; ghost = true; }
     const risk = (p.avg - price) * sh * sgn;
     out.push({ key: "stop", price, drag: canMove, ghost, bad,
-      label: bad ? `SL · ${rdUsd(price, 2)} · הצד הלא נכון של המחיר` : `SL · ${rdUsd(price, 2)} · ${risk >= 0 ? "סיכון " + rdUsd(risk) : "רווח נעול " + rdUsd(-risk)}` });
+      label: bad ? `SL · ${rdUsd(price, 2)} · הצד הלא נכון של המחיר` : `${p.stop_kind === "trail" ? `SL נגרר ${p.trail_pct != null ? p.trail_pct.toFixed(2) + "%" : ""}` : "SL"} · ${rdUsd(price, 2)} · ${risk >= 0 ? "סיכון " + rdUsd(risk) : "רווח נעול " + rdUsd(-risk)}` });
   }
   if (p.tp) {
     let price = p.tp, ghost = false, bad = false;

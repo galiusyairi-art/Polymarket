@@ -1,8 +1,43 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.604. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.605. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.605 (18.12.2026): the owner & advisor's spec of 18.12 (mail section, Owner Brain, training script) + SIM trailing stop
+- **Release gate (the spec):** before this deploy restarts the bot, the owner downloads the final Neon freeze bundle
+  `neon-full-20261218.zip` (control centre, "מידע מלא ניאון💠"). `polybot/fairbot.py` is not changed in this release
+  (a test checks its sha256).
+- **Part 1, the daily mail:** a section "מסחר חצי-אוטומטי (רדאר)" in both daily mails (`atlas_mail.py`): one block per
+  mode (LIVE, PAPER, SIM), never summed together; KPIs (count, $ and %, win rate with avg win/loss, armed vs manual)
+  and a table (symbol, mode, source, entry/exit time NY, qty + adds, avg, exit/now, P&L $ and %, exit reason).
+  P&L is before commissions: IBKR's fills carry no commission today (the mail says so).
+- **Part 2, the Owner Brain (`owner_brain.py`), recording only:** every owner action on the radar and what they chose
+  not to do, each with a causal snapshot (bars closed by the event's minute only; a test adds the future's bars and
+  sees the same features): ARM (+ an UNARMED_PEER row for every other stock on the radar, one decision group) /
+  DISARM, ENTRY_ARMED_FLOOR vs ENTRY_MANUAL_ICON (flame / trading mode), IGNORED_SIGNAL (a mark on an unarmed stock not
+  taken within 60 s), HOLD_TICK every 3 min in a position, MANUAL_ADD, DRAG_SL/TP, MANUAL_CLOSE, AUTO_EXIT_CEILING /
+  AUTO_EXIT_STOP. Outcomes graded in the background on its own thread (realized P&L linked to the entry, MFE/MAE,
+  markouts 5/15/30 m after exits, forward returns and floor_win_30m for the rest). A refused action is never written.
+  Export: `/api/atlas/brain/export` (owner-brain-YYYYMMDD.zip: owner_brain_events.csv + SCHEMA.md), a button in the
+  radar's black-box card; research views `?view=owner_brain` / `owner_brain_zip`.
+  Chaos review (no blocker), fixes in: the brain's long reads on a read-only connection of its own (never the lock or
+  the read connection an order uses); an action's snapshot taken before it and written only once it went through
+  (a refused ceiling close never written, never hiding a later stop-out); the trading mode's buttons linked to the
+  radar trade, the semi table's to where the robot holds it; only IBKR's stop is a stop-out (a TP or a close outside
+  the radar is not); grading ends at the session's close; no quote from after the event.
+- **Part 3, `scripts/train_owner_brain.py` (offline, never in the bot):** chronological 60/40 split by day; L1/L2
+  logistic + a depth ≤3 tree (min leaf 10); three models (entry: taken vs ignored/peer; management: add / close
+  early); readable rules. **Shadow Twin gate (set beforehand):** at least 20 trading days of data (or 50 closed owner trades); graduate to a
+  shadow twin only with AUC ≥ 0.65 out of sample AND positive out-of-sample expectancy after costs. Nothing trades on it.
+- **SIM trailing stop (the owner's ask "סטופ נגרר ב-SIM"), a research card:** checkbox "סטופ נגרר (SIM)" in the semi
+  card; SIM only, a ratchet on the bid (long) / ask (short) at the entry's stop distance, updated only on a sane quote
+  (bid < ask, spread < 2%). Every SIM trade also follows its twin (the static stop), so each exit writes both results
+  (`alt_kind`, `alt_px`, `alt_pnl`; `dragged` when the owner moved the stop by hand).
+  **Verdict rules (set beforehand):** at least 30 trailing trades over at least 10 trading days. Adopt (propose for
+  LIVE, the owner decides) if mean(trail − static) > 0 with a one-sided bootstrap p < 0.10, positive in at least 2 of
+  3 time thirds, and stop-outs within 2 minutes rise by at most 10 points. Reject if the mean is < 0. Otherwise keep
+  collecting. Hand-dragged trades reported apart.
 
 ## 1.604 (18.12.2026): fast stop move (O1, the owner's choice), PAPER only until the owner's OK
 - A stop / TP drag (and an add's resize of the legs) is done the moment IBKR echoes the order back holding exactly

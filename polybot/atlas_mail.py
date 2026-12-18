@@ -178,6 +178,184 @@ def card_html(t, account, cid=None, mode="sim"):
 {said}"""
 
 
+# ---------- (1.605, the owner & advisor 18.12.2026) the radar's semi-automatic trading in the daily summary ----------
+NYZ = ZoneInfo("America/New_York")
+SEMI_MODES = (("LIVE", "💵 LIVE · כסף אמיתי", "#dcfce7", "#166534"), ("PAPER", "📝 PAPER · חשבון דמו של IBKR", "#e0f2fe", "#075985"),
+              ("SIM", "🧪 SIM · סימולציה", "#f1f5f9", "#475569"))
+SEMI_WHY = {"ceiling": "🔺 תקרה", "floor": "🔻 רצפה", "stop": "🛑 סטופ", "trail": "📈 סטופ נגרר", "tp": "🎯 TP",
+            "manual": "✋ ידני", "close": "✋ ידני", "outside": "↗️ נסגר מחוץ לרדאר", "exit": "פקודה אחרת"}
+SEMI_SRC = {"armed": "▲ דריכה", "flame": "🔥 אייקון", "trade_mode": "🖐 מצב מסחר"}
+SEMI_GROUPS = (("armed", "כניסה דרוכה (Armed ▲)"), ("manual", "כניסה ידנית (אייקון / מצב מסחר)"), ("unknown", "לא ידוע / ישן"))
+
+
+def _semi_group(src):
+    return "armed" if src == "armed" else "manual" if src in ("flame", "trade_mode") else "unknown"
+
+
+def semi_day(now):
+    """The trading day a summary sent at `now` is of (New York's date): before 9:30 there, and on a weekend, the weekday
+    before (the summary that goes the next morning, after the quiet hours)."""
+    d = dt.datetime.fromtimestamp(now, NYZ)
+    day = d.date() if (d.hour, d.minute) >= (9, 30) else d.date() - dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day -= dt.timedelta(days=1)
+    return day
+
+
+def _num(x):
+    try:
+        return None if x in (None, "") else float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _mark(trade, sym, side):
+    """What an open position is worth now: a long at the bid, a short at the ask (the last trade when there's none)."""
+    try:
+        q = trade._quote(sym) or {}
+    except Exception:
+        return None
+    return (q.get("bid") if side == "long" else q.get("ask")) or q.get("last")
+
+
+def _gain(side, avg, px, qty):
+    return (px - avg) * qty if side == "long" else (avg - px) * qty
+
+
+def semi_positions(atlas, now):
+    """(day, positions): every semi-automatic / radar position of the trading day (opened on it) and every one still
+    open. Each {sym, mode "LIVE"/"PAPER"/"SIM", side, source, group, opened, closed (None: open), qty0, adds, qty, avg,
+    exit (the exit's price, or now's for an open one), pnl, fees (None: not known), cost (avg × shares), pct, why, open}.
+    LIVE / PAPER: the trading mode's table (radar_trades, by the IBKR account it ran in); SIM: the semi robot's ledger
+    and its book. The result is IBKR's fills' (pnl, before commission: IBKR's fills carry none)."""
+    R = getattr(atlas, "radar", None)
+    trade, semi = getattr(R, "trade", None), getattr(R, "semi", None)
+    day = semi_day(now)
+    t0 = dt.datetime.combine(day, dt.time(0, 0), NYZ).timestamp()
+    t1 = t0 + 86400 + 3600  # (a day of 25 hours, the autumn's clock change)
+    in_day = lambda ts: ts is not None and t0 <= ts < t1 and dt.datetime.fromtimestamp(ts, NYZ).date() == day
+    out = []
+    ledger = []
+    if semi is not None:
+        try:
+            ledger = semi.ledger(1_000_000) or []
+        except Exception as e:
+            log.warning("semi mail: ledger: %s", e)
+    live_exits = [r for r in ledger if r.get("mode") == "LIVE" and r.get("event") == "exit"]
+    if trade is not None and getattr(trade, "_x", True):
+        rows = trade._rows("WHERE (opened >= ? AND opened < ?) OR status IN ('sending', 'open') ORDER BY id", (t0, t1))
+        for r in rows:
+            eq = float(r.get("entry_qty") or 0)
+            is_open = r.get("status") in ("sending", "open")
+            if eq <= 0 or not r.get("avg") or not (is_open or in_day(r.get("opened"))):
+                continue  # (an entry never filled: no position)
+            side = "short" if r.get("side") == "short" else "long"
+            avg, xq, xavg = float(r["avg"]), float(r.get("exit_qty") or 0), float(r.get("exit_avg") or 0)
+            fills = [e for e in r.get("events") or [] if isinstance(e, dict) and e.get("kind") == "fill"]
+            q0 = sum(float(e.get("qty") or 0) for e in fills if e.get("of") == "entry") or eq
+            adds = len({e.get("order") for e in fills if e.get("of") == "add"}) or len((r.get("ids") or {}).get("adds") or [])
+            try:
+                src = semi.source_of(r["id"]) if semi is not None else "trade_mode"
+            except Exception:
+                src = "semi"
+            fees, why = None, None
+            if is_open:
+                px = _mark(trade, r["sym"], side)
+                part = _gain(side, avg, xavg, xq) if xq and xavg else 0.0  # (a part already sold)
+                pnl = part + _gain(side, avg, px, float(r.get("qty") or 0)) if px else (part or None)
+            else:
+                px, pnl = (xavg or None), _num(r.get("pnl"))
+                if r.get("status") == "closed_outside":
+                    why = "outside"
+                else:
+                    near = [x for x in live_exits if x.get("sym") == r["sym"] and r.get("closed")
+                            and abs((_num(x.get("ts")) or 0) - r["closed"]) < 600]
+                    near.sort(key=lambda x: abs((_num(x.get("ts")) or 0) - r["closed"]))
+                    if near:
+                        if near[0].get("exit_reason") in SEMI_WHY and near[0].get("exit_reason") not in ("stop", "exit"):
+                            why = near[0]["exit_reason"]
+                        c = _num(near[0].get("commission"))
+                        fees = c if c else None
+                    if why is None:
+                        last = next((e.get("of") for e in reversed(fills) if e.get("of") not in ("entry", "add")), None)
+                        why = last or "manual"
+            out.append({"sym": r["sym"], "mode": "PAPER" if r.get("mode") == "paper" else "LIVE", "side": side, "source": src,
+                        "group": _semi_group(src), "opened": r.get("opened"), "closed": None if is_open else r.get("closed"),
+                        "qty0": q0, "adds": adds, "qty": eq, "avg": avg, "exit": px, "pnl": pnl, "fees": fees,
+                        "why": why, "open": is_open})
+    # SIM: the ledger's entries, adds and exits in order, each stock's one position at a time; the open ones the book's
+    pos = {}
+    for r in ledger:
+        if r.get("mode") != "SIM":
+            continue
+        sym, ev, ts = r.get("sym"), r.get("event"), _num(r.get("ts"))
+        if ev == "entry":
+            pos[sym] = {"sym": sym, "mode": "SIM", "side": "short" if r.get("side") == "short" else "long",
+                        "source": r.get("source") or "", "opened": ts, "qty0": _num(r.get("qty")) or 0, "adds": 0,
+                        "qty": _num(r.get("total_qty")) or _num(r.get("qty")) or 0, "avg": _num(r.get("avg")) or _num(r.get("price"))}
+        elif ev == "add" and sym in pos:
+            p = pos[sym]
+            p.update(adds=p["adds"] + 1, qty=_num(r.get("total_qty")) or p["qty"], avg=_num(r.get("avg")) or p["avg"])
+        elif ev == "exit":
+            p = pos.pop(sym, None) or {"sym": sym, "mode": "SIM", "side": "short" if r.get("side") == "short" else "long",
+                                       "source": "", "opened": None, "qty0": _num(r.get("qty")) or 0, "adds": 0}
+            if not in_day(p["opened"] if p["opened"] is not None else ts):
+                continue
+            p.update(qty=_num(r.get("qty")) or p.get("qty") or 0, avg=_num(r.get("avg")) or p.get("avg"),
+                     adds=int(_num(r.get("adds_count")) or p["adds"]), closed=ts, exit=_num(r.get("price")),
+                     pnl=_num(r.get("pnl")), fees=_num(r.get("commission")) or None, why=r.get("exit_reason") or "", open=False)
+            out.append(p)
+    book = {}
+    if semi is not None:
+        try:
+            book = semi._sim() or {}
+        except Exception as e:
+            log.warning("semi mail: SIM book: %s", e)
+    for sym, b in book.items():
+        if not b.get("qty") or not b.get("avg"):
+            continue
+        p = pos.get(sym) or {}
+        side = "short" if b.get("side") == "short" else "long"
+        px = _mark(trade, sym, side) if trade is not None else None
+        out.append({"sym": sym, "mode": "SIM", "side": side, "source": b.get("source") or p.get("source") or "",
+                    "opened": b.get("entry_ts") or p.get("opened"), "closed": None, "qty0": p.get("qty0") or b["qty"],
+                    "adds": int(b.get("adds") or 0), "qty": float(b["qty"]), "avg": float(b["avg"]), "exit": px,
+                    "pnl": _gain(side, float(b["avg"]), px, float(b["qty"])) if px else None, "fees": None, "why": None,
+                    "open": True})
+    for p in out:
+        p["group"] = _semi_group(p["source"])
+        p["cost"] = (p["avg"] or 0) * (p["qty"] or 0)
+        p["net"] = None if p["pnl"] is None else p["pnl"] - (p["fees"] or 0)
+        p["pct"] = p["net"] / p["cost"] if p["net"] is not None and p["cost"] else None
+    out.sort(key=lambda p: (p["opened"] or 0, p["sym"]))
+    return day, out
+
+
+def semi_kpis(ps, unit=None):
+    """One mode's figures, never another's: closed and open, the result in $ (net of the commissions known) and in % of
+    the money put in (Σ result / Σ avg × shares) and of the base unit, the wins of the closed, by the entry's kind."""
+    closed = [p for p in ps if not p["open"]]
+    done = [p for p in closed if p["net"] is not None]
+    wins = [p["net"] for p in done if p["net"] > 0]
+    losses = [p["net"] for p in done if p["net"] <= 0]
+    known = [p for p in ps if p["net"] is not None]
+    total = sum(p["net"] for p in known)
+    cost = sum(p["cost"] for p in known)
+    groups = {}
+    for g, _ in SEMI_GROUPS:
+        mine = [p for p in ps if p["group"] == g]
+        gd = [p for p in mine if not p["open"] and p["net"] is not None]
+        groups[g] = {"n": len(mine), "closed": len(gd), "wins": sum(1 for p in gd if p["net"] > 0),
+                     "net": sum(p["net"] for p in mine if p["net"] is not None)}
+    return {"closed": len(closed), "open": len(ps) - len(closed), "total": total,
+            "realized": sum(p["net"] for p in done), "unrealized": sum(p["net"] for p in known if p["open"]),
+            "pct": total / cost if cost else None, "unit_pct": total / unit if unit else None,
+            "wins": len(wins), "n": len(done), "win_rate": len(wins) / len(done) if done else None,
+            "avg_win": sum(wins) / len(wins) if wins else None, "avg_loss": sum(losses) / len(losses) if losses else None,
+            "fees_known": all(p["fees"] is not None for p in ps if not p["open"]) and bool(closed),
+            "no_result": len(closed) - len(done), "groups": groups}
+
+
 class AtlasMail:
     def __init__(self, notifier, atlas):
         self.n, self.atlas = notifier, atlas
@@ -629,6 +807,7 @@ class AtlasMail:
 {f'<table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px">{opens}</table>' if opens else f'<p style="color:{MUTED};font-size:14px">אין.</p>'}
 <h2 style="font-size:16px;margin:22px 0 8px">מה המוח למד היום</h2>
 <ul style="margin:0;padding-inline-start:20px;font-size:14px;line-height:1.7">{"".join(f"<li>{html.escape(strategy_name(h['strategy']))}: {html.escape(', '.join(f'{k} {x}' for k, x in h['change'].items()))}</li>" for h in learned[:8]) or "<li>לא נשמר שינוי היום</li>"}</ul>"""
+        body += self._semi_section(now)  # (1.605: the radar's semi-automatic trading, each mode apart)
         date = dt.datetime.fromtimestamp(now, ZoneInfo(self.n.cfg.timezone)).strftime("%d.%m")
         return (f"📊 אטלס · סיכום היום: {_iso(_money(today, signed=True))}",
                 shell(f"סיכום יומי · {date}", body, self.n.url, f"שווי התיק {_money(v.get('value'))} · החודש {_money(v.get('month'), signed=True)}"))
@@ -641,6 +820,7 @@ class AtlasMail:
         L = self.atlas.live_book(now) or {}
         if L.get("never"):
             body = f'<p style="font-size:15px">אין עדיין קריאה של החשבון האמיתי: IB Gateway לא ענה{" (" + html.escape(L["error"]) + ")" if L.get("error") else ""}.</p>'
+            body += self._semi_section(now)  # (the radar's own table: read here, whatever IBKR answers)
             return ("💵 אטלס · סיכום היום: אין חיבור לאינטראקטיב", shell("סיכום יומי · כסף אמיתי", body, self.n.url, "אין חיבור לאינטראקטיב"))
         B = L.get("atlas") or {"positions": [], "today": None, "week": None, "month": None, "open_risk": 0.0, "value": 0.0}
         today = B.get("today")  # (Atlas' own book: the owner's own positions in the account aren't in its summary)
@@ -654,11 +834,104 @@ class AtlasMail:
         if Mn.get("positions") or Mn.get("closed") or Mn.get("entered"):
             body += (f'<h2 style="font-size:17px;margin:30px 0 4px;padding-top:16px;border-top:2px solid {LINE}">🎓 הטריידים של המנטור</h2>'
                      f'{self._live_cards(Mn)}{self._live_tables(Mn)}')
+        body += self._semi_section(now)  # (1.605: the radar's semi-automatic trading, each mode apart)
         date = dt.datetime.fromtimestamp(now, ZoneInfo(self.n.cfg.timezone)).strftime("%d.%m")
         pre = (f"היום {_money(today, signed=True) if today is not None else '–'} · כולל {_money(B.get('total'), signed=True) if B.get('total') is not None else '–'}"
                f" · {B.get('entered') or 0} נפתחו · {len(B.get('positions') or [])} פתוחים")
         return (f"💵 אטלס · סיכום היום בכסף אמיתי: {_iso(_money(today, signed=True)) if today is not None else '–'}",
                 shell(f"סיכום יומי · כסף אמיתי · {date}", body, self.n.url, pre))
+
+    def _semi_section(self, now):
+        """(1.605) The radar's semi-automatic trading of the day, as the owner & advisor asked (18.12.2026): each mode
+        that ran (LIVE, PAPER, SIM) its own block, never summed together: its figures, then its positions. Never breaks
+        the summary: what fails here is logged and left out."""
+        try:
+            return self._semi_html(now)
+        except Exception as e:
+            log.warning("daily mail: the semi-automatic section: %s", e)
+            return ""
+
+    def _semi_html(self, now):
+        day, ps = semi_positions(self.atlas, now)
+        semi = getattr(getattr(self.atlas, "radar", None), "semi", None)
+        try:
+            unit = float((semi.settings() or {}).get("entry_usd") or 0) if semi is not None else None
+        except Exception:
+            unit = None
+        head = (f'<h2 style="font-size:17px;margin:30px 0 4px;padding-top:16px;border-top:2px solid {LINE}">'
+                f'🎯 מסחר חצי-אוטומטי (רדאר) · {day:%d.%m}</h2>')
+        if not ps:
+            return head + f'<p style="color:{MUTED};font-size:14px">לא היו היום פוזיציות במסחר החצי-אוטומטי.</p>'
+        out = [head, f'<div style="font-size:12px;color:{MUTED};margin-bottom:6px">הפוזיציות שנפתחו היום ואלה שעדיין פתוחות. '
+                     f'כל מצב בנפרד: התוצאות של SIM ושל LIVE לא מתחברות. השעות לפי ניו יורק.</div>']
+        for mode, label, bg, fg in SEMI_MODES:
+            mine = [p for p in ps if p["mode"] == mode]
+            if mine:
+                out.append(self._semi_block(mine, label, bg, fg, unit))
+        return "".join(out)
+
+    def _semi_block(self, ps, label, bg, fg, unit):
+        K = semi_kpis(ps, unit)
+        color = lambda x: MUTED if x is None else GOOD if x >= 0 else BAD
+        money = lambda x: "–" if x is None else _ltr(_money(x, signed=True))
+        fees = "אחרי עמלות IBKR" if K["fees_known"] else "לפני עמלות (העמלה לא ידועה)"
+        pct = " · ".join(x for x in (
+            f"{_ltr(_pct(K['pct'], True))} על הכסף שהושקע" if K["pct"] is not None else "",
+            f"{_ltr(_pct(K['unit_pct'], True))} מיחידת הבסיס ({_ltr(_money(unit, 0))})" if K["unit_pct"] is not None else "") if x)
+        sub = (f"{pct}<br>ממומש {money(K['realized'])} · פתוח {money(K['unrealized'])} · {fees}"
+               + (f"<br>{K['no_result']} סגורות בלי תוצאה ידועה (לא נספרו)" if K["no_result"] else ""))
+        wr = (_ltr(f"{K['win_rate'] * 100:.1f}% ({K['wins']}/{K['n']})") if K["win_rate"] is not None else "–")
+        avg = f"רווח ממוצע {money(K['avg_win'])} · הפסד ממוצע {money(K['avg_loss'])}" if K["n"] else "אין עדיין סגורות"
+        tiles = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;margin:0 -5px">'
+                 f'<tr>{_tile("📦 מספר פוזיציות", _ltr(f"סגורות: {K['closed']} | פתוחות: {K['open']}"))}'
+                 f'{_tile("💰 רווח / הפסד כללי", money(K["total"]), sub, color(K["total"]))}</tr>'
+                 f'<tr>{_tile("🏆 אחוז הצלחה", wr, avg)}{self._semi_groups(K)}</tr></table>')
+        return (f'<div style="margin:16px 0 6px"><span style="display:inline-block;background:{bg};color:{fg};border-radius:999px;'
+                f'padding:4px 12px;font-size:13px;font-weight:700">{label}</span></div>{tiles}{self._semi_table(ps)}')
+
+    def _semi_groups(self, K):
+        """The armed entries against the owner's own (the flame, the trading mode's buttons): how many, their wins, their result."""
+        rows = []
+        for g, name in SEMI_GROUPS:
+            G = K["groups"][g]
+            if g == "unknown" and not G["n"]:
+                continue
+            wr = f"{G['wins'] / G['closed'] * 100:.0f}% ({G['wins']}/{G['closed']})" if G["closed"] else "–"
+            rows.append(f'<div style="margin-top:4px"><b>{name}</b><br>{G["n"]} פוזיציות · הצלחה {_ltr(wr)} · '
+                        f'<b style="color:{GOOD if G["net"] >= 0 else BAD}">{_ltr(_money(G["net"], signed=True))}</b></div>')
+        return (f'<td width="50%" valign="top" style="padding:5px"><div style="background:#f8fafc;border:1px solid {LINE};'
+                f'border-radius:12px;padding:12px 14px"><div style="font-size:12px;color:{MUTED}">🧭 פירוט לפי סוג כניסה</div>'
+                f'<div style="font-size:12px;line-height:1.5">{"".join(rows)}</div></div></td>')
+
+    @staticmethod
+    def _semi_table(ps):
+        """Every position of the mode, one row each, the columns the owner & advisor listed."""
+        th = f'style="padding:5px 3px;font-size:10px;color:{MUTED};font-weight:600;text-align:right;border-bottom:1px solid {LINE};vertical-align:bottom"'
+        td = f'style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top"'
+        nw = f'style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top;white-space:nowrap"'
+        hm = lambda ts: dt.datetime.fromtimestamp(ts, NYZ).strftime("%H:%M") if ts else "–"
+        cols = ("סימול", "מצב (LIVE/SIM)", "מקור כניסה (דריכה ▲ / אייקון)", "שעת כניסה (ניו יורק)", "שעת יציאה / פתוח",
+                "כמות (+ חיזוקים)", "מחיר כניסה ממוצע", "מחיר יציאה / נוכחי", "P&amp;L ($)", "P&amp;L (%)",
+                "סיבת יציאה (תקרה / סטופ / ידני)")
+        rows = []
+        for p in ps:
+            c = MUTED if p["net"] is None else GOOD if p["net"] >= 0 else BAD
+            side = ' <span style="font-size:10px;color:#991b1b">שורט</span>' if p["side"] == "short" else ""
+            qty = f'{p["qty0"]:g}' + (f'<br><span style="font-size:10px;color:{MUTED}">+{p["adds"]} חיזוק{"ים" if p["adds"] > 1 else ""} = {p["qty"]:g}</span>'
+                                      if p["adds"] else "")
+            out_t = '<b style="color:#1d4ed8">פתוח</b>' if p["open"] else hm(p["closed"])
+            px = (f'עכשיו {_ltr(_money(p["exit"]))}' if p["exit"] else "עכשיו –") if p["open"] else _ltr(_money(p["exit"]))
+            why = "–" if p["open"] else SEMI_WHY.get(p["why"], html.escape(str(p["why"] or "–")))
+            src = SEMI_SRC.get(p["source"], "לא ידוע / ישן")
+            rows.append(f'<tr><td {td}><b>{html.escape(str(p["sym"]))}</b>{side}</td><td {td}>{p["mode"]}</td><td {td}>{src}</td>'
+                        f'<td {nw}>{hm(p["opened"])}</td><td {nw}>{out_t}</td><td {td}>{qty}</td>'
+                        f'<td {nw}>{_ltr(_money(p["avg"]))}</td><td {nw}>{px}</td>'
+                        f'<td style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top;white-space:nowrap;font-weight:700;color:{c}">'
+                        f'{_ltr(_money(p["net"], signed=True)) if p["net"] is not None else "–"}</td>'
+                        f'<td style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top;white-space:nowrap;color:{c}">{_ltr(_pct(p["pct"], True))}</td>'
+                        f'<td {td}>{why}</td></tr>')
+        return (f'<table width="100%" cellpadding="0" cellspacing="0" style="font-size:11px;border-collapse:collapse;margin-top:8px">'
+                f'<tr>{"".join(f"<th {th}>{h}</th>" for h in cols)}</tr>{"".join(rows)}</table>')
 
     @staticmethod
     def _signed(x):
