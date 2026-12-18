@@ -130,6 +130,8 @@ class RadarSemi:
 
     def __init__(self, atlas, radar, trade, clock=time.time):
         self.atlas, self.radar, self.trade, self.clock = atlas, radar, trade, clock
+        if trade is not None and hasattr(trade, "on_alert"):
+            trade.on_alert = self._alert  # (1.604: a move refused late by IBKR, a red toast)
         self.lock = TimedLock("semi")  # (1.597: its long holds and waits in ?view=perf; an RLock underneath)
         self.mode = "SIM"  # (memory only: SIM after every restart)
         self.armed = {}  # sym -> {"ts", "tf", "preset", "spring", "seen": set of (ts, side)}

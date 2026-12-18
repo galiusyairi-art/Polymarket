@@ -1,8 +1,21 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.603. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.604. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.604 (18.12.2026): fast stop move (O1, the owner's choice), PAPER only until the owner's OK
+- A stop / TP drag (and an add's resize of the legs) is done the moment IBKR echoes the order back holding exactly
+  what was sent (qty, OCA group, the moved price: STP aux / LMT limit / TRAIL percent), instead of 3 s of silence.
+  The rest of the 3 s is watched on the IBKR thread: a refusal after the echo (not 202) becomes an event
+  `move_refused_late`, the stop/TP read again from IBKR's legs, and a red toast. No matching echo: the old 3 s.
+- Chaos review fixes: an echo counts only while the order rests (PreSubmitted/Submitted); a second change of the same
+  stock waits out the one still watched (one change at IBKR at a time); a close/cancel lets the watch go; a cancel
+  after a change is checked after a reconcile and alarms only if the position is open with no stop; a refused
+  resize is retried at once; the watch also runs between calls; "all" needs an explicit confirm (server and page).
+- Setting `fast_move` in the trade settings ("הזזת סטופ מהירה"): "paper" (default: only on a paper account), "all"
+  (also LIVE), "off". **Waits on the owner:** a PAPER test (IB Gateway and Atlas on paper, drag stops a few times), then
+  their OK to set it to "all".
 
 ## 1.602–1.603 (18.12.2026): the semi bar's day is LIVE's only; a trades' history tab
 - The owner: "עשיתי איזה 150 דולר רווח היום" and the bar said -$10.12. Cause: "היום" followed the robot's next-entry mode,

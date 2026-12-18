@@ -1328,7 +1328,8 @@ def make_handler(engine, password=None):
                         elif self.route == "/api/atlas/radar/trade/forget":
                             got = T.forget(sym)
                         elif self.route == "/api/atlas/radar/trade/settings":
-                            got = T.set(unit=body.get("unit"), cap=body.get("cap"), on=body.get("on"), confirm=body.get("confirm"))
+                            got = T.set(unit=body.get("unit"), cap=body.get("cap"), on=body.get("on"), confirm=body.get("confirm"),
+                                        fast_move=body.get("fast_move"), fast_confirm=bool(body.get("fast_confirm")))
                         # (1.591: the semi-automatic mode; LIVE only with the owner's confirm, radar_semi.py)
                         elif self.route == "/api/atlas/radar/semi/set":
                             got = R.semi.set(**{k: body.get(k) for k in R.semi.KEYS})

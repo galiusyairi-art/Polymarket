@@ -36,7 +36,12 @@ from .locktime import TimedLock
 
 log = logging.getLogger("polybot")
 
-DEFAULTS = {"on": True, "unit": 5000.0, "cap": 25000.0, "confirm": True}
+DEFAULTS = {"on": True, "unit": 5000.0, "cap": 25000.0, "confirm": True,
+            # (1.604, O1, the owner's choice "הזזת סטופ מהירה", PAPER first: a stop / target move or an add's resize is
+            #  done on IBKR's echo, not after 3 s of silence. "paper": only when logged into a paper account; "all"
+            #  after the owner's OK on PAPER; "off")
+            "fast_move": "paper"}
+FAST_MOVES = ("off", "paper", "all")
 STOP_MIN, STOP_MAX = 0.1, 25.0  # the stop's percent (IBKR's trailing percent too)
 TP_MAX = 50.0
 NEAR_BARS = 3  # a mark "with the trade": within this many bars of the chart's last
@@ -256,6 +261,7 @@ class RadarTrade:
         self._resize_tried = {}
         self._short = {}  # trade id -> checks running the account was short of its shares
         self._left = {}  # symbol -> when its leftover orders were last looked for
+        self.on_alert = None  # (1.604) fn(sym, why): the page's red toast (the semi robot's alerts)
         store = getattr(atlas, "store", None)
         self._x = store._x if store is not None else None
         if self._x:
@@ -267,8 +273,15 @@ class RadarTrade:
         S.update({k: v for k, v in (self.atlas._get("radar_trade") or {}).items() if k in DEFAULTS})
         return S
 
-    def set(self, unit=None, cap=None, on=None, confirm=None):
+    def set(self, unit=None, cap=None, on=None, confirm=None, fast_move=None, fast_confirm=None):
         S = self.settings()
+        if fast_move is not None:
+            if fast_move not in FAST_MOVES:
+                raise ValueError("הזזה מהירה: off / paper / all")
+            if fast_move == "all" and S.get("fast_move") != "all" and not fast_confirm:
+                # (CLAUDE.md: what changes how real money trades, only with the owner's explicit confirm)
+                raise ValueError("הזזת סטופ מהירה גם ב-LIVE צריכה אישור מפורש")
+            S["fast_move"] = fast_move
         if unit is not None:
             unit = float(unit)
             if not 100 <= unit <= 100000:
@@ -285,6 +298,14 @@ class RadarTrade:
             S["confirm"] = bool(confirm)
         self.atlas._set("radar_trade", S)
         return S
+
+    def _fast(self, gw, now):
+        """(1.604, O1) {"fast": True} for a move / resize done on IBKR's echo, when the setting allows it for the account
+        logged in ("paper": a paper account only); {} otherwise (the 3 s as before)."""
+        how = self.settings().get("fast_move", "paper")
+        if how == "all" or (how == "paper" and self._mode(gw, now)[0] == "paper"):
+            return {"fast": True}
+        return {}
 
     # ---------- the ledger ----------
     def _rows(self, where="", args=()):
@@ -755,6 +776,7 @@ class RadarTrade:
         gw = self._gw()
         if gw is None or not hasattr(gw, "radar_book"):
             return
+        self._late(gw, now)
         _, acc, _ = self._mode(gw, now)
         if acc is None:
             return
@@ -779,6 +801,53 @@ class RadarTrade:
                     log.warning("Radar trade: %s: order %s left after the trade closed, cancelled: %s", sym, g["id"], ok)
             except Exception as e:
                 log.warning("Radar trade: leftovers %s: %s", sym, e)
+
+    def _late(self, gw, now):
+        """(1.604, O1) A move done on IBKR's echo and refused after it: said on the trade (an event, its stop and target
+        read again from IBKR's own legs) and in a red toast."""
+        try:
+            got = gw.take_late_refused() if hasattr(gw, "take_late_refused") else []
+        except Exception:
+            got = []
+        for x in got:
+            sym = x["sym"]
+            self._resize_tried.pop(x["order"], None)  # (a resize refused: tried again at once, not in a minute)
+            book = None
+            try:
+                book = gw.radar_book(sym)
+                self._apply(sym, book, now)  # (the chaos review: the fills first, a stop that fired is no alarm)
+            except Exception as e:
+                log.warning("Radar trade: late answer %s: %s", sym, e)
+            row = self.open_row(sym)
+            if x.get("gone"):
+                # (cancelled: by its OCA sibling's fill (the trade closed: nothing to say) or by the change itself)
+                legs = self._legs(row, (book or {}).get("legs") or [], self._quote(sym)) if row else {}
+                if not row or legs.get("stop"):
+                    continue
+                msg = "IBKR ביטלה את הסטופ אחרי השינוי: הפוזיציה פתוחה בלי סטופ באינטראקטיב! לבדוק עכשיו"
+            else:
+                msg = f"IBKR דחתה מאוחר את השינוי ({x.get('why') or 'בלי הסבר'}): ההוראה נשארה כמו שהייתה"
+            if row:
+                self._event(row, "move_gone_late" if x.get("gone") else "move_refused_late", order=x["order"],
+                            code=x.get("code"), why=x.get("why"))
+                try:
+                    legs = self._legs(row, (book or gw.radar_book(sym)).get("legs") or [], self._quote(sym))
+                    f = {}
+                    if legs.get("stop"):
+                        f.update({"stop_px": legs["stop"]["price"]}, **({"stop_pct": legs["stop"]["pct"]}
+                                                                        if legs["stop"]["kind"] == "trail" else {}))
+                    if legs.get("tp"):
+                        f["tp_px"] = legs["tp"]["price"]
+                    if f:
+                        self._update(row["id"], **f)
+                except Exception as e:
+                    log.warning("Radar trade: late refusal %s: %s", sym, e)
+            log.warning("Radar trade: %s: %s", sym, msg)
+            if self.on_alert:
+                try:
+                    self.on_alert(sym, msg)
+                except Exception:
+                    pass
 
     # ---------- the owner's buttons ----------
     def _begin(self, sym, what):
@@ -1017,7 +1086,8 @@ class RadarTrade:
             T.at("ready")
             T.before()
             try:
-                r = gw.radar_add(sym, action, qty, limit, row["qty"], fix, **({"wait": float(wait)} if wait is not None else {}))
+                r = gw.radar_add(sym, action, qty, limit, row["qty"], fix, **({"wait": float(wait)} if wait is not None else {}),
+                                 **self._fast(gw, now))
             except (ibkr.OrderRefused, ibkr.NotSent) as e:
                 raise ValueError(str(e))
             except Exception as e:
@@ -1141,12 +1211,12 @@ class RadarTrade:
                     pct, start = trail_from_drag(row["side"], q["last"], price)
                     if q.get("bid") and q.get("ask") and q["last"] * pct / 100 <= q["ask"] - q["bid"]:
                         raise ValueError(f"סטופ נגרר של {pct}% קרוב מהמרווח בין ה-Bid ל-Ask")
-                    r = gw.radar_modify(sym, g["id"], trailingPercent=pct, trailStopPrice=start)
+                    r = gw.radar_modify(sym, g["id"], trailingPercent=pct, trailStopPrice=start, **self._fast(gw, now))
                     out = {"price": start, "pct": pct}
                     fields = {"stop_pct": pct, "stop_px": start}
                 else:
                     p = check_stop(row["side"], price, q["last"], q["bid"], q["ask"])
-                    r = gw.radar_modify(sym, g["id"], auxPrice=p)
+                    r = gw.radar_modify(sym, g["id"], auxPrice=p, **self._fast(gw, now))
                     out = {"price": p, "pct": None}
                     fields = {"stop_px": p}
             elif leg == "tp":
@@ -1154,7 +1224,7 @@ class RadarTrade:
                 if not g:
                     raise ValueError("אין טייק פרופיט פעיל")
                 p = check_tp(row["side"], price, q["last"], q["bid"], q["ask"])
-                r = gw.radar_modify(sym, g["id"], lmtPrice=p)
+                r = gw.radar_modify(sym, g["id"], lmtPrice=p, **self._fast(gw, now))
                 out = {"price": p, "pct": None}
                 fields = {"tp_px": p}
             else:
@@ -1231,11 +1301,11 @@ class RadarTrade:
                 pct = round(abs(live - price) / live * 100, 2)
                 if not STOP_MIN <= pct <= STOP_MAX:
                     raise ValueError(f"סטופ נגרר של {pct:g}% מחוץ לגבולות ({STOP_MIN:g}%-{STOP_MAX:g}%)")
-                r = gw.radar_modify(sym, g["id"], trailingPercent=pct, trailStopPrice=price)
+                r = gw.radar_modify(sym, g["id"], trailingPercent=pct, trailStopPrice=price, **self._fast(gw, now))
                 out, fields = {"price": price, "pct": pct}, {"stop_pct": pct, "stop_px": price}
             else:
                 p = check_stop(row["side"], price, q["last"], q["bid"], q["ask"])
-                r = gw.radar_modify(sym, g["id"], auxPrice=p)
+                r = gw.radar_modify(sym, g["id"], auxPrice=p, **self._fast(gw, now))
                 out, fields = {"price": p, "pct": None}, {"stop_px": p}
             self._event(row, "move_stop", ok=r.get("ok"), why=r.get("why"), last=q.get("last"), floor=f["mark"], **out)
             if not r.get("ok"):

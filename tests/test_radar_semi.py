@@ -18,9 +18,9 @@ class Gw(TP.RadarTradeTest.Gw):
         self.waits = getattr(self, "waits", []) + [("enter", wait)]
         return super().radar_enter(*a)
 
-    def radar_add(self, *a, wait=None):
+    def radar_add(self, *a, wait=None, **kw):
         self.waits = getattr(self, "waits", []) + [("add", wait)]
-        return super().radar_add(*a)
+        return super().radar_add(*a, **kw)
 
 
 class RadarSemiTest(unittest.TestCase):
@@ -577,6 +577,7 @@ class RadarSemiTest(unittest.TestCase):
         self._step(rd, gw, 5)
         live = S.view(gw.now)["day_live"]
         self.assertNotEqual(live, 0.0)
+        self.assertEqual(S.trade.on_alert, S._alert)  # (1.604: a move IBKR refused late, a red toast)
         S.set_mode("SIM")  # (what a restart does)
         v = S.view(gw.now)
         self.assertEqual((v["mode"], v["day_live"], v["day_sim"], v["day_pnl"]), ("SIM", live, 0.0, 0.0))

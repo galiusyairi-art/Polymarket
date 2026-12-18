@@ -6539,6 +6539,8 @@ function rtPanel() {
         <span class="lbl">תקרה להוראה $</span><input class="rt-num" id="rt-cap" type="number" min="100" step="500">
         <label><input type="checkbox" id="rt-confirm"> אישור לפני שליחה</label>
         <label><input type="checkbox" id="rt-on"> מצב מסחר פעיל</label>
+        <label title="הזזת סטופ / TP מסתיימת ברגע ש-IBKR מאשרת את המחיר החדש, במקום 3 שניות של שקט (שומר ברקע: דחייה מאוחרת = טוסט אדום)">הזזת סטופ מהירה
+          <select id="rt-fast"><option value="paper">רק ב-PAPER</option><option value="all">תמיד (גם LIVE)</option><option value="off">כבויה</option></select></label>
         <button class="rt-small" id="rt-save">שמירה</button></div></details>`);
   rtState(true);
 }
@@ -6568,6 +6570,7 @@ function rtState(init) {
   if (tpx) tpx.textContent = live && rdPref.tpPct ? `לונג ≈ ${rdUsd(live * (1 + rdPref.tpPct / 100), 2)} · שורט ≈ ${rdUsd(live * (1 - rdPref.tpPct / 100), 2)}` : "";
   if (init || !$("rt-unit").matches(":focus")) { const u = $("rt-unit"), cp = $("rt-cap"); if (u && S.unit && document.activeElement !== u) u.value = S.unit; if (cp && S.cap && document.activeElement !== cp) cp.value = S.cap; }
   if ($("rt-confirm") && S.confirm != null) $("rt-confirm").checked = !!S.confirm;
+  if ($("rt-fast") && S.fast_move && document.activeElement !== $("rt-fast")) $("rt-fast").value = S.fast_move;  // (1.604, O1)
   if ($("rt-on") && S.on != null) $("rt-on").checked = !!S.on;
   // (why nothing may be sent, or the price check that passed)
   const why = $("rt-why"), p = d.parity || {};
@@ -6696,7 +6699,15 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.rtTp !== undefined) { rdPref.tpPct = +t.dataset.rtTp || 0; rdSave(); rtState(); return; }
   if (t.dataset.rtGo) { rtSend(t.dataset.rtGo); return; }
   if (t.id === "rt-save") {
-    const r = await rdPost("/api/atlas/radar/trade/settings", { unit: +$("rt-unit").value, cap: +$("rt-cap").value, confirm: $("rt-confirm").checked, on: $("rt-on").checked });
+    // (1.604, O1: the fast stop move on LIVE money only with the owner's explicit yes)
+    const fm = $("rt-fast") ? $("rt-fast").value : null, was = ((RD.tstate || {}).settings || {}).fast_move;
+    let fc = false;
+    if (fm === "all" && was !== "all") {
+      fc = confirm("הזזת סטופ מהירה גם ב-LIVE (כסף אמיתי): הזזה תיגמר ברגע ש-IBKR מאשרת את המחיר החדש, במקום 3 שניות. דחייה מאוחרת תקפוץ כטוסט אדום. להפעיל?");
+      if (!fc) { $("rt-fast").value = was || "paper"; return; }
+    }
+    const r = await rdPost("/api/atlas/radar/trade/settings", { unit: +$("rt-unit").value, cap: +$("rt-cap").value, confirm: $("rt-confirm").checked, on: $("rt-on").checked,
+      ...(fm ? { fast_move: fm, fast_confirm: fc } : {}) });
     if (r.ok) { if (RD.tstate) RD.tstate.settings = r.data; toast("✓ נשמר"); rtState(true); } else toast("❌ " + r.error, "bad");
     return;
   }

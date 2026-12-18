@@ -25994,7 +25994,8 @@ class RadarTradeTest(unittest.TestCase):
                     "filled": float(qty) if self.fill_entries else 0.0, "avg": fill, "status": "Filled", "confirmed": True,
                     "note": "", "warn": None}
 
-        def radar_add(self, sym, action, qty, limit, position, legs):
+        def radar_add(self, sym, action, qty, limit, position, legs, fast=False):
+            self.fast = getattr(self, "fast", []) + [("add", fast)]
             oid = self._id()
             self.calls.append(("add", action, qty, position + qty))
             self.add_legs = dict(legs)
@@ -26015,7 +26016,8 @@ class RadarTradeTest(unittest.TestCase):
             return {"id": oid, "filled": float(qty), "avg": self.bid, "cancelled": ids, "left": [], "status": "Filled",
                     "confirmed": True, "note": ""}
 
-        def radar_modify(self, sym, order_id, seconds=3.0, **fields):
+        def radar_modify(self, sym, order_id, seconds=3.0, fast=False, **fields):
+            self.fast = getattr(self, "fast", []) + [("modify", fast)]
             self.calls.append(("modify", order_id, fields))
             for g in self.legs.get(sym, []):
                 if g["id"] == order_id:
@@ -26508,6 +26510,57 @@ class RadarTradeTest(unittest.TestCase):
         self.assertEqual((done["status"], done["qty"], done["exit_qty"]), ("closed", 0, 59))
         self.assertAlmostEqual(done["pnl"], round((101.0 - (100.02 * 49 + 100.02 * 10) / 59) * 59, 2))
         self.assertIsNone(T.holds("PLTR"))
+
+    def test_204_a_fast_move_only_on_paper_until_the_owner_says_and_a_late_refusal_said(self):
+        """(1.604, O1: "הזזת סטופ מהירה", PAPER first) fast_move "paper" (the default): fast on a paper account only;
+        "all" after the owner's OK; "off". A refusal IBKR sent after its echo: an event, the stop read again, a toast."""
+        def moved(mode, acct, how=None):
+            a, rd, T, gw = self._make(mode=mode, acct=acct)
+            if how:
+                T.set(fast_move=how, fast_confirm=True)
+            rd.follow()
+            T.enter("PLTR", "long", {"mode": "usd", "value": 5000}, "static", 2, None)
+            T.move("PLTR", "stop", 98.5)
+            T.add("PLTR", {"mode": "qty", "value": 10})
+            return gw.fast, (a, rd, T, gw)
+        self.assertEqual(moved("paper", ("DU1234567",))[0], [("modify", True), ("add", True)])
+        self.assertEqual(moved("live", ("U1234567",))[0], [("modify", False), ("add", False)])
+        self.assertEqual(moved("live", ("U1234567",), "all")[0], [("modify", True), ("add", True)])
+        self.assertEqual(moved("paper", ("DU1234567",), "off")[0], [("modify", False), ("add", False)])
+        a, rd, T, gw = self._make()
+        self.assertEqual(T.settings()["fast_move"], "paper")
+        with self.assertRaises(ValueError):
+            T.set(fast_move="fast")
+        with self.assertRaisesRegex(ValueError, "אישור"):  # (LIVE money: only with the owner's explicit yes)
+            T.set(fast_move="all")
+        self.assertEqual(T.settings()["fast_move"], "paper")
+        # (a late refusal: said on the trade, the stop as IBKR still holds it, a red toast)
+        _, (a, rd, T, gw) = moved("paper", ("DU1234567",))
+        stop = T.open_row("PLTR")["ids"]["stop"]
+        next(g for g in gw.legs["PLTR"] if g["id"] == stop)["aux"] = 98.0  # (IBKR kept the old price)
+        alerts = []
+        T.on_alert = lambda sym, why: alerts.append((sym, why))
+        gw.take_late_refused = lambda: [{"sym": "PLTR", "order": stop, "code": 201, "why": "rejected", "at": gw.now}]
+        gw.now += 10
+        T.tick(gw.now)
+        row = T.open_row("PLTR")
+        self.assertEqual(row["events"][-1]["kind"], "move_refused_late")
+        self.assertEqual(row["stop_px"], 98.0)
+        self.assertEqual([x[0] for x in alerts], ["PLTR"])
+        self.assertIn("דחתה מאוחר", alerts[0][1])
+        # (cancelled after a change: no alarm while IBKR still holds a stop; an alarm when the position has none)
+        gw.take_late_refused = lambda: [{"sym": "PLTR", "order": stop, "code": 202, "why": "x", "gone": True, "at": gw.now}]
+        gw.now += 10
+        T.tick(gw.now)
+        self.assertEqual(len(alerts), 1)
+        for g in gw.legs["PLTR"]:
+            if g["id"] == stop:
+                g["status"] = "Cancelled"
+        gw.now += 10
+        T.tick(gw.now)
+        self.assertEqual(len(alerts), 2)
+        self.assertIn("בלי סטופ", alerts[1][1])
+        self.assertEqual(T.open_row("PLTR")["events"][-1]["kind"], "move_gone_late")
 
     def test_202_the_trades_history_one_line_each(self):
         """(1.602, the owner: "היסטוריית עסקאות: שם המניה, רווח הפסד בדולרים ובאחוזים, מחיר כניסה, מחיר ממוצע, זמן כניסה,
@@ -27042,8 +27095,103 @@ class RadarTradeTest(unittest.TestCase):
         g._hook_echo(N(wrapper=w))  # (once only)
         w.openOrder(5, None, N(clientId=9, orderId=5, ocaGroup="123", ocaType=1, parentId=4, whatIf=False), None)
         w.openOrder(6, None, N(clientId=9, orderId=6, ocaGroup="", ocaType=0, parentId=0, whatIf=True), None)
-        self.assertEqual(g._echo, {(9, 5): {"ocaGroup": "123", "ocaType": 1, "parentId": 4}})
+        self.assertEqual({k: g._echo[(9, 5)][k] for k in ("ocaGroup", "ocaType", "parentId")}, {"ocaGroup": "123", "ocaType": 1, "parentId": 4})
+        self.assertEqual(list(g._echo), [(9, 5)])
         self.assertEqual(len(heard), 2)  # (ib_async hears it all as before)
+
+    def _echoing(self, ib, g, echo=None):
+        """(1.604) IBKR's echo of a change, heard on the first wait after it was sent (echo(o) -> the order echoed)."""
+        import copy
+        from types import SimpleNamespace as N
+        ib.wrapper = N(openOrder=lambda *a: None)
+        g._hook_echo(ib)
+        g.ib = ib
+        ib.sleeps, pending, orig = [], [], ib.placeOrder
+
+        def place(c, o):
+            n = len(ib.modified)
+            t = orig(c, o)
+            if len(ib.modified) > n and not ib.refuse_modify:  # (refused: no echo of the new values)
+                pending.append(echo(copy.copy(t.order)) if echo else copy.copy(t.order))
+            return t
+
+        def sleep(sec):
+            ib.sleeps.append(sec)
+            while pending:
+                o = pending.pop(0)
+                ib.wrapper.openOrder(o.orderId, None, o, N(status="Submitted"))
+        ib.placeOrder, ib.sleep = place, sleep
+
+    def test_204_a_fast_move_is_done_on_ibkrs_echo_and_a_late_refusal_is_said(self):
+        """(1.604, O1, the owner's choice "הזזת סטופ מהירה", PAPER first) A change is done the moment IBKR echoes it back
+        holding what was sent; the rest of the 3 s watched; no echo: the 3 s as before; refused: said as before."""
+        from polybot.ibkr import POLL
+        ib = self.IB()
+        g = self._gw(ib)
+        self._echoing(ib, g)
+        r = g.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, 103.0)
+        ib.sleeps.clear()
+        self.assertEqual(g.radar_modify("PLTR", r["stop"], fast=True, auxPrice=97.5), {"ok": True, "why": ""})
+        self.assertEqual(ib.sleeps, [POLL])  # (one look: done on the echo, not after 3 s)
+        self.assertEqual([x["order"] for x in g._watching], [r["stop"]])
+        self.assertTrue(g.radar_modify("PLTR", r["target"], fast=True, lmtPrice=104.0)["ok"])
+        g._check_watch()
+        self.assertEqual(g.take_late_refused(), [])
+        # (IBKR refuses it after its echo: kept for the trade, said once)
+        t = next(t for t in ib._trades if t.order.orderId == r["stop"])
+        t.log.append(ib.N(errorCode=201, message="Order rejected - reason: late"))
+        g._check_watch()
+        late = g.take_late_refused()
+        self.assertEqual([(x["sym"], x["order"], x["code"]) for x in late], [("PLTR", r["stop"], 201)])
+        self.assertEqual(g.take_late_refused(), [])
+        self.assertEqual([x["order"] for x in g._watching], [r["target"]])
+        # (cancelled after the change, 202: said as "gone"; the trade decides, after a reconcile, if it's an alarm)
+        tt = next(t for t in ib._trades if t.order.orderId == r["target"])
+        tt.log.append(ib.N(errorCode=202, message="Order Canceled - reason:"))
+        g._check_watch()
+        self.assertEqual([(x["order"], x["gone"]) for x in g.take_late_refused()], [(r["target"], True)])
+        # (the chaos review: a second change of the stock waits out the one still watched; a close lets the watch go)
+        self.assertTrue(g.radar_modify("PLTR", r["stop"], fast=True, auxPrice=97.2)["ok"])
+        ib.sleeps.clear()
+        self.assertTrue(g.radar_modify("PLTR", r["stop"], fast=True, auxPrice=97.1)["ok"])
+        self.assertGreater(len(ib.sleeps), 10)  # (the first still watched: waited out)
+        g._unwatch("PLTR")
+        self.assertEqual(g._watching, [])
+        # (an echo of an order no longer resting is no change done)
+        self.assertFalse(g._echo_matches(ib.N(totalQuantity=27, ocaGroup="", orderType="STP", auxPrice=97.0),
+                                         {"totalQuantity": 27, "auxPrice": 97.0, "status": "Cancelled"}))
+        self.assertTrue(g._echo_matches(ib.N(totalQuantity=27, ocaGroup="", orderType="STP", auxPrice=97.0),
+                                        {"totalQuantity": 27, "auxPrice": 97.0, "status": "PreSubmitted"}))
+        # (an echo still holding the old price: never taken for the change; the 3 s of silence as before)
+        ib2 = self.IB()
+        g2 = self._gw(ib2)
+        self._echoing(ib2, g2, echo=lambda o: setattr(o, "auxPrice", 98.0) or o)
+        r2 = g2.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib2.sleeps.clear()
+        self.assertTrue(g2.radar_modify("PLTR", r2["stop"], fast=True, auxPrice=97.5)["ok"])
+        self.assertEqual(len(ib2.sleeps), int(3.0 / POLL))
+        # (refused: said at once, as before)
+        ib2.refuse_modify = True
+        ib2.sleeps.clear()
+        out = g2.radar_modify("PLTR", r2["stop"], fast=True, auxPrice=97.4)
+        self.assertFalse(out["ok"])
+        self.assertEqual(ib2.sleeps, [POLL])
+        # (not fast: the 3 s as before, whatever IBKR echoed)
+        ib2.refuse_modify = False
+        for x in ib2._trades:
+            x.orderStatus.status = "Submitted" if x.order.orderId == r2["stop"] else x.orderStatus.status
+        ib3 = self.IB()
+        g3 = self._gw(ib3)
+        self._echoing(ib3, g3)
+        r3 = g3.radar_enter("PLTR", "BUY", 27, 100.3, "static", 2.0, 98.0, None)
+        ib3.sleeps.clear()
+        self.assertTrue(g3.radar_modify("PLTR", r3["stop"], auxPrice=97.5)["ok"])
+        self.assertEqual(ib3.sleeps, [0.5] * 6)
+        # (a trailing stop: its percent is what IBKR must echo)
+        r4 = g3.radar_enter("NVDA", "BUY", 10, 100.3, "trail", 2.0, 98.0, None)
+        ib3.sleeps.clear()
+        self.assertTrue(g3.radar_modify("NVDA", r4["stop"], fast=True, trailingPercent=1.5, trailStopPrice=98.5)["ok"])
+        self.assertEqual(ib3.sleeps, [POLL])
 
     def test_an_entry_partly_filled_and_a_stop_refused_after_the_fill(self):
         ib = self.IB()

@@ -27,6 +27,7 @@ log = logging.getLogger("polybot")
 # (?view=perf): which call waited, behind which one, and for how long. Nothing else changes.
 # (1.599, S7 of the speed team: the connection's thread idle: waits this long for a call, then lets the library read the
 #  socket this long; was 0.5 + 0.2 s: a call waited up to 0.2 s to start and IBKR's messages up to 0.5 s to be read)
+_LATE_LOCK = threading.Lock()  # (1.604, O1: the late refusals, written on the connection's thread, read by the radar's)
 IDLE_WAIT = 0.03
 IDLE_READ = 0.02
 POLL = 0.05  # (1.599, S6 of the speed team: the seconds between two looks at an order's state while waiting for it)
@@ -395,6 +396,7 @@ class IbGateway:
                 try:
                     if self.ib.isConnected():
                         self.ib.sleep(IDLE_READ)  # (lets the library take in what IBKR sent: fills, order states)
+                    self._check_watch()  # (1.604, O1: a change done on its echo, still watched)
                 except Exception:
                     pass
                 continue
@@ -417,6 +419,10 @@ class IbGateway:
             box["t1"] = time.perf_counter()
             self._running = None
             box["done"].set()
+            try:
+                self._check_watch()  # (1.604: also between calls, never starved by a busy queue)
+            except Exception:
+                pass
 
     def call(self, fn, timeout=40, queued=None):
         """fn(ib) run on the connection's own thread, its answer. queued (1.570, the radar's orders): the seconds it may
@@ -1441,9 +1447,17 @@ class IbGateway:
         def openOrder(orderId, contract, order, orderState, _orig=orig):
             try:
                 if not getattr(order, "whatIf", False):
+                    # (1.604, O1: also the prices and the size IBKR now holds, and the echo's number: a change is done
+                    #  the moment IBKR echoes it back with what was sent)
+                    self._echo_n = getattr(self, "_echo_n", 0) + 1
                     self._echo[(getattr(order, "clientId", None), getattr(order, "orderId", None) or orderId)] = {
                         "ocaGroup": getattr(order, "ocaGroup", "") or "", "ocaType": getattr(order, "ocaType", 0) or 0,
-                        "parentId": getattr(order, "parentId", 0) or 0}
+                        "parentId": getattr(order, "parentId", 0) or 0, "seq": self._echo_n,
+                        "orderType": getattr(order, "orderType", "") or "",
+                        "auxPrice": getattr(order, "auxPrice", None), "lmtPrice": getattr(order, "lmtPrice", None),
+                        "trailingPercent": getattr(order, "trailingPercent", None),
+                        "totalQuantity": getattr(order, "totalQuantity", None),
+                        "status": getattr(orderState, "status", "") or ""}
             except Exception:
                 pass
             return _orig(orderId, contract, order, orderState)
@@ -1476,7 +1490,7 @@ class IbGateway:
                 return got["ocaGroup"], got.get("ocaType") or 2
         return fallback, 2
 
-    def _radar_modify_in(self, ib, symbol, order_id, seconds, fields):
+    def _radar_modify_in(self, ib, symbol, order_id, seconds, fields, fast=False):
         """(ib's thread) One of this connection's own radar orders changed, then IBKR's answer: (True, "") or (False, why).
         Sent with transmit on (a bracket's stop was built with it off: a change sent so would wait at the gateway, never
         reaching IBKR); a trailing stop's a percent only, never a trailing amount beside it."""
@@ -1497,23 +1511,75 @@ class IbGateway:
         echo = self._ibkr_order(ib, order_id)
         if echo is not None:
             o.ocaGroup, o.ocaType, o.parentId = echo["ocaGroup"], echo["ocaType"], echo["parentId"]
-        ok, why, code = self._radar_send_change(ib, t, o, n0, seconds)
+        ok, why, code = self._radar_send_change(ib, t, o, n0, seconds, fast, symbol)
         if (not ok and code in (10326, 10327) and getattr(o, "parentId", 0)
                 and (getattr(t.orderStatus, "status", "") or "") in self.LIVE_ST):
             # (the entry filled long ago: the change sent once more without its parent, as IBKR asks of a child whose
             #  parent is done; refused again, the order rests as it was)
             o2 = copy.copy(o)
             o2.parentId = 0
-            ok, why, _ = self._radar_send_change(ib, t, o2, len(getattr(t, "log", None) or []), seconds)
+            ok, why, _ = self._radar_send_change(ib, t, o2, len(getattr(t, "log", None) or []), seconds, fast, symbol)
         return ok, why
 
-    def _radar_send_change(self, ib, t, o, n0, seconds):
-        """(ib's thread) A change sent and IBKR's answer: (ok, why, IBKR's error code or None)."""
+    @staticmethod
+    def _echo_matches(o, e):
+        """(1.604, O1) IBKR's echo holds exactly what was sent: the size, the OCA group, and the price that moved (a
+        stop's trigger, a limit's price, a trailing stop's percent; a trail's own stop price IBKR moves by itself)."""
+        def same(a, b, tol):
+            try:
+                return a is not None and b is not None and abs(float(a) - float(b)) <= tol
+            except (TypeError, ValueError):
+                return False
+        if not same(getattr(o, "totalQuantity", None), e.get("totalQuantity"), 1e-6):
+            return False
+        if (getattr(o, "ocaGroup", "") or "") and (getattr(o, "ocaGroup", "") or "") != (e.get("ocaGroup") or ""):
+            return False
+        kind = getattr(o, "orderType", "") or ""
+        if kind.startswith("TRAIL"):
+            return same(getattr(o, "trailingPercent", None), e.get("trailingPercent"), 1e-6)
+        if kind in ("STP", "STP LMT") and not same(getattr(o, "auxPrice", None), e.get("auxPrice"), 1e-6):
+            return False
+        if kind in ("LMT", "STP LMT") and not same(getattr(o, "lmtPrice", None), e.get("lmtPrice"), 1e-6):
+            return False
+        if (e.get("status") or "") not in ("PreSubmitted", "Submitted"):
+            return False  # (the chaos review: an echo of an order no longer resting is no change done)
+        return kind in ("STP", "STP LMT", "LMT")
+
+    @staticmethod
+    def _refusals(t, n0):
+        new = (getattr(t, "log", None) or [])[n0:]
+        return [e for e in new if getattr(e, "errorCode", 0) and not 2000 <= e.errorCode < 3000 and e.errorCode != 399]
+
+    def _radar_send_change(self, ib, t, o, n0, seconds, fast=False, symbol=None):
+        """(ib's thread) A change sent and IBKR's answer: (ok, why, IBKR's error code or None). fast (1.604, O1, the
+        owner's choice, PAPER first): done the moment IBKR echoes the order back holding exactly what was sent, the
+        rest of the `seconds` watched in the background (a late refusal kept in `late_refused`); no echo in time: the
+        `seconds` of silence as before."""
+        key = (self.client_id, getattr(o, "orderId", None))
+        # (the chaos review: one change of a stock's orders at IBKR at a time, so a late refusal is never read as the
+        #  next one's; the one still watched waited out first, at most its 3 s, as every change waited before)
+        for _ in range(int(seconds / POLL) + 1):
+            self._check_watch()
+            if not any(x["sym"] == symbol for x in (getattr(self, "_watching", None) or [])):
+                break
+            ib.sleep(POLL)
+        seq0 = ((getattr(self, "_echo", None) or {}).get(key) or {}).get("seq", 0)
         ib.placeOrder(t.contract, o)
-        for _ in range(int(seconds / 0.5)):
-            ib.sleep(0.5)
-            new = (getattr(t, "log", None) or [])[n0:]
-            bad = [e for e in new if getattr(e, "errorCode", 0) and not 2000 <= e.errorCode < 3000 and e.errorCode != 399]
+        if fast:
+            for _ in range(int(seconds / POLL)):
+                ib.sleep(POLL)
+                if self._refusals(t, n0) or (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
+                    break  # (refused: said below, as before)
+                e = (getattr(self, "_echo", None) or {}).get(key)
+                if e and e.get("seq", 0) > seq0 and self._echo_matches(o, e):
+                    self._watch_change(t, n0, seconds, symbol, key[1])
+                    return True, "", None
+            else:
+                return True, "", None  # (the whole `seconds` silent: as before)
+        for _ in range(int(seconds / 0.5) if not fast else 1):
+            if not fast:
+                ib.sleep(0.5)
+            bad = self._refusals(t, n0)
             if bad or (getattr(t.orderStatus, "status", "") or "") in self.DEAD:
                 # (ib_async marks an order whose change was refused cancelled, though it still rests as it was: IBKR's
                 #  own list read again before anything is said of it)
@@ -1526,15 +1592,60 @@ class IbGateway:
                 return False, "אינטראקטיב לא אישרה את השינוי", None
         return True, "", None
 
-    def radar_modify(self, symbol, order_id, seconds=3.0, **fields):
+    def _watch_change(self, t, n0, seconds, symbol, order_id):
+        """(1.604, O1) A change IBKR echoed, watched for the rest of its `seconds` on the connection's own thread (its
+        idle loop): an error of IBKR's on it after the echo is a late refusal, kept in `late_refused` for the trade."""
+        w = [x for x in (getattr(self, "_watching", None) or []) if x["order"] != order_id]  # (a newer change supersedes)
+        self._watching = w + [{"t": t, "n0": n0, "until": time.time() + seconds, "sym": symbol, "order": order_id}]
+
+    def _check_watch(self):
+        """(ib's thread, cheap) The changes still watched: a refusal said, the ones past their seconds let go."""
+        w = getattr(self, "_watching", None)
+        if not w:
+            return
+        keep, now = [], time.time()
+        for x in w:
+            # (202 or a dead status: cancelled, by its OCA sibling's fill or by the change itself: said as "gone", the
+            #  trade looks again at IBKR's legs and alerts only if its position is still open with no stop)
+            bad = self._refusals(x["t"], x["n0"])
+            dead = (getattr(x["t"].orderStatus, "status", "") or "") in self.DEAD
+            if bad or dead:
+                try:
+                    self.ib.reqOpenOrders()
+                except Exception:
+                    pass
+                with _LATE_LOCK:  # (taken by the radar's loop on its own thread)
+                    code = bad[-1].errorCode if bad else None
+                    self.late_refused = (getattr(self, "late_refused", None) or []) + [{
+                        "sym": x["sym"], "order": x["order"], "at": now, "code": code,
+                        "gone": code == 202 or (dead and not bad),
+                        "why": (getattr(bad[-1], "message", "") or f"Error {code}") if bad else "ההוראה בוטלה"}]
+                log.warning("IBKR: a change of order %s (%s) answered after its echo: %s", x["order"], x["sym"],
+                            bad[-1] if bad else "dead")
+            elif now < x["until"]:
+                keep.append(x)
+        self._watching = keep
+
+    def _unwatch(self, symbol):
+        """(ib's thread; the chaos review) A close or a cancel of the stock's orders: what follows is ours, never a late
+        refusal of the change watched."""
+        self._watching = [x for x in (getattr(self, "_watching", None) or []) if x["sym"] != symbol]
+
+    def take_late_refused(self):
+        """(1.604, O1) The late refusals since the last ask, taken (the trade's tick says them)."""
+        with _LATE_LOCK:
+            got, self.late_refused = list(getattr(self, "late_refused", None) or []), []
+        return got
+
+    def radar_modify(self, symbol, order_id, seconds=3.0, fast=False, **fields):
         """A resting radar order of this connection changed (a stop's auxPrice, a trailing stop's trailingPercent and
-        trailStopPrice, a take-profit's lmtPrice, the legs' totalQuantity): {"ok", "why"}."""
+        trailStopPrice, a take-profit's lmtPrice, the legs' totalQuantity): {"ok", "why"}. fast: see _radar_send_change."""
         def go(ib):
-            ok, why = self._radar_modify_in(ib, symbol, order_id, seconds, fields)
+            ok, why = self._radar_modify_in(ib, symbol, order_id, seconds, fields, fast)
             return {"ok": ok, "why": why}
         return self.call(go, timeout=20, queued=20)
 
-    def radar_add(self, symbol, action, qty, limit, position, legs, wait=8.0):
+    def radar_add(self, symbol, action, qty, limit, position, legs, wait=8.0, fast=False):
         """More shares in the radar's position: a marketable limit for the day the same way (what of it didn't fill in
         `wait` seconds cancelled), then, once shares came in, the position's own stop and take-profit (legs: {order id:
         extra fields, e.g. a trailing stop's starting price now}) resized to what they have filled plus the position now
@@ -1564,7 +1675,8 @@ class IbGateway:
                         continue
                     done = float(getattr(leg.orderStatus, "filled", 0) or 0)
                     ok, why = self._radar_modify_in(ib, symbol, leg.order.orderId, 3.0,
-                                                    dict(legs[leg.order.orderId] or {}, totalQuantity=done + position + filled))
+                                                    dict(legs[leg.order.orderId] or {}, totalQuantity=done + position + filled),
+                                                    fast)
                     (resized.append(leg.order.orderId) if ok else failed.append((leg.order.orderId, why)))
             return {"id": o.orderId, "filled": filled, "avg": avg, "resized": resized, "failed": failed, **got}
         return self.call(go, timeout=60, queued=20)
@@ -1585,6 +1697,7 @@ class IbGateway:
 
         def go(ib):
             from ib_async import MarketOrder, Stock, util
+            self._unwatch(symbol)
             step("start")
             c = Stock(ib_sym(symbol), "SMART", "USD")
             ib.qualifyContracts(c)
@@ -1741,6 +1854,7 @@ class IbGateway:
     def radar_cancel(self, symbol, order_id):
         """One of this connection's own radar orders cancelled, confirmed: True when IBKR took the cancel."""
         def go(ib):
+            self._unwatch(symbol)
             t = next((t for t in self._radar_own(ib, symbol) if t.order.orderId == order_id), None)
             if t is None:
                 return False
