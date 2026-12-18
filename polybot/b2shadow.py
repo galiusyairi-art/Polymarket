@@ -1,4 +1,4 @@
-"""1.590, the owner's yes (16.12.2026: "כן, תבנה את כרטיס הצל של B2 אחרי 18.12"), in the form the team approved
+"""1.591, the owner's yes (16.12.2026: "כן, תבנה את כרטיס הצל של B2 אחרי 18.12"), in the form the team approved
 (BUILD-REDUCED, a statistician and a chaos reviewer): the Atlas Quant Discovery's B2 (30-minute noise area + VWAP
 momentum, Zarattini/Aziz/Barbon 2024) on MNQ, in the SHADOW. Never an order: nothing here can place, change or cancel
 one. It reads only the radar's black box's own data (discovery.py: MNQ's and QQQ's regular-session 1-minute bars,

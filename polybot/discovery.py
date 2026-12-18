@@ -819,7 +819,7 @@ class Discovery:
             self.broken = f"{type(e).__name__}: {e}"[:200]
             log.exception("Discovery: start")
         self.b2 = None
-        try:  # (1.590: the B2 shadow card, b2shadow.py: its own failure never the black box's)
+        try:  # (1.591: the B2 shadow card, b2shadow.py: its own failure never the black box's)
             from .b2shadow import B2Shadow
             self.b2 = B2Shadow(self)
         except Exception:

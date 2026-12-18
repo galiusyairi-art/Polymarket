@@ -1,4 +1,4 @@
-"""(1.590) The B2 shadow card (polybot/b2shadow.py): the engine is the research's b2_run (a port of it here, written from
+"""(1.591) The B2 shadow card (polybot/b2shadow.py): the engine is the research's b2_run (a port of it here, written from
 research_quant_b.py's build_grid / prepare / sigma / b2_run, checked on many synthetic sessions with an early close),
 causal (a decision uses only minutes closed), replayed after a restart without a decision changing, the 30-minute
 history giving the same sigma as the minutes, a roll waited out, the rules set before the data, and never an order."""

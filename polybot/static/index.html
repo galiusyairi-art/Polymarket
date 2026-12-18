@@ -5921,7 +5921,7 @@ async function dcLoad() {
       <p class="small">פתוחות/ממתינות: ${(h.open || []).length} · לא מולאו: ${s.unfilled || 0}${Object.keys(h.stopped || {}).length ? " · נעצרו: " + esc(JSON.stringify(h.stopped)) : ""}</p>${dcB2(s.b2)}`);
   } catch (e) { setHtml(box, "אין תשובה מהשרת"); }
 }
-// (1.590) the B2 shadow card (b2shadow.py): execution and parity on MNQ, the rules set before the data; never an order
+// (1.591) the B2 shadow card (b2shadow.py): execution and parity on MNQ, the rules set before the data; never an order
 function dcB2(b) {
   if (!b) return "";
   if (b.error && b.sessions == null) return `<h4>B2 (MNQ, צל)</h4><p class="small neg">${esc(b.error)}</p>`;
