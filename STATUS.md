@@ -4,6 +4,16 @@ Last updated 18.12.2026, at version 1.591. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.591 also: FairBot settles again (a bug found at the 18.12 review; the freeze ended with it, the team's "do now")
+- settle() / _settled_value() asked Gamma /markets?condition_ids= without closed=true: Gamma answers open markets only,
+  so a resolved market came back empty and nothing settled (3 positions 39-63 h past expiry, +$68.82 uncounted, marked
+  at cost; ~$94 of phantom BTC short in the exposure caps). Now closed=true, each price by its token (clobTokenIds), a
+  50-50 only 48 h after closing, a dispute waits, the archived runs settle into their own record, one mail at 48 h.
+  The +$68.82 lands as the day's paper P&L once deployed. Corrected, the freeze run is about -10% (not -21.8%).
+- Open (not in 1.591): Polymarket retired the Data API v1 (/trades answers 410): FairBot's paper has had no prints
+  (fills from book crosses only; a sale waiting in the queue can't fill); wallets.py reads it too. The fix (v2) goes with
+  the FairBot upgrades, which wait on the owner's two decisions (one run or two; the exit ladder's stage D).
+
 ## FairBot: the owner's decisions of 11.12 and the 7-day review of 18.12
 - 11.12 (a): 1.554 stayed frozen until 18.12 although the bucket check after its deploy failed; the markouts decide
   whether the near-the-money gap is a real Polymarket mispricing or Deribit's Q-vs-P put risk premium. (b) No 1.555:
