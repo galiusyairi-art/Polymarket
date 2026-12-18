@@ -5679,10 +5679,10 @@ function saRender(v) {
   if (ae !== $("sa-sides")) $("sa-sides").value = saSides(S);
   document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
   document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
-  // (1.602: both days, LIVE's first: after a restart the robot is on SIM and the real money's day was hidden)
-  const saDay = (lbl, x) => `${lbl} <b class="${(x || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(x)}</b>`;
-  const dl = v.day_live != null ? v.day_live : (live ? v.day_pnl : 0), ds = v.day_sim != null ? v.day_sim : (live ? 0 : v.day_pnl);
-  const days = [(live || dl) ? saDay("LIVE", dl) : "", (!live || ds) ? saDay("SIM", ds) : ""].filter(Boolean).join(" · ");
+  // (1.602, the owner: "תראה רק את הרווח שעשיתי בחי. תמיד. לא צריך לראות את מה שעשיתי בסימולציה") the real money's
+  //  day only, whatever the mode (after a restart the robot is on SIM and the bar showed the shadow's day)
+  const dl = v.day_live != null ? v.day_live : (live ? v.day_pnl : 0);
+  const days = `<b class="${(dl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(dl)}</b>`;
   rdHist(false);  // (1.602: the history tab, every 10 s while it's open)
   $("sa-day").innerHTML = `היום: ${days}${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
   setHtml($("sa-skips"), (v.skips || []).slice(0, 3).map((x) => `${esc(x.sym)}: ${esc(x.why)}`).join(" · "));
