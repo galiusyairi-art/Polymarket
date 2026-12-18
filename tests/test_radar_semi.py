@@ -588,6 +588,258 @@ class RadarSemiTest(unittest.TestCase):
         self.assertFalse([c for c in gw.calls if c[0] == "enter"])
         self.assertTrue(any("בוטלה לפני השליחה" in x[2] for x in S.skips))
 
+    # ---------- 1.593: shorts on a ceiling (the owner 18.12.2026) ----------
+    def test_a_ceiling_enters_a_short_in_the_shadow_and_the_next_floor_closes_it(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        p = S._sim()["PLTR"]
+        self.assertEqual(p["side"], "short")
+        self.assertEqual(p["qty"], 40)  # (floor($4,000 / the bid 99.98): a short sale at the bid)
+        self.assertAlmostEqual(p["avg"], 99.98)
+        self.assertAlmostEqual(p["stop"], 100.6)  # (the ceiling 100.5 + its tol 0.1)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        # (a second ceiling while short: never a second entry)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 100.4)
+        self._step(rd, gw, 65)
+        self.assertEqual(S._sim()["PLTR"]["qty"], 40)
+        # (the next floor: bought back at the ask, the P&L a short's)
+        gw.bid, gw.ask = 98.98, 99.02
+        self._mark("PLTR", "floor", self._bar(gw, 0), 98.9)
+        self._step(rd, gw, 5)
+        self.assertNotIn("PLTR", S._sim())
+        ex = [r for r in S.ledger() if r["event"] == "exit"][-1]
+        self.assertEqual((ex["side"], ex["exit_reason"]), ("short", "floor"))
+        self.assertAlmostEqual(float(ex["pnl"]), round((99.98 - 99.02) * 40, 2))
+        self.assertNotIn("PLTR", S.armed)  # (single shot: disarmed; that floor never a long on the same mark)
+
+    def test_a_long_closed_by_a_ceiling_never_flips_into_a_short_on_the_same_mark(self):
+        a, rd, S, gw = self._make()
+        S.set(single_shot=False)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim()["PLTR"]["side"], "long")
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 100.5)
+        self._step(rd, gw, 65)
+        self.assertNotIn("PLTR", S._sim())  # (out of the long)
+        self._step(rd, gw, 5)
+        self.assertNotIn("PLTR", S._sim())  # (and not into a short on that ceiling: the 5 minutes' wait)
+        self.assertIn("PLTR", S.armed)
+
+    def test_shorts_off_a_ceiling_does_nothing(self):
+        a, rd, S, gw = self._make()
+        S.set(shorts=False)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+
+    def test_a_shadow_short_stopped_by_the_ask(self):
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        gw.bid, gw.ask = 100.62, 100.66
+        self._step(rd, gw, 1)
+        self.assertNotIn("PLTR", S._sim())
+        ex = [r for r in S.ledger() if r["event"] == "exit"][-1]
+        self.assertEqual(ex["exit_reason"], "stop")
+        self.assertAlmostEqual(float(ex["price"]), 100.66)  # (bought back at the ask, past the stop)
+        self.assertLess(float(ex["pnl"]), 0)
+
+    def test_the_short_stop_and_limit(self):
+        from polybot.radar_semi import short_limit, stop_of, limit_of
+        self.assertEqual(short_limit(100.0), 99.85)  # (bid - 0.15%)
+        self.assertEqual(short_limit(10.0), 9.97)  # (bid - 3c at least)
+        self.assertEqual(limit_of("SELL", 100.0, 100.04), 99.85)
+        self.assertEqual(limit_of("BUY", 100.0, 100.04), 100.19)
+        self.assertEqual(stop_of(100.5, 0.1, 100.0, "short"), (100.6, 0.6))
+        self.assertEqual(stop_of(100.05, 0.0, 100.0, "short")[0], 100.2)  # (held to 0.20% over the ask)
+        self.assertEqual(stop_of(110.0, 0.0, 100.0, "short")[0], 103.0)  # (held to 3%)
+        self.assertIsNone(stop_of(99.5, 0.1, 100.0, "short"))  # (the ask already over the ceiling + tol)
+
+    def test_a_live_short_on_a_ceiling_then_out_on_the_floor(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(len(enter), 1)
+        parent, st = enter[0][1], enter[0][2]
+        self.assertEqual(parent.action, "SELL")
+        self.assertAlmostEqual(parent.lmtPrice, 99.83)  # (the bid 99.98 - 0.15%)
+        self.assertEqual(st.orderType, "STP")
+        self.assertEqual(st.action, "BUY")
+        self.assertAlmostEqual(st.auxPrice, 100.6)  # (IBKR's own STP over the ceiling)
+        row = rd.trade.open_row("PLTR")
+        self.assertEqual(row["side"], "short")
+        v = [x for x in S.view()["positions"] if x["sym"] == "PLTR"][0]
+        self.assertEqual(v["side"], "short")
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.0)
+        self._step(rd, gw, 65)
+        close = [c for c in gw.calls if c[0] == "close"]
+        self.assertEqual(close[-1][1], "BUY")  # (bought back: never past zero)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+
+    def test_a_live_short_refused_when_ibkr_does_not_lend_it(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        gw.short_tick = 1.0
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertTrue(any("לא משאילה" in x[2] for x in S.skips))
+
+    def test_a_live_short_reads_the_price_again_after_ibkrs_lending_answer(self):
+        # (the chaos review: the stock bounced 0.3% during the wait: the stop over the ask before it would be under it now)
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        real = gw.shortable
+
+        def slow(sym):
+            gw.bid, gw.ask = 100.28, 100.32
+            rd.follow(gw.now)
+            return real(sym)
+        gw.shortable = slow
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.05, tol=0.05)
+        self._step(rd, gw, 5)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertTrue(any("מעל התקרה" in x[2] or "עבר את הסטופ" in x[2] for x in S.skips), S.skips)
+
+    def test_a_sim_short_only_when_ibkr_would_lend_it_as_live(self):
+        # (the chaos review: the shadow shorts only what LIVE could)
+        a, rd, S, gw = self._make()
+        gw.short_tick = 1.0
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("גם בצל" in x[2] for x in S.skips))
+
+    def test_a_sim_short_with_no_lending_answer_enters_nothing(self):
+        a, rd, S, gw = self._make()
+
+        def down(sym):
+            raise TimeoutError("no tick 236")
+        gw.shortable = down
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("אין עדיין תשובה" in x[2] for x in S.skips))
+
+    def test_the_ledger_migration_writes_a_whole_file_or_none(self):
+        from polybot import radar_semi as RS
+        a, rd, S, gw = self._make()
+        old = [c for c in RS.CSV_COLS if c != "side"]
+        with open(S.csv_path, "w", newline="", encoding="utf-8") as fh:
+            fh.write(",".join(old) + "\n" + ",".join("1" if c == "ts" else "" for c in old) + "\n")
+        S._write({"ts": 2, "side": "short"})
+        self.assertFalse(os.path.exists(S.csv_path + ".tmp"))
+        self.assertEqual([r["side"] for r in S.ledger()], ["long", "short"])
+
+    # ---------- 1.593: arming within 30 seconds after a mark still enters on it (the owner, 18.12.2026) ----------
+    def _mark_at(self, sym, side, ts, level, at, tol=0.1):
+        self._mark(sym, side, ts, level, tol)
+        self.extra[(sym, "1m")][-1]["at"] = at
+
+    def test_arming_20_seconds_after_a_floor_enters_on_it(self):
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 99.5, at=gw.now - 20)
+        r = S.arm("PLTR", True)
+        self.assertEqual(r["back"]["side"], "floor")
+        self.assertAlmostEqual(r["back"]["ago"], 20.0)
+        self._step(rd, gw, 1)  # (looked at, at once)
+        p = S._sim()["PLTR"]
+        self.assertEqual((p["qty"], p["side"]), (39, "long"))
+        self.assertAlmostEqual(p["stop"], 99.4)  # (the usual conditions: floor - tol)
+
+    def test_arming_40_seconds_after_a_floor_enters_nothing(self):
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 99.5, at=gw.now - 40)
+        self.assertNotIn("back", S.arm("PLTR", True))
+        self._step(rd, gw, 5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+
+    def test_a_ceiling_just_behind_is_a_short_only_when_shorts_are_on(self):
+        a, rd, S, gw = self._make()
+        S.set(shorts=False)
+        self._mark_at("PLTR", "ceiling", self._bar(gw, 1), 100.5, at=gw.now - 10)
+        self.assertNotIn("back", S.arm("PLTR", True))
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        S.arm("PLTR", False)
+        S.set(shorts=True)
+        self.assertEqual(S.arm("PLTR", True)["back"]["side"], "ceiling")
+        self._step(rd, gw, 1)
+        self.assertEqual(S._sim()["PLTR"]["side"], "short")
+
+    def test_a_mark_just_behind_is_no_trigger_past_fresh_of_the_arming(self):
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 99.5, at=gw.now - 5)
+        S.arm("PLTR", True)
+        S.last_look["PLTR"] = gw.now + 100  # (a stall: the first look only 20 seconds later)
+        gw.now += 20
+        S.last_look["PLTR"] = 0
+        self._step(rd, gw, 0)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("מלפני הסימון" in x[2] for x in S.skips))
+
+    def test_a_mark_just_behind_under_the_price_enters_nothing(self):
+        a, rd, S, gw = self._make()
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 100.5, at=gw.now - 10)  # (the price fell through it)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 1)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("מתחת לרצפה" in x[2] for x in S.skips))
+
+    def test_live_arming_just_after_a_floor_sends_the_usual_limit(self):
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        self._mark_at("PLTR", "floor", self._bar(gw, 1), 99.5, at=gw.now - 15)
+        S.arm("PLTR", True)
+        self._step(rd, gw, 1)
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(len(enter), 1)
+        self.assertEqual((enter[0][1].action, enter[0][1].orderType), ("BUY", "LMT"))
+        self.assertAlmostEqual(enter[0][1].lmtPrice, 100.17)
+        self.assertAlmostEqual(enter[0][2].auxPrice, 99.4)
+
+    def test_the_radar_stamps_when_a_mark_locked_never_later_than_its_bar_allows(self):
+        from polybot import radar as R
+        a, rd, S, gw = self._make()
+        bars = [[1000 + 60 * k, 1, 1, 1, 1, 1] for k in range(5)]
+        orig = R.fcd.detect
+        R.fcd.detect = lambda b, *x: [{"ts": 1060, "side": "floor", "level": 1, "i": 1}, {"ts": 1240, "side": "ceiling", "level": 1, "i": 4}]
+        try:
+            out = rd._lock("ZZ", "1m", "balanced", True, False, bars, True, now=1310)
+        finally:
+            R.fcd.detect = orig
+        at = {s["side"]: s["at"] for s in out}
+        self.assertEqual(at["floor"], 1060 + 60 + R.LOCK_GRACE)  # (history read late: its bar's lock time, never "now")
+        self.assertEqual(at["ceiling"], 1310)  # (locked at this read)
+
+
+    def test_an_old_ledger_gets_the_side_column(self):
+        a, rd, S, gw = self._make()
+        old = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset",
+               "floor_level", "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note")
+        with open(S.csv_path, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(old)
+            w.writerow(["1", "x", "SIM", "PLTR", "entry"] + [""] * 13)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        L = S.ledger()
+        self.assertEqual([r["side"] for r in L], ["long", "short"])
+
     def test_fairbot_untouched(self):
         # (FairBot's freeze (its sha pinned here) ended with the 18.12 review: the semi mode never reaches it)
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

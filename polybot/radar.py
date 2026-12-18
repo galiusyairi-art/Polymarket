@@ -556,7 +556,7 @@ class Radar:
         #  mark shows faint, as the forming bar's does)
         fin = max(own_last, now - 60 - LOCK_GRACE) if own_last else now
         n_final = sum(1 for b in bars if tf == "1d" or b[0] + TFS[tf] - 60 < fin)
-        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday)
+        sigs = self._lock(sym, tf, preset, spring, ext, bars[:n_final], intraday, now)
         pend = bars + ([forming] if forming else [])
         pre = [x for x in fcd.detect(pend, preset, spring, intraday) if x["i"] >= n_final] if len(pend) > n_final else []
         first_ts = bars[0][0] if bars else 0
@@ -575,9 +575,10 @@ class Radar:
                 "feed": {"badge": badge, "source": source, "history": hsrc, "age": None if age is None else round(age, 1),
                          "why": None if source == "ibkr" else (why if isinstance(why, str) else None), "session": state}}
 
-    def _lock(self, sym, tf, preset, spring, ext, bars, intraday):
+    def _lock(self, sym, tf, preset, spring, ext, bars, intraday, now=None):
         """The marks of these closed bars, as first found at each bar's close: a mark once shown stays (IBKR revising a
-        bar later cannot move or remove it), and no mark appears afterwards on a bar already judged."""
+        bar later cannot move or remove it), and no mark appears afterwards on a bar already judged. Each mark carries
+        "at": when it locked (no later than its bar's close + LOCK_GRACE: history read late is never "just now")."""
         key = (sym, tf, preset, bool(spring), ext)
         book = self._locked.get(key)
         if not bars:
@@ -587,7 +588,8 @@ class Radar:
         if bars[-1][0] > book["upto"]:
             for s in fcd.detect(bars, preset, spring, intraday):
                 if s["ts"] > book["upto"]:
-                    book["sigs"][(s["ts"], s["side"])] = s
+                    nominal = s["ts"] + TFS.get(tf, 60) + LOCK_GRACE
+                    book["sigs"][(s["ts"], s["side"])] = dict(s, at=nominal if now is None else min(now, nominal))
             book["upto"] = bars[-1][0]
         first = bars[0][0]
         for k in [k for k in book["sigs"] if k[0] < first]:

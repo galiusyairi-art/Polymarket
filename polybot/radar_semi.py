@@ -1,16 +1,19 @@
 """Semi-automatic trading in the radar (the owner & advisor's spec of 17.12.2026, to deploy 18.12.2026).
 
 The owner arms a stock (a checkbox by its chart); the bot then takes a long on the first floor (▲) that LOCKS on the
-trigger timeframe after the arming, its stop IBKR's own STP a little under that floor, and (Auto-Exit on Ceiling) closes
-on the first ceiling (▼) that locks after the entry. The owner adds and closes from the positions table.
+trigger timeframe after the arming, its stop IBKR's own STP a little under that floor, and (Auto-Exit) closes on the
+first ceiling (▼) that locks after the entry. (1.593, the owner 18.12.2026) With shorts on, a ceiling enters a short the
+same way, its stop a little over the ceiling, closed on the next floor; never a flip on one mark (the mark that closes a
+position is not an entry). The owner adds and closes from the positions table.
 
 Execution:
 - SIM (the default, and again after every restart): the same decisions, filled in the shadow on IBKR's live bid / ask
   (an entry or an add at the ask, a close at the bid, the stop when the bid reaches it). No order is sent.
 - LIVE (the owner's explicit confirmation): through the radar's trading mode (radar_trade.RadarTrade) and its own IBKR
   connection: the entry a marketable limit ask + max(3c, 0.15%) with its STP in one bracket, what didn't fill in 5 s
-  cancelled; an add the same way, the stop resized to every share; the close the 1.582 atomic close (the stop
-  cancelled and confirmed first, then exactly the shares still held: never past zero, never a short).
+  cancelled (a short: the bid minus the same, only when IBKR lends the stock easily); an add the same way, the stop
+  resized to every share; the close the 1.582 atomic close (the stop cancelled and confirmed first, then exactly the
+  shares still held: never past zero).
 
 Never: a future (stocks only), a second entry while a position or an entry is open on the stock, a floor that was on
 the chart before the arming, an entry 09:30-09:40 New York (unless the owner allows it) or after 15:55 (every stock is
@@ -30,11 +33,12 @@ import threading
 import time
 
 from . import radar as rd
+from . import radar_trade as rt
 
 log = logging.getLogger("polybot")
 
 DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": True, "auto_exit": True, "single_shot": True,
-            "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True}
+            "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True, "shorts": True}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -44,10 +48,12 @@ EVERY = 4.0  # seconds between two looks at an armed stock's chart
 OPEN_BLOCK_M = 10  # minutes after 9:30 with no automatic entry (block_open)
 DISARM_BEFORE = 5  # minutes before the close every stock is disarmed
 QUOTE_STALE = 15.0  # seconds: a bid / ask older than this is no price for SIM
+LEND_EVERY = 300.0  # seconds between two reads of IBKR's lending answer for an armed stock (the shadow's shorts)
+ARM_BACK = 30.0  # (the owner 18.12.2026) a mark locked up to this many seconds before the arming still enters
 FRESH = 15.0  # (the chaos review) seconds past its lock a floor may still be taken: after a stall / an outage, never
 CSV_NAME = "semi_auto_trades.csv"
 CSV_COLS = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset", "floor_level",
-            "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note")
+            "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note", "side")
 
 
 def entry_limit(ask):
@@ -55,18 +61,54 @@ def entry_limit(ask):
     return round(ask + max(BUFFER_MIN, ask * BUFFER_PCT), 2)
 
 
-def stop_of(level, tol, bid):
-    """The stop under a floor: level - tol, rounded down to the cent, its distance under the bid held to 0.20%-3.0%.
-    (price, pct) or None when the bid is already at or under level - tol (the floor broke before the entry)."""
-    raw = math.floor((float(level) - float(tol or 0)) * 100 + 1e-9) / 100
-    if not bid or bid <= 0 or raw >= bid:
+def short_limit(bid):
+    """(1.593) A short's entry / add: the bid minus max(3c, 0.15% of it), to the cent."""
+    return round(max(0.01, bid - max(BUFFER_MIN, bid * BUFFER_PCT)), 2)
+
+
+def limit_of(action, bid, ask):
+    """The trading mode's limit_fn: a buy at entry_limit(ask), a sale (a short) at short_limit(bid)."""
+    return entry_limit(ask) if action == "BUY" else short_limit(bid)
+
+
+def stop_of(level, tol, ref, side="long"):
+    """A long's stop under its floor: level - tol, rounded down to the cent, its distance under the bid held to
+    0.20%-3.0%. (1.593) A short's over its ceiling: level + tol, rounded up, its distance over the ask held the same.
+    (price, pct) or None when the price is already past it (the mark broke before the entry)."""
+    if not ref or ref <= 0:
         return None
-    pct = (bid - raw) / bid * 100
+    if side == "short":
+        raw = math.ceil((float(level) + float(tol or 0)) * 100 - 1e-9) / 100
+        if raw <= ref:
+            return None
+        pct = (raw - ref) / ref * 100
+        held = min(STOP_MAX_PCT, max(STOP_MIN_PCT, pct))
+        if abs(held - pct) > 1e-9:
+            raw = math.ceil(ref * (1 + held / 100) * 100 - 1e-9) / 100
+            pct = (raw - ref) / ref * 100
+        return raw, round(pct, 3)
+    raw = math.floor((float(level) - float(tol or 0)) * 100 + 1e-9) / 100
+    if raw >= ref:
+        return None
+    pct = (ref - raw) / ref * 100
     held = min(STOP_MAX_PCT, max(STOP_MIN_PCT, pct))
     if abs(held - pct) > 1e-9:
-        raw = math.floor(bid * (1 - held / 100) * 100 + 1e-9) / 100
-        pct = (bid - raw) / bid * 100
+        raw = math.floor(ref * (1 - held / 100) * 100 + 1e-9) / 100
+        pct = (ref - raw) / ref * 100
     return raw, round(pct, 3)
+
+
+def side_of(p):
+    return "short" if (p or {}).get("side") == "short" else "long"
+
+
+def mark_px(q, side):
+    """What a position is worth now: a long at the bid, a short at the ask (what buying it back costs)."""
+    return q.get("bid") if side == "long" else q.get("ask")
+
+
+def pnl_of(side, avg, px, qty):
+    return (px - avg) * qty if side == "long" else (avg - px) * qty
 
 
 class RadarSemi:
@@ -86,6 +128,7 @@ class RadarSemi:
         self.skips = []  # [(ts, sym, why)]: the last reasons an armed trigger did nothing
         self.known_live = {}  # trade id -> sym, open at the last look (to see one closed by its stop)
         self.sync = False  # (tests: the LIVE orders on the caller's thread)
+        self.lend = {}  # sym -> (when, IBKR's shortable answer or None): the shadow's shorts on the live rule (1.593)
         path = getattr(getattr(atlas, "store", None), "path", None)
         self.csv_path = os.path.join(os.path.dirname(os.path.abspath(path)), CSV_NAME) if path else None
 
@@ -112,7 +155,7 @@ class RadarSemi:
             elif k == "preset":
                 if v not in PRESETS:
                     raise ValueError("רגישות לא מוכרת")
-            elif k in ("spring", "auto_exit", "single_shot", "block_open"):
+            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts"):
                 v = bool(v)
             elif k == "max_open":
                 v = int(v)
@@ -172,11 +215,24 @@ class RadarSemi:
         ch = self._chart(sym, S, now)  # (its marks of now: never a trigger)
         if ch.get("error"):
             raise ValueError(f"הגרף לא נקרא: {ch['error']}")
+        # (1.593, the owner: "אם אני עושה arm ב-30 שניות הראשונות שאחרי הסימון רצפה או תקרה - זה עדיין נכנס": the
+        #  newest floor / ceiling locked up to ARM_BACK seconds ago is left unseen, taken at the next look on the usual
+        #  conditions (the live feed, the stop's side of the price, the limits, the blocks), within FRESH of the arming)
+        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        sigs = ch.get("signals") or []
+        back = [s for s in sigs if s["side"] in sides and 0 <= now - s.get("at", 0) <= ARM_BACK]
+        back = max(back, key=lambda s: (s["ts"], s["side"] == "floor")) if back else None
         with self.lock:
             self.armed[sym] = {"ts": now, "tf": S["tf"], "preset": S["preset"], "spring": S["spring"],
-                               "seen": {(s["ts"], s["side"]) for s in ch.get("signals") or []}}
-            self.last_look[sym] = now
-        return {"ok": True, "armed": True, "ts": now}
+                               "seen": {(s["ts"], s["side"]) for s in sigs} - ({(back["ts"], back["side"])} if back else set()),
+                               "back": (back["ts"], back["side"]) if back else None}
+            self.last_look[sym] = now - EVERY if back else now  # (a mark just behind: looked at, at once)
+        if S.get("shorts") and self.mode == "SIM":
+            self._lend_look(sym, now)  # (ready before the first ceiling)
+        out = {"ok": True, "armed": True, "ts": now}
+        if back:
+            out["back"] = {"side": back["side"], "ago": round(now - back["at"], 1), "level": back.get("level")}
+        return out
 
     def disarm_all(self, why="כיבוי הכול"):
         with self.lock:
@@ -253,16 +309,16 @@ class RadarSemi:
             real = float(st.get("realised") or 0.0) if st.get("day") == day else 0.0
             upl = 0.0
             for sym, p in self._sim().items():
-                q = self.trade._quote(sym)
-                if p.get("qty") and q.get("bid"):
-                    upl += (q["bid"] - p["avg"]) * p["qty"]
+                q, sd = self.trade._quote(sym), side_of(p)
+                if p.get("qty") and mark_px(q, sd):
+                    upl += pnl_of(sd, p["avg"], mark_px(q, sd), p["qty"])
             return real + upl
         total = 0.0
         for r in self._live_rows(open_only=False):
             if r["status"] in ("sending", "open"):
-                q = self.trade._quote(r["sym"])
-                if r.get("qty") and r.get("avg") and q.get("bid"):
-                    total += (q["bid"] - r["avg"]) * r["qty"]
+                q, sd = self.trade._quote(r["sym"]), side_of(r)
+                if r.get("qty") and r.get("avg") and mark_px(q, sd):
+                    total += pnl_of(sd, r["avg"], mark_px(q, sd), r["qty"])
             elif r.get("closed") and self._day(r["closed"]) == day and r.get("pnl") is not None:
                 total += float(r["pnl"])
         return total
@@ -326,6 +382,39 @@ class RadarSemi:
             return None
         return None if ch.get("error") else ch
 
+    def _lend_look(self, sym, now):
+        """(1.593, the chaos review) IBKR's lending answer for an armed stock, read on its own thread (it can take seconds:
+        never the radar's loop), every LEND_EVERY: SIM shorts only what LIVE could. Market data only, no order."""
+        c = self.lend.get(sym)
+        if c is not None and (c[0] is None or now - c[0] < LEND_EVERY):
+            return
+        self.lend[sym] = (None, c[1] if c else None)  # (on its way)
+
+        def look():
+            try:
+                gw = self.trade._gw()
+                got = gw.shortable(sym) if gw is not None and hasattr(gw, "shortable") else None
+            except Exception as e:
+                got = None
+                log.warning("Radar semi: shortable %s: %s", sym, e)
+            self.lend[sym] = (self.clock(), got)
+        th = threading.Thread(target=look, daemon=True, name="radar-semi-lend")
+        if self.sync:
+            th.run()
+        else:
+            th.start()
+
+    def _sim_lend_why(self, sym, qty):
+        c = self.lend.get(sym)
+        s = c[1] if c else None
+        if not s:
+            return "צל: אין עדיין תשובה מ-IBKR אם משאילה את המניה: לא נכנסים לשורט"
+        if s["tick"] <= rt.SHORT_EASY:
+            return f"IBKR לא משאילה את {sym} בקלות (shortable {s['tick']:g}): גם בצל לא נכנסים לשורט"
+        if s.get("shares") is not None and s["shares"] < qty:
+            return f"IBKR משאילה רק {s['shares']:g} מניות של {sym}: גם בצל לא נכנסים"
+        return None
+
     def _skip(self, now, sym, why):
         self.skips = (self.skips + [(now, sym, why)])[-30:]
 
@@ -334,6 +423,8 @@ class RadarSemi:
         if a is None or now - self.last_look.get(sym, 0) < EVERY:
             return
         self.last_look[sym] = now
+        if S.get("shorts") and self.mode == "SIM":
+            self._lend_look(sym, now)
         ch = self._marks(sym, now, {**S, "tf": a["tf"], "preset": a["preset"], "spring": a["spring"]})
         if ch is None:
             return
@@ -341,14 +432,25 @@ class RadarSemi:
         new = [s for s in ch.get("signals") or [] if (s["ts"], s["side"]) not in a["seen"]]
         for s in new:
             a["seen"].add((s["ts"], s["side"]))
-        floors = [s for s in new if s["side"] == "floor" and s["ts"] + period > a["ts"] - rd.LOCK_GRACE]
+        # (1.593, the owner 18.12.2026: "גם שורט זה בסדר להכנס": a ceiling enters a short, when shorts are on)
+        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        back = a.get("back")
+        floors = [s for s in new if s["side"] in sides and (s["ts"] + period > a["ts"] - rd.LOCK_GRACE
+                                                           or (s["ts"], s["side"]) == back)]
         if not floors:
             return
-        f = max(floors, key=lambda s: s["ts"])
-        late = now - (f["ts"] + period) - rd.LOCK_GRACE
-        if late > FRESH:  # (a stall, an outage, history read again: a floor of minutes ago is no trigger)
-            self._skip(now, sym, f"רצפה ישנה ({int(late + rd.LOCK_GRACE)} שניות אחרי הנר): לא נכנסים")
-            return
+        f = max(floors, key=lambda s: (s["ts"], s["side"] == "floor"))
+        nm = "רצפה" if f["side"] == "floor" else "תקרה"
+        if (f["ts"], f["side"]) == back:  # (the mark just before the arming: taken only within FRESH of the arming)
+            late = now - a["ts"]
+            if late > FRESH:
+                self._skip(now, sym, f"{nm} מלפני הסימון ({int(late)} שניות אחרי הסימון): לא נכנסים")
+                return
+        else:
+            late = now - (f["ts"] + period) - rd.LOCK_GRACE
+            if late > FRESH:  # (a stall, an outage, history read again: a mark of minutes ago is no trigger)
+                self._skip(now, sym, f"{nm} ישנה ({int(late + rd.LOCK_GRACE)} שניות אחרי הנר): לא נכנסים")
+                return
         if ((ch.get("feed") or {}).get("badge") or "live") != "live":
             self._skip(now, sym, "הגרף לא חי מ-IBKR (Yahoo / מושהה): לא נכנסים")
             return
@@ -356,7 +458,7 @@ class RadarSemi:
             a["seen"].discard((f["ts"], f["side"]))  # (another order of the radar on its way: looked at again, while fresh)
             return
         if sym in opn or sym in self.busy:
-            self._skip(now, sym, "כבר בפוזיציה / הוראה בדרך: רצפה נוספת לא נכנסת")
+            self._skip(now, sym, f"כבר בפוזיציה / הוראה בדרך: {nm} לא נכנסת")
             return
         why = self._entry_blocked(sym, now, S, opn)
         if why:
@@ -386,22 +488,28 @@ class RadarSemi:
         if q is None:
             self._skip(now, sym, "אין Bid/Ask חי")
             return
-        st = stop_of(f["level"], f.get("tol"), q["bid"])
+        side = "long" if f["side"] == "floor" else "short"
+        st = stop_of(f["level"], f.get("tol"), q["bid"] if side == "long" else q["ask"], side)
         if st is None:
-            self._skip(now, sym, "המחיר כבר מתחת לרצפה: לא נכנסים")
+            self._skip(now, sym, "המחיר כבר מתחת לרצפה: לא נכנסים" if side == "long" else "המחיר כבר מעל התקרה: לא נכנסים")
             return
         stop, pct = st
-        qty = int(math.floor(S["entry_usd"] / q["ask"] + 1e-9))
+        px = q["ask"] if side == "long" else q["bid"]  # (SIM: a buy at the ask, a short sale at the bid)
+        qty = int(math.floor(S["entry_usd"] / px + 1e-9))
         if qty < 1:
             self._skip(now, sym, "הסכום קטן ממניה אחת")
             return
-        info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"]}
+        info = {"tf": a["tf"], "preset": a["preset"], "floor_level": f["level"], "floor_ts": f["ts"], "side": side}
         if self.mode == "SIM":
+            why = self._sim_lend_why(sym, qty) if side == "short" else None
+            if why:
+                self._skip(now, sym, why)
+                return
             book = self._sim()
-            book[sym] = {"qty": qty, "avg": q["ask"], "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info}
+            book[sym] = {"qty": qty, "avg": px, "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info}
             self._sim_save(book)
             self._ceil_watch(sym, now, self._cfg(book[sym], S))
-            self._log(now, "SIM", sym, "entry", qty, q["ask"], qty, q["ask"], stop_px=stop, adds=0, **info)
+            self._log(now, "SIM", sym, "entry", qty, px, qty, px, stop_px=stop, adds=0, **info)
             return
         self.busy[sym] = "entry"
         th = threading.Thread(target=self._live_enter, args=(sym, f, pct, S, info), daemon=True, name="radar-semi-entry")
@@ -422,10 +530,11 @@ class RadarSemi:
             return
         try:
             # (the stop read again from IBKR's bid at the moment of sending: floor - tol, held 0.2%-3% under it)
-            r = self.trade.enter(sym, "long", {"mode": "usd", "value": S["entry_usd"]}, stop_kind="static", stop_pct=pct,
+            # (a short's stop over its ceiling, from the ask: radar_trade checks IBKR lends the stock first)
+            r = self.trade.enter(sym, info["side"], {"mode": "usd", "value": S["entry_usd"]}, stop_kind="static", stop_pct=pct,
                                  tp_pct=None, tf=info["tf"], preset=info["preset"], spring=S["spring"],
-                                 limit_fn=lambda action, bid, ask: entry_limit(ask), wait=FILL_WAIT,
-                                 stop_px=lambda bid: stop_of(f["level"], f.get("tol"), bid))
+                                 limit_fn=limit_of, wait=FILL_WAIT,
+                                 stop_px=lambda base: stop_of(f["level"], f.get("tol"), base, info["side"]))
             t = r.get("trade") or {}
             if (r.get("filled") or 0) > 0 and t.get("id"):
                 self._adopt(sym, t["id"], S, info)
@@ -485,8 +594,9 @@ class RadarSemi:
             new = [s for s in ch.get("signals") or [] if (s["ts"], s["side"]) not in w["seen"]]
             for s in new:
                 w["seen"].add((s["ts"], s["side"]))
-            if any(s["side"] == "ceiling" and s["ts"] + period > w["since"] - rd.LOCK_GRACE for s in new):
-                w["exit"] = "ceiling"  # (kept till the position is gone: a refused close tried again every few seconds)
+            out = "ceiling" if side_of(pos) == "long" else "floor"  # (1.593: a short closes on the next floor)
+            if any(s["side"] == out and s["ts"] + period > w["since"] - rd.LOCK_GRACE for s in new):
+                w["exit"] = out  # (kept till the position is gone: a refused close tried again every few seconds)
         if w.get("exit"):
             self.close(sym, reason=w["exit"], now=now)
 
@@ -496,17 +606,20 @@ class RadarSemi:
             q = self._quote(sym, now)
             if not q or not p.get("qty"):
                 continue
-            if q["bid"] <= p["stop"]:
+            if side_of(p) == "long" and q["bid"] <= p["stop"]:
                 self._sim_close(sym, p, min(p["stop"], q["bid"]), "stop", now, S)
+            elif side_of(p) == "short" and q["ask"] >= p["stop"]:  # (a short's stop: the ask up to it, bought back there)
+                self._sim_close(sym, p, max(p["stop"], q["ask"]), "stop", now, S)
 
     def _sim_close(self, sym, p, price, reason, now, S):
         book = self._sim()
         book.pop(sym, None)
         self._sim_save(book)
-        pnl = round((price - p["avg"]) * p["qty"], 2)
+        pnl = round(pnl_of(side_of(p), p["avg"], price, p["qty"]), 2)
         self._sim_realised(now, pnl)
         self._log(now, "SIM", sym, "exit", p["qty"], price, 0, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
-                  floor_level=p.get("floor_level"), stop_px=p.get("stop"), adds=p.get("adds"), reason=reason, pnl=pnl)
+                  floor_level=p.get("floor_level"), stop_px=p.get("stop"), adds=p.get("adds"), reason=reason, pnl=pnl,
+                  side=side_of(p))
         self._after_exit(sym, now, S)
 
     def _after_exit(self, sym, now, S):
@@ -527,7 +640,7 @@ class RadarSemi:
             r = rows[0] if rows else {}
             self._log(now, "LIVE", sym, "exit", r.get("exit_qty"), r.get("exit_avg"), 0, r.get("avg"),
                       stop_px=r.get("stop_px"), reason=(r.get("note") or "stop")[:60], pnl=r.get("pnl"),
-                      commission=self._commission(r))
+                      commission=self._commission(r), side=r.get("side"))
             self._after_exit(sym, now, S)
         for tid, sym in open_ids.items():
             self.known_live.setdefault(tid, sym)
@@ -562,28 +675,29 @@ class RadarSemi:
                 q = self._quote(sym, now)
                 if q is None:
                     raise ValueError("אין Bid/Ask חי")
-                n = int(math.floor(S["entry_usd"] / q["ask"] + 1e-9))
+                px = q["ask"] if side_of(p) == "long" else q["bid"]
+                n = int(math.floor(S["entry_usd"] / px + 1e-9))
                 if n < 1:
                     raise ValueError("הסכום קטן ממניה אחת")
                 tot = p["qty"] + n
-                p.update(avg=round((p["avg"] * p["qty"] + q["ask"] * n) / tot, 4), qty=tot, adds=p.get("adds", 0) + 1)
+                p.update(avg=round((p["avg"] * p["qty"] + px * n) / tot, 4), qty=tot, adds=p.get("adds", 0) + 1)
                 book[sym] = p
                 self._sim_save(book)
-                self._log(now, "SIM", sym, "add", n, q["ask"], tot, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
-                          floor_level=p.get("floor_level"), stop_px=p["stop"], adds=p["adds"])
+                self._log(now, "SIM", sym, "add", n, px, tot, p["avg"], tf=p.get("tf"), preset=p.get("preset"),
+                          floor_level=p.get("floor_level"), stop_px=p["stop"], adds=p["adds"], side=side_of(p))
                 return {"ok": True, "qty": n, "total": tot, "avg": p["avg"], "stop_qty": tot}
             row = self.trade.open_row(sym)
             self.busy[sym] = "add"
         C = self._cfg(row, S)
         try:
             r = self.trade.add(sym, {"mode": "usd", "value": S["entry_usd"]}, tf=C["tf"], preset=C["preset"], spring=C["spring"],
-                               limit_fn=lambda action, bid, ask: entry_limit(ask), wait=FILL_WAIT)
+                               limit_fn=limit_of, wait=FILL_WAIT)
         finally:
             self._unbusy(sym, "add")
         row = self.trade.open_row(sym) or row
         adds = len((row.get("ids") or {}).get("adds") or [])
         self._log(self.clock(), "LIVE", sym, "add", r.get("filled"), r.get("avg"), row.get("qty"), row.get("avg"),
-                  tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"), adds=adds, note=r.get("warn"))
+                  tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"), adds=adds, note=r.get("warn"), side=row.get("side"))
         return r
 
     def _unbusy(self, sym, what):
@@ -610,10 +724,11 @@ class RadarSemi:
                 q = self._quote(sym, now)
                 if q is None:
                     raise ValueError("אין Bid/Ask חי")
-                self._sim_close(sym, p, q["bid"], reason, now, S)
-                return {"ok": True, "qty": p["qty"], "price": q["bid"]}
+                px = mark_px(q, side_of(p))  # (a long sold at the bid, a short bought back at the ask)
+                self._sim_close(sym, p, px, reason, now, S)
+                return {"ok": True, "qty": p["qty"], "price": px}
             self.busy[sym] = "close"
-        if reason == "ceiling":
+        if reason in ("ceiling", "floor"):
             th = threading.Thread(target=self._live_close, args=(sym, reason, S), daemon=True, name="radar-semi-close")
             th.run() if self.sync else th.start()
             return {"ok": True, "sent": True}
@@ -626,9 +741,9 @@ class RadarSemi:
             r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"])
         except Exception as e:
             log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
-            if reason != "ceiling":
+            if reason not in ("ceiling", "floor"):
                 raise
-            self._skip(self.clock(), sym, f"היציאה בתקרה נכשלה, תנוסה שוב: {e}"[:200])
+            self._skip(self.clock(), sym, f"היציאה ב{'תקרה' if reason == 'ceiling' else 'רצפה'} נכשלה, תנוסה שוב: {e}"[:200])
             return None
         finally:
             self._unbusy(sym, "close")
@@ -641,19 +756,19 @@ class RadarSemi:
                 self._log(self.clock(), "LIVE", sym, "exit", row.get("exit_qty"), row.get("exit_avg"), 0, row.get("avg"),
                           tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"),
                           adds=len((row.get("ids") or {}).get("adds") or []), reason=reason, pnl=row.get("pnl"),
-                          commission=self._commission(row), note=r.get("warn"))
+                          commission=self._commission(row), note=r.get("warn"), side=row.get("side"))
                 self._after_exit(sym, self.clock(), S)
         return r
 
     # ---------- the ledger ----------
     def _log(self, now, mode, sym, event, qty, price, total, avg, tf=None, preset=None, floor_level=None, stop_px=None,
-             adds=None, reason=None, commission=None, pnl=None, note=None, floor_ts=None):
+             adds=None, reason=None, commission=None, pnl=None, note=None, floor_ts=None, side=None):
         if not self.csv_path:
             return
         row = {"ts": round(now, 3), "time_ny": rd.ny(now).strftime("%Y-%m-%d %H:%M:%S"), "mode": mode, "sym": sym,
                "event": event, "qty": qty, "price": price, "total_qty": total, "avg": avg, "trigger_tf": tf,
                "preset": preset, "floor_level": floor_level, "stop_px": stop_px, "adds_count": adds,
-               "exit_reason": reason, "commission": commission, "pnl": pnl, "note": note}
+               "exit_reason": reason, "commission": commission, "pnl": pnl, "note": note, "side": side}
         try:
             with self.lock:
                 self._write(row)
@@ -662,6 +777,21 @@ class RadarSemi:
 
     def _write(self, row):
         new = not os.path.exists(self.csv_path)
+        if not new:  # (1.593: a file of an older header gets the new columns, its rows kept)
+            with open(self.csv_path, encoding="utf-8") as fh:
+                head = fh.readline().strip().split(",")
+            if head != list(CSV_COLS):
+                with open(self.csv_path, encoding="utf-8") as fh:
+                    old = list(csv.DictReader(fh))
+                tmp = self.csv_path + ".tmp"  # (the chaos review: a deploy mid-rewrite never leaves half a ledger)
+                with open(tmp, "w", newline="", encoding="utf-8") as fh:
+                    w = csv.DictWriter(fh, fieldnames=CSV_COLS, extrasaction="ignore")
+                    w.writeheader()
+                    for r in old:
+                        w.writerow({k: r.get(k, "") or ("long" if k == "side" else "") for k in CSV_COLS})
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, self.csv_path)
         with open(self.csv_path, "a", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=CSV_COLS)
             if new:
@@ -681,20 +811,20 @@ class RadarSemi:
         rows = []
         if True:
             for sym, p in self._sim().items():
-                q = self.trade._quote(sym)
-                bid = q.get("bid")
-                rows.append({"sym": sym, "mode": "SIM", "semi": True, "shares": p["qty"], "avg": p["avg"], "bid": bid,
-                             "pnl": None if not bid else round((bid - p["avg"]) * p["qty"], 2),
-                             "pnl_pct": None if not bid else round((bid / p["avg"] - 1) * 100, 2), "stop": p["stop"],
+                q, sd = self.trade._quote(sym), side_of(p)
+                px = mark_px(q, sd); bid = px  # (the price it closes at: the bid under a long, the ask over a short)
+                rows.append({"sym": sym, "mode": "SIM", "semi": True, "side": sd, "shares": p["qty"], "avg": p["avg"], "bid": bid,
+                             "pnl": None if not px else round(pnl_of(sd, p["avg"], px, p["qty"]), 2),
+                             "pnl_pct": None if not px else round(pnl_of(sd, p["avg"], px, 1) / p["avg"] * 100, 2), "stop": p["stop"],
                              "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym)})
         semi = set(self._live_ids())
         for r in self.trade._rows("WHERE status IN ('sending', 'open')"):
-            q = self.trade._quote(r["sym"])
-            bid = q.get("bid")
+            q, sd = self.trade._quote(r["sym"]), side_of(r)
+            px = mark_px(q, side_of(r)); bid = px
             rows.append({"sym": r["sym"], "mode": "LIVE", "semi": r["id"] in semi, "side": r["side"], "shares": r["qty"],
                          "avg": r["avg"], "bid": bid,
-                         "pnl": None if not (bid and r["avg"]) else round((bid - r["avg"]) * r["qty"] * (1 if r["side"] == "long" else -1), 2),
-                         "pnl_pct": None if not (bid and r["avg"]) else round((bid / r["avg"] - 1) * 100 * (1 if r["side"] == "long" else -1), 2),
+                         "pnl": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, r["qty"]), 2),
+                         "pnl_pct": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, 1) / r["avg"] * 100, 2),
                          "stop": r.get("stop_px"), "adds": len((r.get("ids") or {}).get("adds") or []),
                          "busy": self.busy.get(r["sym"])})
         return {"now": now, "mode": self.mode, "settings": S,

@@ -1,8 +1,36 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.592. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.593. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.593 (18.12.2026): the semi-automatic mode shorts a ceiling; a "ka-ching" on its entries (the owner's asks)
+- The owner: "שהמערכת תדע להכנס לשורט כשהיא מסמנת תקרה. אני הרי מחליט אם לחמש או לא אז גם שורט זה בסדר להכנס. כמובן
+  שאם יש שורט בפנים והמערכת מסמנת רצפה אז זה סוגר מיד".
+- Setting "שורט בתקרה" (on by default, in the semi-automatic bar): an armed stock's next ceiling locked after the arming
+  enters a short (SIM at the bid; LIVE through the trading mode: a SELL limit at the bid - max(3c, 0.15%), only when IBKR
+  lends the stock easily (its shortable tick), IBKR's STP BUY at the ceiling + tol rounded up, held 0.2%-3% over the
+  ask). Out on the next locked floor (auto-exit "בסימון ההפוך"), or its stop (SIM: the ask at it). Never a flip on one
+  mark: the mark that closes a position is never an entry (single shot: disarmed; off: the 5 minutes' wait).
+- The day's result and the kill line count a short marked at the ask; the table shows "שורט"; the ledger CSV has a
+  side column (an older file's rows kept, read as long).
+- A "ka-ching" (two bell strikes, made in the page) when a new semi-automatic position appears, on the same 🐦 switch;
+  none on opening the page.
+- Arming late (the owner: "אם אני עושה arm ב30 שניות הראשונות שאחרי הסימון רצפה או תקרה - זה עדיין נכנס"): the radar
+  stamps when each mark locked ("at", never later than its bar's close + 35 s, so history read late is never "now");
+  the newest floor / ceiling (ceiling: shorts on) locked up to 30 s before the arming is taken at the next look, on
+  the usual conditions (live feed, the price on the right side of the mark, the limit, the blocks), only within 15 s of
+  the arming. The page says so ("רצפה מלפני N שניות - נכנסת עכשיו").
+- The charts (the owner): an armed stock's chart moves to the top left, the next armed after it, rightwards then the
+  next row; the rest after them as listed. The grid now runs left to right.
+- The chaos review of the shorts (SHIP-WITH-FIXES), its fixes in: (1) a LIVE short reads the price again after IBKR's
+  lending answer (seconds): the limit, size and the stop over the ask from the price after it (a test: a 0.3% bounce
+  in the wait is refused, where the stop would have sat under the ask); the same in an add; (2) the LIVE confirm says a
+  ceiling sends a real short sale when shorts are on, the add / close texts say sale / buy-back for a short; (3) SIM
+  shorts only a stock IBKR would lend (read on its own thread every 5 minutes, market data only); (4) the ledger's
+  header migration writes a temp file then replaces; the table's price column is the ask for a short.
+- Not changed, told the owner: positions are not closed at 15:55 (only disarmed): a short held overnight pays borrow,
+  can be recalled, and its STP works in regular hours only (a gap at the open).
 
 ## 1.592 (18.12.2026): a bird's chirp on every new floor / ceiling (the owner's ask)
 - A soft "chirp chirp" (two short rising sweeps, made in the page: no sound file; a floor a little higher than a

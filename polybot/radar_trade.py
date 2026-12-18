@@ -789,6 +789,14 @@ class RadarTrade:
             qty, ref = self._size(side, sizing, q, S["cap"], limit)
             if side == "short":
                 self._shortable(gw, sym, qty)
+                # (1.593, the chaos review: IBKR's lending answer can take seconds; the limit, the size and the stop over
+                #  the ask from the price after it, never one read before the wait)
+                q, p = self._parity(sym)
+                if not p["ok"]:
+                    raise ValueError(f"בדיקת מחיר מול IBKR נכשלה: {p['why']}")
+                limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
+                qty2, ref = self._size(side, sizing, q, S["cap"], limit)
+                qty = min(qty, qty2)
             # (the stop from the side it is sold / bought back at: the bid under a long, the ask over a short; and
             #  farther than the spread, or the quote's own width would set it off)
             base = q["bid"] if side == "long" else q["ask"]
@@ -807,7 +815,7 @@ class RadarTrade:
                 # (a function of the price now: the semi-automatic stop under a floor, held 0.2%-3% under it)
                 got = stop_px(base) if callable(stop_px) else stop_px
                 if got is None:
-                    raise ValueError("המחיר כבר מתחת לרצפה: לא נכנסים")
+                    raise ValueError("המחיר כבר מתחת לרצפה: לא נכנסים" if side == "long" else "המחיר כבר מעל התקרה: לא נכנסים")
                 stop = rd_px(float(got[0] if isinstance(got, (tuple, list)) else got))
                 if (side == "long" and stop >= base) or (side == "short" and stop <= base):
                     raise ValueError("המחיר כבר עבר את הסטופ: לא נכנסים")
@@ -883,6 +891,12 @@ class RadarTrade:
             qty, ref = self._size(row["side"], sizing, q, self.settings()["cap"], limit)
             if row["side"] == "short":
                 self._shortable(gw, sym, qty)
+                q, p = self._parity(sym)  # (1.593: the limit from the price after IBKR's lending answer)
+                if not p["ok"]:
+                    raise ValueError(f"בדיקת מחיר מול IBKR נכשלה: {p['why']}")
+                limit = (limit_fn or ibkr.radar_limit)(action, q["bid"], q["ask"])
+                qty2, ref = self._size(row["side"], sizing, q, self.settings()["cap"], limit)
+                qty = min(qty, qty2)
             with self.radar.lock:
                 mark = near_mark(self.radar.chart(sym, tf, preset, spring, 0, now))
             legs = self._legs(row, book.get("legs") or [], q)
