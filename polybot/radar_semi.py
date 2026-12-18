@@ -849,6 +849,37 @@ class RadarSemi:
         with open(self.csv_path, encoding="utf-8") as fh:
             return list(csv.DictReader(fh))[-n:]
 
+    def exits(self, n=8):
+        """(1.596, the owner: "שאני מסיים עסקה להעלות טוסט עם כפתור סגירה של סיכום העסקה עם רווח והפסד. וכמה זמן העסקה
+        היתה. וכמה רווח או הפסד באחוזים") The last exits from the ledger, newest first: {ts, sym, mode, side, qty, avg,
+        price, pnl, pct (of the money put in), secs (from its entry), reason}. Read again only when the file changed."""
+        if not self.csv_path or not os.path.exists(self.csv_path):
+            return []
+        st = os.stat(self.csv_path)
+        key = (st.st_mtime_ns, st.st_size)
+        if getattr(self, "_exits_key", None) == key:
+            return self._exits
+        opened, out = {}, []
+        with open(self.csv_path, encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                k = (r.get("mode"), r.get("sym"))
+                try:
+                    ts = float(r.get("ts") or 0)
+                except ValueError:
+                    continue
+                if r.get("event") == "entry":
+                    opened[k] = ts
+                elif r.get("event") == "exit":
+                    num = lambda f: float(r[f]) if r.get(f) not in (None, "") else None
+                    qty, avg, pnl = num("qty"), num("avg"), num("pnl")
+                    t0 = opened.pop(k, None)
+                    out.append({"ts": ts, "sym": r.get("sym"), "mode": r.get("mode"), "side": r.get("side") or "long",
+                                "qty": qty, "avg": avg, "price": num("price"), "pnl": pnl,
+                                "pct": round(pnl / (avg * qty) * 100, 2) if pnl is not None and avg and qty else None,
+                                "secs": round(ts - t0) if t0 else None, "reason": r.get("exit_reason") or ""})
+        self._exits_key, self._exits = key, out[-n:][::-1]
+        return self._exits
+
     # ---------- the page ----------
     def view(self, now=None):
         now = now or self.clock()
@@ -876,5 +907,5 @@ class RadarSemi:
         return {"now": now, "mode": self.mode, "settings": S,
                 "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},
                 "positions": rows, "day_pnl": round(self.day_pnl(now), 2), "killed": self.killed,
-                "skips": [{"ts": t, "sym": s, "why": w} for t, s, w in self.skips[-10:]][::-1],
+                "skips": [{"ts": t, "sym": s, "why": w} for t, s, w in self.skips[-10:]][::-1], "exits": self.exits(),
                 "session": rd.session_state(now, False)}

@@ -951,6 +951,22 @@ class RadarSemiTest(unittest.TestCase):
             R.fcd.detect = orig
         self.assertEqual(out[0]["at"], 1305)
 
+    def test_the_last_exits_with_their_pnl_percent_and_duration(self):
+        # (1.596: the page's card at the end of a trade)
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)  # (a SIM short of 40 at the bid 99.98)
+        gw.bid, gw.ask = 98.98, 99.02
+        self._step(rd, gw, 125)
+        S.close("PLTR")
+        x = S.view()["exits"][0]
+        self.assertEqual((x["sym"], x["mode"], x["side"], x["qty"], x["reason"]), ("PLTR", "SIM", "short", 40.0, "manual"))
+        self.assertAlmostEqual(x["pnl"], (99.98 - 99.02) * 40, places=2)
+        self.assertAlmostEqual(x["pct"], round((99.98 - 99.02) / 99.98 * 100, 2))
+        self.assertEqual(x["secs"], 125)
+        self.assertIs(S.exits(), S.exits())  # (read again only when the ledger changed)
+
     def test_an_old_ledger_gets_the_side_column(self):
         a, rd, S, gw = self._make()
         old = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset",

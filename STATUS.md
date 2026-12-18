@@ -1,8 +1,18 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.595. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.596. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.596 (18.12.2026): a card at a trade's end, closed only by hand (the owner's ask)
+- `RadarSemi.exits()` pairs each exit in `semi_auto_trades.csv` with its entry (per mode and symbol) and gives
+  the P&L in $ and in % of the money in, the time held, the shares, avg → exit price and why (ceiling / floor / stop / by hand).
+  The semi view carries the last 8; the ledger is read again only when it changes.
+- The page shows a card at the bottom left for each new exit (none for the old ones when the page opens); it
+  stays until its ✕ is pressed.
+- The owner also asked for orders in milliseconds: the close took 14 s (measured, `?view=perf`), mostly
+  waiting on the radar's lock while a chart was fetched, and on the one IBKR thread. The fix goes through the
+  expert team first because it touches the real-money path; nothing in the order path changed in 1.596.
 
 ## 1.595 (18.12.2026): the position's lines on the radar's grid, dragged by hand; the red LIVE bar; the armed outline
 - The owner: "שיש כניסה אז רואים ויזואלית על הגרף של המניה את קו הכניסה את הסטופ לוס והטייקפרופיט ככה שאוכל גם להזיז

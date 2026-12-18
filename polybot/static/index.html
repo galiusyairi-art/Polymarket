@@ -1830,7 +1830,16 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-age { text-align: right; white-space: nowrap; }
 @keyframes rdwin { 0%, 100% { background: color-mix(in srgb, #f59e0b 30%, transparent); } 50% { background: transparent; } }
 .rd-row.rd-win { animation: rdwin 1s ease-in-out infinite; } .rd-cd { color: #f59e0b; margin-inline-start: 8px; font-weight: 800; }
-.rd-row:hover { background: var(--chip); } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
+.rd-row:hover { background: var(--chip); }
+/* (1.596: a trade's end, a card closed only by hand) */
+#sa-done { position: fixed; left: 16px; bottom: 16px; z-index: 70; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.sa-done { position: relative; background: var(--panel); border: 1px solid var(--line); border-inline-start: 5px solid var(--good); border-radius: 12px;
+  padding: 10px 14px 10px 36px; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); animation: sadonein .35s ease-out; }
+@keyframes sadonein { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sa-done.loss { border-inline-start-color: var(--bad); }
+.sa-done-h { font-size: 13.5px; } .sa-done-big { font-size: 22px; font-weight: 800; margin: 2px 0; } .sa-done-big small { font-size: 14px; margin-inline-start: 6px; }
+.sa-done-row { font-size: 12.5px; color: var(--muted); }
+.sa-done-x { position: absolute; left: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--chip); color: var(--text); cursor: pointer; } .rd-row.new { animation: rdnew 2.5s ease-out; } .rd-row svg { vertical-align: -2px; margin-right: 4px; }
 @keyframes rdnew { from { background: color-mix(in srgb, var(--text) 22%, transparent); } to { background: transparent; } }
 /* (1.570) the watchlist's buttons, its dialogs, a new mark's blue glow, the trading mode */
 .rd-hbtns { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -5533,12 +5542,34 @@ async function saLoad() {
   } catch (e) { /* the next look */ }
   SA.busy = false;
 }
+function saDur(t) {
+  if (t == null) return "—";
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = Math.round(t % 60);
+  return h ? `${h}:${String(m).padStart(2, "0")} שעות` : m ? `${m}:${String(sec).padStart(2, "0")} דק׳` : `${sec} שנ׳`;
+}
+function saDone(x) {
+  let box = $("sa-done");
+  if (!box) { box = document.createElement("div"); box.id = "sa-done"; document.body.appendChild(box); }
+  const win = (x.pnl || 0) >= 0, why = { ceiling: "בתקרה", floor: "ברצפה", stop: "בסטופ", manual: "סגירה ידנית" }[x.reason] || x.reason;
+  const el = document.createElement("div");
+  el.className = "sa-done " + (win ? "win" : "loss");
+  el.innerHTML = `<button class="sa-done-x" type="button" aria-label="סגור" title="סגור">✕</button>
+    <div class="sa-done-h">${win ? "✅" : "🔻"} עסקה נסגרה · <b>${esc(x.sym)}</b> ${x.side === "short" ? "שורט" : "לונג"} · ${x.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</div>
+    <div class="sa-done-big ${win ? "sa-up" : "sa-down"}">${saMoney(x.pnl)} <small dir="ltr">${x.pct == null ? "" : (x.pct >= 0 ? "+" : "") + x.pct.toFixed(2) + "%"}</small></div>
+    <div class="sa-done-row">⏱ משך: <b>${saDur(x.secs)}</b> · ${x.qty == null ? "" : x.qty + " מניות"} · <span dir="ltr">${x.avg == null ? "" : x.avg.toFixed(2)} → ${x.price == null ? "?" : x.price.toFixed(2)}</span> · ${esc(why || "")}</div>`;
+  el.querySelector(".sa-done-x").addEventListener("click", () => el.remove());
+  box.prepend(el);
+}
 function saMoney(x) { return x == null ? "—" : `<span dir="ltr">${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: 2 })}</span>`; }
 function saRender(v) {
   // (1.593, the owner 18.12.2026: a "ka-ching" when the semi-automatic robot enters; the same 🐦 switch)
   const keys = new Set((v.positions || []).filter((p) => p.semi).map((p) => `${p.mode}:${p.sym}:${p.side || "long"}`));
   if (SA.keys && rdPref.sound && [...keys].some((k) => !SA.keys.has(k))) rdCash();
   SA.keys = keys;
+  // (1.596, the owner: at the end of a trade a card with its result, its length and its percent, closed by hand)
+  const ex = v.exits || [];
+  if (SA.exitSeen == null) SA.exitSeen = ex.length ? ex[0].ts : 0;  // (none for what ended before the page opened)
+  else { ex.filter((x) => x.ts > SA.exitSeen).reverse().forEach(saDone); if (ex.length) SA.exitSeen = Math.max(SA.exitSeen, ex[0].ts); }
   SA.v = v;
   const S = v.settings || {}, live = v.mode === "LIVE";
   $("sa-card").classList.toggle("live", live);
