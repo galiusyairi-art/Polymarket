@@ -1407,8 +1407,45 @@ class FairBot:
         return out
 
     # --- the resolution ---
+    def _resolution(self, cid, now=None):
+        """(1.592) {token: its settlement value} once Gamma shows the market closed and resolved, else None. Gamma's
+        /markets answers OPEN markets only unless asked for closed ones: without closed=true a resolved market came back
+        [] and nothing ever settled (the 18.12 review: 3 positions on markets 39-63 h past expiry, +$68.82 uncounted).
+        Each price is mapped to its token by clobTokenIds; a 50-50 resolution pays 0.5; a dispute waits."""
+        try:
+            ms = self.http(f"{GAMMA}/markets?condition_ids={cid}&closed=true", timeout=15) or []
+        except Exception:
+            return None
+        m = ms[0] if ms else None
+        prices = _js((m or {}).get("outcomePrices")) or []
+        if not m or not m.get("closed") or len(prices) != 2:
+            return None
+        if "disput" in str(m.get("umaResolutionStatus") or "").lower():
+            return None
+        try:
+            px = [float(x) for x in prices]
+        except (TypeError, ValueError):
+            return None
+        if px not in ([1.0, 0.0], [0.0, 1.0], [0.5, 0.5]):
+            return None
+        if px == [0.5, 0.5] and not (_ts(m.get("closedTime")) and (now or time.time()) - _ts(m.get("closedTime")) > 48 * 3600):
+            return None  # (a 50-50 only once it stood 48 h: a market just closed can show it before its final price)
+        toks = [str(t) for t in (_js(m.get("clobTokenIds")) or [])]
+        c = self._contract(cid) or {}
+        if len(toks) != 2:
+            if not c.get("yes"):
+                return None
+            toks = [str(c["yes"]), str(c.get("no"))]
+        return dict(zip(toks, px))
+
+    def _settle_modes(self):
+        """paper, live, the live-equivalent book, and (1.592) the archived runs (a reset kept their positions apart: a
+        position of the freeze run on a market resolved after the reset is settled into its own record)."""
+        arch = [r[0] for r in self._q("SELECT DISTINCT mode FROM fairbot_positions WHERE shares>0 AND mode LIKE '%@%'")]
+        return ("paper", "live", LE, *arch)
+
     def settle(self, now):
-        for mode in ("paper", "live", LE):
+        for mode in self._settle_modes():
             for p in list(self.positions(mode).values()):
                 c = p["contract"]
                 if not c or now < c.get("expiry", now + 1) + 300:
@@ -1416,21 +1453,14 @@ class FairBot:
                 for slot in ("bid", "ask"):
                     if (mode, c["cid"], slot) in self.orders:
                         self._cancel((mode, c["cid"], slot), now)
-                try:
-                    ms = self.http(f"{GAMMA}/markets?condition_ids={c['cid']}", timeout=15) or []
-                except Exception:
+                res = self._resolution(c["cid"], now)
+                won = (res or {}).get(str(p["token"]))
+                if won is None:
+                    k = "unsettled_alert_" + c["cid"]
+                    if now > c.get("expiry", now) + 48 * 3600 and not self._get(k):
+                        self._put(k, now)
+                        self._alert("FairBot: שוק שפג לא הוכרע 48 שעות", f"{c.get('question')} ({mode}): Gamma לא מראה הכרעה")
                     continue
-                m = ms[0] if ms else None
-                prices = _js((m or {}).get("outcomePrices")) or []
-                if not m or not m.get("closed") or len(prices) != 2:
-                    continue
-                try:
-                    yes = float(prices[0])
-                except (TypeError, ValueError):
-                    continue
-                if yes not in (0.0, 1.0):
-                    continue
-                won = yes if p["token"] == c["yes"] else 1 - yes
                 self._fill(c, p["token"], "SELL", won, p["shares"], "Settle", now, 0.0, None, won, mode=mode)
                 if mode == "live" and won and self.trader is not None:
                     try:
@@ -1438,29 +1468,14 @@ class FairBot:
                     except Exception as e:
                         self.last_error = f"redeem: {e}"[:200]
 
+    def _settled_value(self, cid, token):
+        """The token's settlement value (1 / 0 / 0.5) once Gamma shows the market resolved, else None."""
+        return (self._resolution(cid) or {}).get(str(token))
+
     # --- (1.543) the markouts, Mode B's card, the paper gate ---
     @property
     def taker_on(self):
         return self._get("taker_on", True) is not False
-
-    def _settled_value(self, cid, token):
-        """The token's settlement value (1 / 0) once Gamma shows the market closed at 1 / 0, else None."""
-        try:
-            ms = self.http(f"{GAMMA}/markets?condition_ids={cid}", timeout=15) or []
-        except Exception:
-            return None
-        m = ms[0] if ms else None
-        prices = _js((m or {}).get("outcomePrices")) or []
-        if not m or not m.get("closed") or len(prices) != 2:
-            return None
-        try:
-            yes = float(prices[0])
-        except (TypeError, ValueError):
-            return None
-        if yes not in (0.0, 1.0):
-            return None
-        toks = _js(m.get("clobTokenIds")) or []
-        return yes if not toks or str(toks[0]) == str(token) else 1 - yes
 
     def _history_mid(self, token, at):
         """The CLOB price history's point nearest to at (within 10 minutes), else None."""

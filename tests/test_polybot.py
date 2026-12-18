@@ -25287,6 +25287,58 @@ class FairBotTest(unittest.TestCase):
             r = B._q("SELECT mid_24h, src_24h FROM fairbot_markouts")[0]
             self.assertEqual(r, (1.0, "settle"))
 
+    def test_settle_asks_gamma_for_closed_markets_and_maps_each_token_1592(self):
+        """1.592 (the 18.12 review): Gamma's /markets answers open markets only unless closed=true: without it nothing
+        settled (3 positions 39-63 h past expiry). Now: closed=true, each price by its token (clobTokenIds), 50-50 pays
+        0.5, a dispute waits, an archived run's position settles into its own record, 48 h unresolved mails once."""
+        from polybot import fairbot as F
+        seen, mails = [], []
+        R = {"s1": [{"closed": True, "outcomePrices": '["0", "1"]', "clobTokenIds": '["s1y", "s1n"]'}],
+             "s2": [{"closed": True, "outcomePrices": '["0.5", "0.5"]', "clobTokenIds": '["s2y", "s2n"]',
+                     "closedTime": "2020-01-01 00:00:00+00"}],
+             "s6": [{"closed": True, "outcomePrices": '["0.5", "0.5"]', "clobTokenIds": '["s6y", "s6n"]',
+                     "closedTime": dt.datetime.fromtimestamp(self.NOW + 86400 - 3600, dt.timezone.utc).isoformat()}],
+             "s3": [{"closed": True, "outcomePrices": '["1", "0"]', "clobTokenIds": '["s3y", "s3n"]',
+                     "umaResolutionStatus": "disputed"}],
+             "s4": [], "s5": [{"closed": True, "outcomePrices": '["1", "0"]', "clobTokenIds": '["s5n", "s5y"]'}]}
+
+        def http(url, body=None, timeout=30):
+            seen.append(url)
+            if "closed=true" not in url:
+                return []  # (Gamma: a closed market is not among the open ones)
+            return R[url.split("condition_ids=")[1].split("&")[0]]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            B = self._bot(tmp, http=http)
+            B.mail = lambda subj, body: mails.append(subj)
+            cs = {k: self._c(k, days=0.5) for k in R}
+            B._fill(cs["s1"], "s1n", "BUY", 0.60, 10, "Maker", self.NOW)
+            B._fill(cs["s2"], "s2y", "BUY", 0.40, 10, "Maker", self.NOW)
+            B._fill(cs["s3"], "s3y", "BUY", 0.40, 10, "Maker", self.NOW)
+            B._fill(cs["s4"], "s4y", "BUY", 0.40, 10, "Maker", self.NOW)
+            B._fill(cs["s5"], "s5y", "BUY", 0.30, 10, "Maker", self.NOW)  # (Gamma lists the No token first here)
+            B._fill(cs["s6"], "s6y", "BUY", 0.40, 10, "Maker", self.NOW)  # (a 50-50 closed an hour ago: waits for 48 h)
+            B._fill(cs["s1"], "s1n", "BUY", 0.50, 4, "Maker", self.NOW, mode="paper@1554")  # (the freeze run, archived)
+            B.settle(self.NOW + 86400)
+            self.assertTrue(all("closed=true" in u for u in seen))
+            P = B.positions("paper")
+            self.assertNotIn("s1n", P)
+            self.assertNotIn("s2y", P)
+            self.assertNotIn("s5y", P)
+            self.assertIn("s3y", P)  # (disputed: waits)
+            self.assertIn("s4y", P)  # (not resolved: waits)
+            self.assertIn("s6y", P)
+            got = dict(B._q("SELECT token, price FROM fairbot_trades WHERE kind='Settle' AND mode='paper'"))
+            self.assertEqual(got, {"s1n": 1.0, "s2y": 0.5, "s5y": 0.0})
+            self.assertEqual(B._q("SELECT price, realized FROM fairbot_trades WHERE kind='Settle' AND mode='paper@1554'"), [(1.0, 2.0)])
+            self.assertEqual(B.positions("paper@1554"), {})
+            self.assertEqual(mails, [])
+            B.settle(self.NOW + 3 * 86400)
+            B.settle(self.NOW + 3 * 86400 + 600)
+            self.assertEqual(len(mails), 2)  # (s3 and s4, once each; s6's 50-50 settled once 48 h old)
+            self.assertNotIn("s6y", B.positions("paper"))
+            self.assertEqual(B._settled_value("s5", "s5n"), 1.0)
+
     def test_the_paper_gate_never_switches_anything(self):
         """1.543, the advisor's D: >= 7 days, >= 100 closed round trips, net > +1.5%, <= 1 day the live bot would have
         stopped on; its verdict is only shown."""
@@ -25806,8 +25858,10 @@ class RadarTest(unittest.TestCase):
                    ibkr.IbGateway.radar_book):
             self.assertNotIn("placeOrder", inspect.getsource(fn))
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "polybot", "fairbot.py"), "rb") as f:  # (FairBot / Neon frozen at 1.554 until 18.12)
-            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
+        # (FairBot / Neon was frozen at 1.554 until 18.12 (its sha pinned here); the freeze ended with the 18.12 review:
+        #  the radar's code never reaches FairBot)
+        for mod in (radar, floor_ceiling_detector):
+            self.assertNotIn("fairbot", inspect.getsource(mod))
 
     def test_the_tab_is_the_radar_and_the_old_four_are_folded_away(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

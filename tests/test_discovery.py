@@ -325,10 +325,8 @@ class TestDiscovery(unittest.TestCase):
     def test_4_futures_stay_shadow_and_fairbot_is_untouched(self):
         from polybot import ibkr
         self.assertIs(ibkr.LIVE_FUTURES_ENABLED, False)
-        with open(os.path.join(ROOT, "polybot", "fairbot.py"), "rb") as f:
-            self.assertEqual(hashlib.sha256(f.read()).hexdigest(),
-                             "a3c51e9408636d3567afe87acd2eaefff59e20cd6960a00b0a73617d3fbbc94f")
         src = open(os.path.join(ROOT, "polybot", "discovery.py")).read()
+        self.assertNotIn("fairbot", src)  # (FairBot's freeze (its sha pinned here) ended with the 18.12 review)
         for word in ("placeOrder", "cancelOrder", "radar_order", "radar_close", ".place(", "MarketOrder", "LimitOrder"):
             self.assertNotIn(word, src)
         self.assertLessEqual(set(re.findall(r"\bgw\.(\w+)", src)), {"disc_follow", "disc_poll", "disc_history", "connected"})
