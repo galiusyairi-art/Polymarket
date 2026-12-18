@@ -1,8 +1,17 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.599. The owner is in Vienna. Polymarket pays the
+Last updated 18.12.2026, at version 1.600. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.600 (18.12.2026): only longs / only shorts / both; a run of the same mark stands out (the owner's asks)
+- The semi bar's "שורט בתקרה" box is now a choice "כניסה אוטומטית": 2 הצדדים / רק לונגים / רק שורטים (setting `sides`;
+  none stored: as "shorts" said). An armed stock enters only on the chosen side; a click on 🔥 or a blinking row enters
+  what was clicked, whatever the choice (the owner's words). The opposite mark still closes a position, as before.
+- The newest floor / ceiling with the same side before it in a row (the same NY day): 2nd a bigger triangle with a ring,
+  3rd trembles and glows, 4th and on trembles hard with very faint lasers; a mark of the other side and it is a plain
+  triangle again. Drawing only (a CSS overlay on the chart; still under "reduce motion").
+- Live after 1.599's deploy: to check ?view=perf that no long radar_follow / radar_history ran on client 9 after it.
 
 ## 1.599 (18.12.2026): a stop dragged on the grid lands where it was let go (the owner's PLTR report)
 - The owner dragged PLTR's LIVE stop up, under the price, and got "הסטופ בצד הלא נכון של המחיר". Cause: the chart's price

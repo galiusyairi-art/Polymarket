@@ -636,6 +636,45 @@ class RadarSemiTest(unittest.TestCase):
         self._step(rd, gw, 5)
         self.assertEqual(S._sim(), {})
 
+    def test_200_only_longs_only_shorts_or_both_and_a_click_ignores_the_choice(self):
+        """(1.600, the owner: "רק שורטים, רק לונגים, 2 הצדדים ... אם אני ארמד הוא נכנס רק למה שמסומן למעלה. כניסה שלי ידנית
+        בלחיצה על האייקון מתעלמת ממה שמסומן למעלה")"""
+        a, rd, S, gw = self._make()
+        S.set(sides="short")
+        self.assertEqual(S.settings()["sides"], "short")
+        self.assertTrue(S.settings()["shorts"])
+        with self.assertRaises(ValueError):
+            S.set(sides="sideways")
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)  # (shorts only: a floor enters nothing)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 100.5)
+        self._step(rd, gw, 65)
+        self.assertEqual(S._sim()["PLTR"]["side"], "short")
+        a, rd, S, gw = self._make()  # (longs only: a ceiling enters nothing, a floor a long)
+        S.set(sides="long")
+        self.assertFalse(S.settings()["shorts"])
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.5)
+        self._step(rd, gw, 65)
+        self.assertEqual(S._sim()["PLTR"]["side"], "long")
+        a, rd, S, gw = self._make()  # (longs only, a click on a ceiling: entered all the same)
+        S.set(sides="long")
+        ts = self._bar(gw, 1)
+        self._mark_at("PLTR", "ceiling", ts, 100.5, at=gw.now - 8)
+        r = S.take("PLTR", ts, "ceiling", expect="SIM")
+        self.assertEqual(r["side"], "short")
+        a, rd, S, gw = self._make()  # (no choice stored yet: as "shorts" says)
+        S.set(shorts=False)
+        from polybot import radar_semi as RS
+        self.assertEqual(RS.sides_of(S.settings()), ("floor",))
+        S.set(shorts=True)
+        self.assertEqual(RS.sides_of(S.settings()), ("floor", "ceiling"))
+
     def test_a_shadow_short_stopped_by_the_ask(self):
         a, rd, S, gw = self._make()
         S.arm("PLTR", True)
@@ -857,8 +896,8 @@ class RadarSemiTest(unittest.TestCase):
         a, rd, S, gw = self._make()
         S.set(shorts=False)
         self._mark_at("PLTR", "ceiling", self._bar(gw, 1), 100.5, at=gw.now - 5)
-        with self.assertRaisesRegex(ValueError, "כבוי"):
-            S.take("PLTR", self._bar(gw, 1), "ceiling", expect="SIM")
+        r = S.take("PLTR", self._bar(gw, 1), "ceiling", expect="SIM")  # (1.600, the owner: a click ignores the choice)
+        self.assertEqual(r["side"], "short")
 
     def test_198_a_click_on_a_ceiling_shorts_a_stock_never_armed_once_ibkr_lends_it(self):
         a, rd, S, gw = self._make()

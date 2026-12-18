@@ -1780,6 +1780,7 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .sa-mode.live { background: #dc2626; color: #fff; }
 .sa-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
 .sa-bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.sa-bar select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .sa-bar input[type=number] { width: 84px; font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .sa-arm { display: inline-flex; gap: 4px; align-items: center; font: 700 12px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
 .sa-badge { font: 800 11px/1 system-ui, sans-serif; padding: 4px 6px; border-radius: 6px; background: #16a34a; color: #fff; white-space: nowrap; }
@@ -1821,6 +1822,24 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-x { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; width: 30px; height: 28px; cursor: pointer; font-size: 15px; }
 .rd-cv { position: relative; direction: ltr; } .rd-cv canvas { display: block; width: 100%; height: 330px; touch-action: none; cursor: crosshair; border-radius: 10px; background: var(--bg); }
 .rd-grid.focus .rd-cv canvas { height: min(68vh, 640px); }
+/* (1.600, the owner: a floor / ceiling repeated in a row stands out more each time: the 2nd bigger, the 3rd trembles and
+   glows, the 4th and on trembles hard with very faint lasers; another side and it is a plain triangle again) */
+.rd-streak { position: absolute; z-index: 2; pointer-events: none; width: 0; height: 0; color: var(--text); }
+.rd-streak .tri { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: grid; place-items: center; }
+.rd-streak .tri svg { width: 20px; height: 17px; display: block; }
+.rd-streak.floor { --glow: #22d3ee; } .rd-streak.ceiling { --glow: #a78bfa; }
+.rd-streak.l3 .tri { animation: rdshake .16s linear infinite; filter: drop-shadow(0 0 4px var(--glow)) drop-shadow(0 0 9px var(--glow)); }
+.rd-streak.l4 .tri { animation: rdshake2 .1s linear infinite; filter: drop-shadow(0 0 5px var(--glow)) drop-shadow(0 0 14px var(--glow)); }
+.rd-streak.l4 .tri svg { width: 23px; height: 20px; }
+.rd-streak .rays { position: absolute; left: 0; top: 0; width: 92px; height: 92px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, var(--glow) 0deg 1deg, transparent 1deg 30deg); opacity: .3;
+  -webkit-mask: radial-gradient(circle, transparent 13px, #000 15px, transparent 46px); mask: radial-gradient(circle, transparent 13px, #000 15px, transparent 46px);
+  animation: rdrays 6s linear infinite; }
+.rd-streak:not(.l4) .rays { display: none; }
+@keyframes rdshake { 0% { transform: translate(-50%, -50%) } 25% { transform: translate(calc(-50% + 1px), calc(-50% - 1px)) } 50% { transform: translate(calc(-50% - 1px), -50%) } 75% { transform: translate(-50%, calc(-50% + 1px)) } }
+@keyframes rdshake2 { 0% { transform: translate(-50%, -50%) rotate(0) } 25% { transform: translate(calc(-50% + 2.5px), calc(-50% - 1.5px)) rotate(4deg) } 50% { transform: translate(calc(-50% - 2.5px), calc(-50% + 1px)) rotate(-4deg) } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 2px)) rotate(2deg) } }
+@keyframes rdrays { from { transform: translate(-50%, -50%) rotate(0) } to { transform: translate(-50%, -50%) rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .rd-streak .tri, .rd-streak .rays { animation: none !important; } }
 .rd-tip { position: absolute; pointer-events: none; z-index: 3; background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 8px; padding: 6px 9px; font: 12.5px/1.45 system-ui, sans-serif; white-space: nowrap; direction: ltr; }
 .rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
 .rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -2176,13 +2195,13 @@ html.atlas-on .tk-fab { display: block; }
           <span class="rd-hbtns"><span class="sa-mode" id="sa-mode">SIM</span>
             <button class="btn small" id="sa-mode-btn">עבור ל-LIVE</button>
             <button class="btn small danger" id="sa-disarm">⏹ Disarm All</button></span></div>
-        <p class="muted a-sub" style="margin:6px 0 0">מסמנים "Arm" בגרף של מניה: המערכת נכנסת ללונג ברצפה הבאה שננעלת אחרי הסימון (לא ברצפה שכבר על הגרף), עם סטופ STP של אינטראקטיב קצת מתחת לרצפה, ויוצאת בתקרה הבאה. עם "שורט בתקרה": תקרה נכנסת לשורט, הסטופ קצת מעל התקרה, ויוצאת ברצפה הבאה. הסימון שסוגר פוזיציה אף פעם לא פותח את ההפוכה. SIM: צל על המחירים של IBKR, בלי שום פקודה. אחרי כל הפעלה מחדש: SIM ושום מניה לא מסומנת. רק מניות, לא חוזים.</p>
+        <p class="muted a-sub" style="margin:6px 0 0">מסמנים "Arm" בגרף של מניה: המערכת נכנסת ללונג ברצפה הבאה שננעלת אחרי הסימון (לא ברצפה שכבר על הגרף), עם סטופ STP של אינטראקטיב קצת מתחת לרצפה, ויוצאת בתקרה הבאה. בבחירה "רק שורטים" או "2 הצדדים": תקרה נכנסת לשורט, הסטופ קצת מעל התקרה, ויוצאת ברצפה הבאה. הסימון שסוגר פוזיציה אף פעם לא פותח את ההפוכה. SIM: צל על המחירים של IBKR, בלי שום פקודה. אחרי כל הפעלה מחדש: SIM ושום מניה לא מסומנת. רק מניות, לא חוזים.</p>
         <div class="sa-bar">
           <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
           <span>טריגר</span><div class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></div>
           <div class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></div>
           <label title="ציוץ עדין בכל רצפה או תקרה חדשה, וצ'צ'ינג בכניסה של החצי-אוטומטי: כל עוד הדף פתוח, גם בטאב אחר של האתר וגם כשהדפדפן ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
-          <label title="תקרה ננעלת אחרי הסימון: כניסה לשורט, הסטופ קצת מעל התקרה, יציאה ברצפה הבאה (רק כש-IBKR משאילה את המניה בקלות)"><input type="checkbox" id="sa-shorts"> שורט בתקרה</label>
+          <label title="במה מניה מסומנת (Arm) נכנסת לבד: רצפה = לונג, תקרה = שורט (רק כש-IBKR משאילה את המניה בקלות). לחיצה על 🔥 או על שורה מהבהבת נכנסת למה שנלחץ, בלי קשר לבחירה כאן">כניסה אוטומטית <select id="sa-sides"><option value="both">2 הצדדים</option><option value="long">רק לונגים</option><option value="short">רק שורטים</option></select></label>
           <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
           <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
           <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
@@ -5462,6 +5481,42 @@ const RD_SVG = {
   floor: '<svg width="14" height="12" viewBox="0 0 14 12"><path d="M7 1 L13 11 L1 11 Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
   ceiling: '<svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 1 L7 1 L7 11 Z" fill="currentColor"/><path d="M1 1 L13 1 L7 11 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
 };
+// (1.600, the owner: "אם הסימון הבא באותה מניה הוא שוב אותו הדבר כמו מקודם, אז האייקון קצת יותר בולט, אם זה פעם שלישית
+//  אז הוא כבר רוטט וזוהר קצת ופעם רביעית בכלל הוא רוטט רציני ויוצאים ממנו לייזרים מאוד מאוד עדינים. ברגע שיש סימון שונה
+//  ... הסימונים הויזואליים מפסיקים": the newest mark and how many of the same side came in a row before it, the same
+//  New York day; null under two)
+function rdStreak(sigs) {
+  const xs = (sigs || []).filter((s) => s && s.ts != null).slice().sort((p, q) => p.ts - q.ts);
+  if (xs.length < 2) return null;
+  const last = xs[xs.length - 1], day = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { timeZone: RD_TZ }), d = day(last.ts);
+  let n = 0;
+  for (let i = xs.length - 1; i >= 0 && xs[i].side === last.side && day(xs[i].ts) === d; i--) n++;
+  return n >= 2 ? { s: last, n } : null;
+}
+function rdStreakDraw(k, c, st, idx, a, b, X, Y, all, size, ctx) {
+  const cv = $("rd-cv-" + k), box = cv && cv.parentElement; if (!box) return;
+  let el = box.querySelector(".rd-streak");
+  const q = st ? idx.get(st.s.ts) : null;
+  if (!st || q == null || q < a || q >= b) { if (el) el.remove(); return; }
+  const x = X(q), y0 = st.s.side === "floor" ? Y(all[q][3]) : Y(all[q][2]);
+  if (st.n === 2) {  // (the 2nd: a bigger triangle with a ring, on the canvas)
+    rdTriangle(ctx, st.s.side, x, y0, size * 1.45, false);
+    const cy = st.s.side === "floor" ? y0 + 4 + size * 0.63 : y0 - 4 - size * 0.63;
+    ctx.save(); ctx.globalAlpha = 0.55; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, cy, size * 1.25, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    c._marks.push({ s: st.s, x, y: cy, faint: false, q });
+    if (el) el.remove();
+    return;
+  }
+  const cls = `rd-streak ${st.s.side} ${st.n >= 4 ? "l4" : "l3"}`;
+  if (!el) { el = document.createElement("div"); el.innerHTML = '<div class="rays"></div><div class="tri"></div>'; box.appendChild(el); }
+  if (el.className !== cls) el.className = cls;
+  const tri = el.querySelector(".tri");
+  if (tri.dataset.side !== st.s.side) { tri.innerHTML = RD_SVG[st.s.side]; tri.dataset.side = st.s.side; }
+  const cy = st.s.side === "floor" ? y0 + 6 + 9 : y0 - 6 - 9;
+  el.style.left = `${x}px`; el.style.top = `${cy}px`;
+  el.title = `${st.n} ${st.s.side === "floor" ? "רצפות" : "תקרות"} ברצף`;
+  c._marks.push({ s: st.s, x, y: cy, faint: false, q });  // (its tooltip on hover, as any mark's)
+}
 function rdTriangle(ctx, side, x, y, s, faint) {
   // (x: the bar's centre; y: the low under it (floor) or the high over it (ceiling); s: the triangle's side)
   const h = s * 0.866, gap = 4;
@@ -5611,7 +5666,7 @@ function saRender(v) {
   const ae = document.activeElement;
   [["sa-usd", S.entry_usd], ["sa-max", S.max_open], ["sa-kill", Math.abs(S.kill || 0)]].forEach(([id, x]) => { if (ae !== $(id)) $(id).value = x; });
   $("sa-auto").checked = !!S.auto_exit; $("sa-single").checked = !!S.single_shot; $("sa-open").checked = !!S.block_open;
-  $("sa-shorts").checked = S.shorts !== false;
+  if (ae !== $("sa-sides")) $("sa-sides").value = saSides(S);
   document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
   document.querySelectorAll("[data-sa-preset]").forEach((b) => b.classList.toggle("on", b.dataset.saPreset === S.preset));
   $("sa-day").innerHTML = `היום: <b class="${(v.day_pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(v.day_pnl)}</b>${v.killed ? ` · <b class="sa-down">⛔ ${esc(v.killed.why)}</b>` : ""}`;
@@ -5677,7 +5732,7 @@ document.addEventListener("change", async (e) => {
   else if (id === "sa-auto") saSet({ auto_exit: e.target.checked });
   else if (id === "sa-single") saSet({ single_shot: e.target.checked });
   else if (id === "sa-open") saSet({ block_open: e.target.checked });
-  else if (id === "sa-shorts") saSet({ shorts: e.target.checked });
+  else if (id === "sa-sides") saSet({ sides: e.target.value });
 });
 document.addEventListener("click", async (e) => {
   const t = e.target.closest && e.target.closest("[data-sa-tf],[data-sa-preset],#sa-mode-btn,#sa-disarm,[data-sa-add],[data-sa-close]");
@@ -5687,7 +5742,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "sa-disarm") { await post("/api/atlas/radar/semi/disarm_all", {}); return saLoad(); }
   if (t.id === "sa-mode-btn") {
     const live = SA.v && SA.v.mode === "LIVE";
-    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, סטופ STP, יציאה בתקרה.</p>${SA.v && SA.v.settings && SA.v.settings.shorts !== false ? `<p><b>"שורט בתקרה" דלוק:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
+    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, סטופ STP, יציאה בתקרה.</p>${SA.v && SA.v.settings && saSides(SA.v.settings) !== "long" ? `<p><b>כניסה אוטומטית גם לשורט:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
     await post("/api/atlas/radar/semi/mode", { mode: live ? "SIM" : "LIVE", confirm: !live });
     return saLoad();
   }
@@ -5896,10 +5951,12 @@ async function saTake(sym, ts, side) {
   }
 }
 const RD_ARM_BACK = 30;  // (radar_semi.ARM_BACK: a mark locked this many seconds before an Arm still enters)
-function rdArmable(r) {  // (the semi-automatic mode would take it: its timeframe and preset, a ceiling only with shorts on)
-  const S = SA.v && SA.v.settings;
-  return !!(S && r.s.at && r.tf === S.tf && rdPref.preset === S.preset && (r.s.side === "floor" || S.shorts !== false));
+function rdArmable(r) {  // (a click enters it: the semi-automatic mode's timeframe and preset; 1.600: either side, whatever the
+  const S = SA.v && SA.v.settings;  //  long / short choice says, the owner: "כניסה שלי ידנית... נכנסת בכל מקרה למה שלחצתי")
+  return !!(S && r.s.at && r.tf === S.tf && rdPref.preset === S.preset);
 }
+// (1.600) the marks an armed stock enters on by itself: both, longs only (floors), shorts only (ceilings)
+function saSides(S) { return S && ["both", "long", "short"].includes(S.sides) ? S.sides : (S && S.shorts === false ? "long" : "both"); }
 function rdFeed(fresh) {
   const rows = [];
   RD.charts.forEach((c) => c.signals.forEach((s) => rows.push({ s, sym: c.sym, tf: c.tf })));
@@ -6010,8 +6067,10 @@ function rdDraw(k) {
       ctx.save(); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, c._marks[c._marks.length - 1].y, size, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }
   };
-  c.signals.forEach((s) => mark(s, false));
+  const stk = rdStreak(c.signals);
+  c.signals.forEach((s) => { if (!(stk && s === stk.s)) mark(s, false); });
   c.preview.forEach((s) => mark(s, true));
+  rdStreakDraw(k, c, stk, idx, a, b, X, Y, all, size, ctx);
   // (the trading mode's lines: the entry dashed, the stop and the take-profit solid, each with its label; a line being
   //  dragged at the pointer, with what it would mean)
   c._lines = [];

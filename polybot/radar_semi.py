@@ -39,7 +39,8 @@ from .locktime import TimedLock
 log = logging.getLogger("polybot")
 
 DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": True, "auto_exit": True, "single_shot": True,
-            "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True, "shorts": True}
+            "cooldown": 300.0, "max_open": 4, "kill": -300.0, "block_open": True, "shorts": True,
+            "sides": None}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -49,6 +50,18 @@ EVERY = 4.0  # seconds between two looks at an armed stock's chart
 OPEN_BLOCK_M = 10  # minutes after 9:30 with no automatic entry (block_open)
 DISARM_BEFORE = 5  # minutes before the close every stock is disarmed
 QUOTE_STALE = 15.0  # seconds: a bid / ask older than this is no price for SIM
+# (1.600, the owner: "רק שורטים, רק לונגים, 2 הצדדים": which marks an armed stock enters on; None: as "shorts" said)
+SIDES = {"both": ("floor", "ceiling"), "long": ("floor",), "short": ("ceiling",)}
+
+
+def sides_of(S):
+    """The marks the robot enters on by itself (an arming): the owner's choice; a click on a mark ignores it."""
+    v = S.get("sides")
+    if v not in SIDES:
+        v = "both" if S.get("shorts") else "long"
+    return SIDES[v]
+
+
 LEND_EVERY = 300.0  # seconds between two reads of IBKR's lending answer for an armed stock (the shadow's shorts)
 ARM_BACK = 30.0  # (the owner 18.12.2026) a mark locked up to this many seconds before the arming still enters
 FRESH = 15.0  # (the chaos review) seconds past its lock a floor may still be taken: after a stall / an outage, never
@@ -162,6 +175,10 @@ class RadarSemi:
                     raise ValueError("רגישות לא מוכרת")
             elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts"):
                 v = bool(v)
+            elif k == "sides":
+                if v not in SIDES:
+                    raise ValueError("כיוון לא מוכר: לונגים, שורטים או שני הצדדים")
+                S["shorts"] = v != "long"  # (kept in step: the page's LIVE warning reads it)
             elif k == "max_open":
                 v = int(v)
                 if not 1 <= v <= 12:
@@ -246,7 +263,7 @@ class RadarSemi:
         # (1.593, the owner: "אם אני עושה arm ב-30 שניות הראשונות שאחרי הסימון רצפה או תקרה - זה עדיין נכנס": the
         #  newest floor / ceiling locked up to ARM_BACK seconds ago is left unseen, taken at the next look on the usual
         #  conditions (the live feed, the stop's side of the price, the limits, the blocks), within FRESH of the arming)
-        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        sides = sides_of(S)
         sigs = ch.get("signals") or []
         back = [s for s in sigs if s["side"] in sides and 0 <= now - s.get("at", 0) <= ARM_BACK]
         back = max(back, key=lambda s: (s["ts"], s["side"] == "floor")) if back else None
@@ -255,7 +272,7 @@ class RadarSemi:
                                "seen": {(s["ts"], s["side"]) for s in sigs} - ({(back["ts"], back["side"])} if back else set()),
                                "back": (back["ts"], back["side"]) if back else None}
             self.last_look[sym] = now - EVERY if back else now  # (a mark just behind: looked at, at once)
-        if S.get("shorts") and self.mode == "SIM":
+        if "ceiling" in sides_of(S) and self.mode == "SIM":
             self._lend_look(sym, now)  # (ready before the first ceiling)
         out = {"ok": True, "armed": True, "ts": now}
         if back:
@@ -283,15 +300,13 @@ class RadarSemi:
             raise ValueError("חצי-אוטומטי רק במניות (לא חוזים עתידיים)")
         if sym not in (self.radar.settings().get("symbols") or []):
             raise ValueError("המניה לא ברשימת הרדאר")
-        S = self.settings()
-        if side == "ceiling" and not S.get("shorts"):
-            raise ValueError("\"שורט בתקרה\" כבוי: תקרה לא נכנסת")
+        S = self.settings()  # (1.600, the owner: a click enters what was clicked, whatever the long / short choice says)
         if rd.session_state(now, False) != "open":
             raise ValueError("השוק סגור: אין כניסה")
         ch = self._chart(sym, S, now)
         if ch.get("error"):
             raise ValueError(f"הגרף לא נקרא: {ch['error']}")
-        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        sides = ("floor", "ceiling")  # (a newer mark of either side: this one is no longer the stock's latest)
         sigs = ch.get("signals") or []
         f = next((x for x in sigs if int(x["ts"]) == ts and x["side"] == side), None)
         if f is None:
@@ -557,7 +572,7 @@ class RadarSemi:
         if a is None or now - self.last_look.get(sym, 0) < EVERY:
             return
         self.last_look[sym] = now
-        if S.get("shorts") and self.mode == "SIM":
+        if "ceiling" in sides_of(S) and self.mode == "SIM":
             self._lend_look(sym, now)
         ch = self._marks(sym, now, {**S, "tf": a["tf"], "preset": a["preset"], "spring": a["spring"]})
         if ch is None:
@@ -567,7 +582,7 @@ class RadarSemi:
         for s in new:
             a["seen"].add((s["ts"], s["side"]))
         # (1.593, the owner 18.12.2026: "גם שורט זה בסדר להכנס": a ceiling enters a short, when shorts are on)
-        sides = ("floor", "ceiling") if S.get("shorts") else ("floor",)
+        sides = sides_of(S)  # (1.600: only longs, only shorts, or both, the owner's choice)
         back = a.get("back")
         floors = [s for s in new if s["side"] in sides and (s["ts"] + period > a["ts"] - rd.LOCK_GRACE
                                                            or (s["ts"], s["side"]) == back)]
