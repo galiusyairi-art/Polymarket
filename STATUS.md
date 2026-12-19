@@ -26,6 +26,14 @@ portfolio value until then.
   wording; (b) the bid one tick inside a 4c+ book (alone at its level, a 1c edge).
 - **Reset:** the 0-fill run archived as paper@1606 / paper_le@1606; $600 and the 7-day clock from this deploy (the
   gate's deadline moves with it). To verify 1-2 h after the deploy: two-sided maker fills (Yes and No).
+- **The check at 15:00Z (1.57 h after the deploy): 0 fills, one-sided or two-sided.** 12 markets quoted, 24 resting
+  buys, 8 at the best bid (some above it), the others a tick under; the queue ahead 0-9,897 shares (median ~230).
+  Prints healthy (6,857 reads, 0 errors). No error. **The cause is the market, not the quotes:** read straight from
+  /v2/trades, the 12 quoted markets saw **0 taker trades** since the reset (their last one 1.7-21 h ago). Over all 258
+  tracked markets: 192 taker trades, $29.6k, of which **$29.4k (88% of the trades) in the "reach" (barrier) markets**,
+  which FairBot does not quote (no model for them); all the "above/below" markets together: 23 trades, ~$250. So
+  options (a)/(b) would barely change the count. Waiting on the owner: (a), (b), or have the team examine whether the
+  barrier markets are worth a research card (not checked yet, not built).
 
 ## 1.605 also (19.12.2026): FairBot's final upgrade and its last 7-day chance (the owner & advisor's letter of 19.12)
 - **Neon freeze verdict (neon-full-20261219-0044.zip, v1.604): FAIL.** One final 7-day paper chance, to 26.12.2026;
