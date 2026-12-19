@@ -4224,6 +4224,9 @@ class Engine:
         self.health.count(source)
         if source in ("binance", "coinbase"):
             self.leads.add(source, asset, price)
+            fb = getattr(self, "fairbot", None)
+            if fb is not None:  # (1.605, FairBot's fix 2.2: its spot from the streams, under 0.3 s old; cheap, no lock)
+                fb.on_spot(str(asset).upper(), price, source)
         self.health.fast_seen(source, asset)
         for tracker in self.by_asset.get(asset, ()):
             tracker.on_fast(ts, price, source)

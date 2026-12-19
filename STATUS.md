@@ -1,13 +1,52 @@
 # Polybot: where things stand
 
-Last updated 18.12.2026, at version 1.605. The owner is in Vienna. Polymarket pays the
+Last updated 19.12.2026, at version 1.605. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.605 also (19.12.2026): FairBot's final upgrade and its last 7-day chance (the owner & advisor's letter of 19.12)
+- **Neon freeze verdict (neon-full-20261219-0044.zip, v1.604): FAIL.** One final 7-day paper chance, to 26.12.2026;
+  failing the gate, FairBot is retired for good. One single release: Atlas semi-auto + daily mail + Owner Brain (above)
+  with FairBot's upgrade. `LIVE_FUTURES_ENABLED` stays False; the Discovery Suite stays on `claude/atlas-research`.
+  FairBot stays PAPER (live not enabled; that needs the owner). The 18.12 "fairbot.py unchanged" test is replaced by one
+  that keeps the Atlas parts apart from FairBot.
+- **The 5 fixes (paper):** (1) quoting by the maker's quality: clean book 2-6c, depth x liquidity, model within 4c of
+  the mid after a rolling per-expiry basis (median FV-mid, half-life 30 min, max +-2c); MAX_GAP 12c still the hard
+  reject; the digital priced off spot x Deribit's F/index; a guard of +-1c when the day's maker buys are outside 30-70%
+  Yes (>= 10 fills). (2) a 1 s fast pass (books of the quoted / resting / held markets only, one call), a 30 s slow
+  thread (Deribit, discovery, markouts, settle, dust, the other books), a prints thread; spot from the engine's Binance /
+  Coinbase streams (Coinbase only when Binance is silent 1 s; REST fallback); a spot move costing a resting quote 0.8c
+  wakes the fast pass at once; a new buy only on a book read within 3 s. (3) exit ladder: 0-4 h FV + EXIT_PAD (less
+  near the cap); 4-18 h one tick ahead of the ask wall (at most FV, a tick over the bid); over 18 h into the bid
+  (fill-and-kill at the bid read, every 30 s at most, kind "Exit"). (4) the -3% day = liquidate-only: live cancels its
+  buys, no new ones till the UTC day ends, exits kept and pushed (stage 2; stage 3 from 12 h); paper_le takes no buy
+  that day but its sales go on (before, it froze its inventory: -$66.83 on 14.12); paper itself never stops (the
+  owner's rule) and pushes the exits of the tokens paper_le holds. (5) Mode B (taker) retired; dust (< 0.05 sh or
+  < $0.05) written off; a book cross credited only when two reads in a row show it.
+- **Prints back:** Polymarket retired the Data API v1 (410 since ~18.12; the paper saw no prints). Now
+  `/v2/trades?condition_id=...` (takers only, fields mapped). `wallets.py` still reads v1 (open).
+- **Reset:** the 19.12 run archived as paper@1605 / paper_le@1605; paper and paper_le start again at $600.
+- **The gate (set by the letter, 26.12 = start + 7 days), all must hold:** >= 100 closed maker round trips; the maker
+  buys' Yes share 30-70%; maker BUY and SELL 1 h markouts > 0 (or the round trips' realised P&L, settlements out, > $6);
+  net > +1.5% on paper AND on paper_le; <= 1 -3% day on each; max drawdown < 6% on each. Else: retire. Shown on the
+  Neon tab and mailed once; nothing is switched by itself.
+- Interpretations, after the expert + chaos review (both ran before the push; their fixes are in): 12-18 h stays
+  stage 2; a round trip = a maker-bought position sold out (partial sales don't count); the SELL markout covers the
+  maker and the stage-3 sales; "clearly positive" round-trip P&L = its cluster bootstrap's (by market) 10th
+  percentile of the mean > 0 (no $ line of ours); max DD sampled once a minute, a level counted only when two samples
+  in a row hold it; the gate counts only data before its deadline and its first verdict there is final; the guard
+  pushes outside 40-60% Yes (room inside the gate's 30-70%); paper's own exits are NOT pushed by paper_le's halt
+  (paper stays the strategy's record; paper_le = paper with no buys after its -3%); a position's exit clock is the
+  shares' mean age (an add is not dumped into the bid); stage 3 never leaves a remainder under the 5-share minimum,
+  on the fast pass's own book (no sleep under the lock); the paper also fills a bid by the mint (a taker buying the
+  other token at 1-p or more; the other token's asks at that price and our queue first; tagged oid "mint").
+- Watch on the paper: fills with |FV-mid| > 2c; the pace of round trips by 48 h (under ~30 = a likely fail);
+  the "mint" fills' share and markouts; spot_age_eval on the Neon tab (the streams).
+
 ## 1.605 (18.12.2026): the owner & advisor's spec of 18.12 (mail section, Owner Brain, training script) + SIM trailing stop
 - **Release gate (the spec):** before this deploy restarts the bot, the owner downloads the final Neon freeze bundle
-  `neon-full-20261218.zip` (control centre, "מידע מלא ניאון💠"). `polybot/fairbot.py` is not changed in this release
-  (a test checks its sha256).
+  `neon-full-20261218.zip` (control centre, "מידע מלא ניאון💠"). (Superseded 19.12: FairBot's upgrade joins this
+  release, see above.)
 - **Part 1, the daily mail:** a section "מסחר חצי-אוטומטי (רדאר)" in both daily mails (`atlas_mail.py`): one block per
   mode (LIVE, PAPER), never summed together; SIM is not in the mail (the owner 19.12: "לא מעניין אותי ה-SIM, תוציא
   אותו מהמייל. רק לאיסוף מידע": it goes on in the ledger and the Owner Brain); KPIs (count, $ and %, win rate with avg win/loss, armed vs manual)

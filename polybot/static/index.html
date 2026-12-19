@@ -10059,11 +10059,13 @@ function fairRender(el) {
   const when = (ts) => ts ? new Date(ts * 1000).toLocaleString("he-IL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
   const c1 = (p) => p == null ? "–" : (p * 100).toFixed(1) + "¢";
   const KIND = { above: "מעל", below: "מתחת", reach_up: "נוגע ↑", reach_down: "נוגע ↓" };
-  const SRC = { deribit: "Deribit", dvol: "DVOL", rv7d: "תנודתיות 7 ימים", binance: "Binance", coinbase: "Coinbase" };
+  const SRC = { deribit: "Deribit", dvol: "DVOL", rv7d: "תנודתיות 7 ימים", binance: "Binance", coinbase: "Coinbase",
+    binance_ws: "Binance (זרם חי)", coinbase_ws: "Coinbase (זרם חי)" };
   const NOTE = { stale: "ספוט ישן: ציטוטים בוטלו", no_iv: "אין תנודתיות", gap: "רחוק מדי מהמחיר: לא נוגעים", expired: "פג", kill: "עצור",
     barrier: "שוק נגיעה (reach/dip): כבוי", band: "מחוץ לטווח 15¢–85¢", not_top: "לא בין השווקים המובילים: בלי קנייה",
-    thin: "נזילות מתחת ל-$2,000: בלי קנייה", tight: "ספר צפוף מ-2¢: בלי קנייה", cap: "התקרה למטבע / לתפוגה מלאה: בלי קנייה", no_mid: "אין ספר: בלי קנייה" };
-  const feedChips = Object.entries(D.feeds).map(([c, f]) => `<span class="chip ${f.ok ? "good" : "bad"}" title="ספוט ${esc(SRC[f.spot_src] || f.spot_src || "–")}${f.spot_age == null ? "" : `, לפני ${Math.round(f.spot_age)} שנ׳`}">${f.ok ? "🟢" : "🔴"} ${c} ${f.spot == null ? "" : ltr(f.spot.toLocaleString("en-US", { maximumFractionDigits: 2 }))} · IV: ${esc(SRC[f.iv_src] || "–")}</span>`).join("");
+    thin: "נזילות מתחת ל-$2,000: בלי קנייה", tight: "ספר צפוף מ-2¢: בלי קנייה", cap: "התקרה למטבע / לתפוגה מלאה: בלי קנייה", no_mid: "אין ספר: בלי קנייה",
+    wide: "ספר רחב מ-6¢: בלי קנייה", disagree: "המודל רחוק מהאמצע יותר מ-4¢: בלי קנייה", halt: "מכירה בלבד עד סוף היום (‎-3%‎)" };
+  const feedChips = Object.entries(D.feeds).map(([c, f]) => `<span class="chip ${f.ok ? "good" : "bad"}" title="ספוט ${esc(SRC[f.spot_src] || f.spot_src || "–")}${f.spot_age == null ? "" : `, לפני ${f.spot_age < 10 ? f.spot_age.toFixed(1) : Math.round(f.spot_age)} שנ׳`}">${f.ok ? "🟢" : "🔴"} ${c} ${f.spot == null ? "" : ltr(f.spot.toLocaleString("en-US", { maximumFractionDigits: 2 }))} · IV: ${esc(SRC[f.iv_src] || "–")}</span>`).join("");
   const kill = C.kill ? `<div class="a-banner" style="margin:10px 0 0">🛑 <b>${esc(C.kill_why || "")}</b> (${when(C.kill_at)}). כל הציטוטים בוטלו ואין כניסות חדשות. <button class="btn small danger" data-fb-reset>אפס את המתג</button></div>` : "";
   const ctl = `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
       <h2 style="margin:0;margin-inline-end:auto">FairBot (שווי הוגן)</h2>
@@ -10080,7 +10082,10 @@ function fairRender(el) {
       <span class="chip">סה״כ: <b class="${cls(D.total_pnl)}">${signedUsd(D.total_pnl)}</b></span>
       <span class="chip">אחוז הצלחה: <b>${D.win_rate == null ? "–" : Math.round(D.win_rate * 100) + "%"}</b> (${D.closed})</span>
       <span class="chip">${live ? "🟢 כסף אמיתי" : "📝 נייר: מילוי מדומה מול הספר האמיתי"}</span>
-      ${!live ? `<span class="chip" title="בנייר FairBot לא נעצר לעולם. אלה הימים שבהם בכסף אמיתי היה נעצר על הפסד יומי של ${D.rules.daily_dd * 100}%">ימים שבכסף אמיתי היה נעצר: <b>${(D.paper_dd_days || []).length}</b></span>` : ""}</div>
+      ${!live ? `<span class="chip" title="בנייר FairBot לא נעצר לעולם. אלה הימים שבהם בכסף אמיתי היה עובר למכירה בלבד על הפסד יומי של ${D.rules.daily_dd * 100}%">ימים של ‎-3%‎ (בכסף אמיתי: מכירה בלבד): <b>${(D.paper_dd_days || []).length}</b></span>` : ""}
+      ${D.halted ? `<span class="chip bad">⛔ מכירה בלבד עד סוף היום (UTC)</span>` : ""}
+      ${D.spot_age_eval && D.spot_age_eval.p50 != null ? `<span class="chip" title="גיל הספוט ברגע ההערכה (חציון / 90%), ${D.spot_age_eval.n} מדידות">⚡ גיל ספוט: <b>${D.spot_age_eval.p50.toFixed(2)}</b> / ${D.spot_age_eval.p90.toFixed(2)} שנ׳</span>` : ""}
+      ${D.yes_share && D.yes_share.v != null ? `<span class="chip" title="חלק ה-Yes בקניות המייקר ב-24 השעות האחרונות (${D.yes_share.n}); מחוץ ל-30%–70% הציטוטים זזים ב-1¢">⚖️ Yes בקניות: <b>${D.yes_share.v}%</b>${D.yes_share.shift_c ? ` · הזזה ${D.yes_share.shift_c > 0 ? "+" : ""}${D.yes_share.shift_c}¢` : ""}</span>` : ""}</div>
     ${D.last_error ? `<p class="muted" style="margin:8px 0 0"><small>שגיאה אחרונה: ${esc(D.last_error)}</small></p>` : ""}</div>`;
   const pos = (r) => r.position && r.position.length ? r.position.map((p) => `${p.outcome} ${p.shares} @ ${c1(p.avg)}`).join("<br>") : "–";
   const rows = D.markets.map((r) => `<tr><td class="q">${esc(r.question)}${r.note ? `<br><small class="muted">${NOTE[r.note] || esc(r.note)}</small>` : ""}</td><td>${r.coin}</td>
@@ -10093,8 +10098,9 @@ function fairRender(el) {
       <tr><th>שוק</th><th>מטבע</th><th>סטרייק ותפוגה</th><th>ספוט</th><th>IV</th><th>שווי הוגן</th><th>אמצע פולימרקט</th><th>יתרון (¢)</th><th>הציטוטים שלנו (קנייה / מכירה)</th><th>פוזיציה</th><th>רווח לא ממומש</th></tr>${rows}</table></div>`
       : '<p class="muted" style="margin:0">עוד לא נמצאו שווקים (החיפוש רץ כל 10 דקות).</p>'}
     <p class="help" style="margin:8px 0 0">שווי הוגן = הסיכוי לפי הספוט והתנודתיות של האופציות. ציטוט: שווי הוגן ∓ ${c1(D.rules.half_spread)}, מוזז לפי המלאי; מתחלף כשהשווי זז ${c1(D.rules.refresh_move)} ומעלה.
-      קנייה מיידית כשהמחיר נמוך מהשווי ב-${c1(D.rules.taker_min_edge)} ועמלה, ואז מכירה במחיר השווי + ${c1(D.rules.exit_pad)}. פוזיציה מעל ${D.rules.time_stop_h} שעות מוצעת ב-min(שווי, המחיר הנמוך במכירה).
-      סיכון: רבע קלי, עד ${D.rules.per_trade * 100}% מהתיק לטרייד, ${D.rules.per_market * 100}% לשוק, חשיפה נטו למטבע עד ${D.rules.net_delta * 100}%; הפסד יומי מעל ${D.rules.daily_dd * 100}% עוצר הכל.</p></div>`;
+      מייקר בלבד (מצב B, הטייקר, פרש לצמיתות). קנייה רק בספר נקי (${c1(D.rules.quote_min_spread)}–${c1(D.rules.quote_max_spread)}) שהמודל בו עד ${c1(D.rules.quote_max_agree)} מהאמצע, אחרי תיקון בסיס מתגלגל לכל תפוגה (עד ${c1(D.rules.basis_max)}).
+      יציאה בשלושה שלבים: עד ${D.rules.exit_stage2_h} שעות בשווי + ${c1(D.rules.exit_pad)}; אחר כך טיק אחד לפני המוכר הכי זול (לכל היותר השווי); מעל ${D.rules.exit_stage3_h} שעות מכירה לקונה.
+      סיכון: רבע קלי, עד ${D.rules.per_trade * 100}% מהתיק לטרייד, ${D.rules.per_market * 100}% לשוק, חשיפה נטו למטבע עד ${D.rules.net_delta * 100}%; הפסד יומי מעל ${D.rules.daily_dd * 100}%: מכירה בלבד עד סוף היום (היציאות מואצות, מעל ${D.rules.halt_stage3_h} שעות לקונה).</p></div>`;
   const trades = `<div class="card"><h2 style="margin:0 0 8px">טריידים שנסגרו</h2>${D.trades.length ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
       <tr><th>מתי</th><th>שוק</th><th>צד</th><th>אופן</th><th>כניסה</th><th>יציאה</th><th>מניות</th><th>רווח</th></tr>
       ${D.trades.map((t) => `<tr><td>${when(t.ts)}</td><td class="q">${esc(t.question)}</td><td>${t.outcome}</td><td>${t.entry_kind === "Taker" ? "Taker" : "Maker"}${t.kind === "Settle" ? " · הוכרע" : ""}</td>
@@ -10110,28 +10116,26 @@ function fairRender(el) {
   const ck = (ok, t) => `<li>${ok ? "✅" : "⬜"} ${t}</li>`;
   const cv = (arr, k) => (arr || []).find((x) => x.k === k) || {};
   const cents = (v) => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "¢";
-  const takerCard = TK ? `<div class="card"><h2 style="margin:0 0 4px">⚡ מצב B (טייקר): ${vtxt(TK.verdict)}${TK.on ? "" : " · כבוי לצמיתות"}</h2>
-    <p class="help" style="margin:0 0 8px">הכלל של היועץ (נקבע לפני הנתונים), מאז ${when(TK.since)}: markout נטו (אחרי עמלת טייקר) של קניות טייקר, שעה ו-24 שעות אחרי.
-      טייקר רק כשהקריאה מ-Deribit טרייה מ-${TK.rules.iv_age_s} שניות, ופער עד ${c1(TK.rules.max_gap)}.</p>
-    <ul style="margin:0;padding-inline-start:18px">${ck(cv(TK.checks, "n").ok, `לפחות ${TK.rules.pass_n} קניות עם שני המדדים: <b>${cv(TK.checks, "n").v ?? 0}</b> (${TK.taker_buys} קניות עד עכשיו)`)}
-      ${ck(cv(TK.checks, "expiries").ok, `לפחות ${TK.rules.expiries} תפוגות שונות: <b>${cv(TK.checks, "expiries").v ?? 0}</b>`)}
-      ${ck(cv(TK.checks, "mean_1h").ok, `ממוצע אחרי שעה מעל +${TK.rules.pass_1h_c}¢: <b>${cents(cv(TK.checks, "mean_1h").v)}</b>`)}
-      ${ck(cv(TK.checks, "mean_24h").ok, `ממוצע אחרי 24 שעות מעל +${TK.rules.pass_24h_c}¢: <b>${cents(cv(TK.checks, "mean_24h").v)}</b>`)}
-      ${ck(cv(TK.checks, "low_1h").ok && cv(TK.checks, "low_24h").ok, `הגבול התחתון (bootstrap, 90%) מעל 0 בשניהם: <b>${cents(cv(TK.checks, "low_1h").v)} / ${cents(cv(TK.checks, "low_24h").v)}</b>`)}</ul>
-    <p class="muted" style="margin:8px 0 0">כישלון: אחרי ${TK.rules.fail_n} קניות, ממוצע של שעה מתחת ל-0 ← מצב B נכבה לצמיתות ו-FairBot ממשיך כמייקר בלבד.${TK.off_why ? ` <b>כובה ${when(TK.off_at)}: ${esc(TK.off_why)}</b>` : ""}</p></div>` : "";
+  const takerCard = TK ? `<div class="card"><h2 style="margin:0 0 4px">⚡ מצב B (טייקר): פרש לצמיתות</h2>
+    <p class="help" style="margin:0">לפי מכתב הבעלים והיועץ מ-19.12: FairBot מייקר בלבד. הכרטיס שלו נשמר כרשומה (${TK.taker_buys} קניות טייקר, ממוצע אחרי שעה ${cents(cv(TK.checks, "mean_1h").v)}).</p></div>` : "";
   const moRows = Object.entries(MO).map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g.fills}</td><td>${g.n_1h}</td><td class="${cls(g.mean_1h)}">${cents(g.mean_1h)}</td><td>${g.n_24h}</td><td class="${cls(g.mean_24h)}">${cents(g.mean_24h)}</td></tr>`).join("");
   const moCard = `<div class="card"><h2 style="margin:0 0 8px">📏 Markout: מה קרה למחיר אחרי כל מילוי</h2>${moRows ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
       <tr><th>סוג</th><th>מילויים</th><th>נמדדו אחרי שעה</th><th>ממוצע שעה</th><th>נמדדו אחרי 24 שעות</th><th>ממוצע 24 שעות</th></tr>${moRows}</table></div>` : '<p class="muted" style="margin:0">עוד אין מילויים שנמדדו.</p>'}
     <p class="help" style="margin:8px 0 0">בסנטים למניה, אחרי עמלה: לקנייה, אמצע השוק אחרי הזמן פחות המחיר ששולם; למכירה, להפך. חיובי = המחיר הלך לטובתנו.</p></div>`;
   const S1 = GT && GT.stage1;
-  const gateCard = GT ? `<div class="card"><h2 style="margin:0 0 4px">🚦 השער מנייר לכסף אמיתי: ${vtxt(GT.verdict)}</h2>
-    <p class="help" style="margin:0 0 8px">הכלל של היועץ, מאז ${when(GT.since)}. גם כשהשער עובר, שום דבר לא עובר לכסף אמיתי בלי האישור שלך.</p>
+  const gtxt = (v) => ({ waiting: "⏳ ממתין לסבב הראשון", collecting: "⏳ אוסף נתונים", go: "✅ עבר", no: "❌ כבר נשבר כלל: לא יכול לעבור", retire: "❌ נכשל: FairBot פורש" }[v] || v);
+  const pc = (v) => v == null ? "–" : (v > 0 ? "+" : "") + v + "%";
+  const gateCard = GT ? `<div class="card"><h2 style="margin:0 0 4px">🚦 ההזדמנות האחרונה של FairBot (7 ימים בנייר): ${gtxt(GT.verdict)}</h2>
+    <p class="help" style="margin:0 0 8px">הכלל של מכתב 19.12 (נקבע לפני הנתונים), מאז ${when(GT.since)}${GT.deadline ? `, ההכרעה ב-${when(GT.deadline)}` : ""}${GT.decided_at ? " (סופי)" : ""}. כל התנאים חייבים להתקיים; אם לא, FairBot פורש לצמיתות. שום דבר לא מוחלף לבד.</p>
     ${GT.checks && GT.checks.length ? `<ul style="margin:0;padding-inline-start:18px">${ck(cv(GT.checks, "days").ok, `לפחות ${GT.rules.days} ימים: <b>${cv(GT.checks, "days").v}</b>`)}
-      ${ck(cv(GT.checks, "round_trips").ok, `לפחות ${GT.rules.round_trips} עסקאות סגורות: <b>${cv(GT.checks, "round_trips").v}</b>`)}
-      ${ck(cv(GT.checks, "pnl_pct").ok, `רווח נטו מעל ${GT.rules.pnl_pct}% מהתיק: <b>${cv(GT.checks, "pnl_pct").v == null ? "–" : cv(GT.checks, "pnl_pct").v + "%"}</b> (${signedUsd(cv(GT.checks, "pnl_pct").usd)})`)}
-      ${ck(cv(GT.checks, "dd_days").ok, `לכל היותר ${GT.rules.dd_days} יום שבו כסף אמיתי היה נעצר: <b>${cv(GT.checks, "dd_days").v}</b>`)}</ul>` : '<p class="muted" style="margin:0">מתחיל בסבב הראשון של 1.543.</p>'}
-    ${GT.live_equiv ? `<p class="muted" style="margin:8px 0 0">רווח נייר גולמי: <b>${signedUsd(GT.raw_pnl)}</b> · כמו בכסף אמיתי (בלי מילויים אחרי -3% ביום): <b>${signedUsd(GT.live_equiv.pnl_since)}</b>
-      (${GT.live_equiv.pct == null ? "–" : GT.live_equiv.pct + "%"}, ${GT.live_equiv.trades} מילויים${GT.live_equiv.halted_today ? ", נעצר להיום" : ""})</p>` : ""}
+      ${ck(cv(GT.checks, "round_trips").ok, `לפחות ${GT.rules.round_trips} סבבי מייקר סגורים (פוזיציה שנמכרה עד הסוף): <b>${cv(GT.checks, "round_trips").v}</b> (${cv(GT.checks, "round_trips").sales || 0} מכירות)`)}
+      ${ck(cv(GT.checks, "yes_share").ok, `חלק ה-Yes בקניות בין ${GT.rules.yes_share[0] * 100}% ל-${GT.rules.yes_share[1] * 100}%: <b>${cv(GT.checks, "yes_share").v == null ? "–" : cv(GT.checks, "yes_share").v + "%"}</b> (${cv(GT.checks, "yes_share").n || 0} קניות)`)}
+      ${ck(cv(GT.checks, "markouts").ok, `markout אחרי שעה חיובי בקניות ובמכירות: <b>${cents(cv(GT.checks, "markouts").v)} / ${cents(cv(GT.checks, "markouts").sell)}</b>, או רווח הסבבים (בלי הכרעות) חיובי בבירור (bootstrap, האחוזון ה-10 של הממוצע מעל 0): <b>${signedUsd(cv(GT.checks, "markouts").rt_pnl)}</b>, גבול תחתון ${signedUsd(cv(GT.checks, "markouts").rt_low)} למכירה`)}
+      ${ck(cv(GT.checks, "pnl_pct").ok, `רווח נטו בנייר מעל ${GT.rules.pnl_pct}%: <b>${pc(cv(GT.checks, "pnl_pct").v)}</b> (${signedUsd(cv(GT.checks, "pnl_pct").usd)})`)}
+      ${ck(cv(GT.checks, "le_pnl_pct").ok, `רווח נטו כמו בכסף אמיתי מעל ${GT.rules.pnl_pct}%: <b>${pc(cv(GT.checks, "le_pnl_pct").v)}</b> (${signedUsd(cv(GT.checks, "le_pnl_pct").usd)})`)}
+      ${ck(cv(GT.checks, "dd_days").ok, `לכל היותר ${GT.rules.dd_days} יום של ‎-3%‎: <b>${cv(GT.checks, "dd_days").v}</b> בנייר, <b>${cv(GT.checks, "dd_days").le}</b> כמו בכסף אמיתי`)}
+      ${ck(cv(GT.checks, "max_dd").ok, `ירידה מקסימלית מהשיא מתחת ל-${GT.rules.max_dd}%: <b>${cv(GT.checks, "max_dd").v}%</b> / <b>${cv(GT.checks, "max_dd").le}%</b>`)}</ul>` : '<p class="muted" style="margin:0">מתחיל בסבב הראשון של 1.605.</p>'}
+    ${GT.live_equiv ? `<p class="muted" style="margin:8px 0 0">כמו בכסף אמיתי: אחרי ‎-3%‎ ביום אין קניות, המכירות נמשכות (${GT.live_equiv.trades} מילויים${GT.live_equiv.halted_today ? ", מכירה בלבד היום" : ""}).</p>` : ""}
     ${S1 ? `<p class="muted" style="margin:8px 0 0">השלב הבא (רק באישור שלך, עוד לא בנוי): ${usd(S1.bankroll)} אמיתיים, מייקר בלבד, ${S1.max_quoted} שווקים, ונייר במקביל על אותם שווקים.
       עצירה: הפסד של ${usd(S1.kill_loss)}, או אחרי ${S1.kill_after_fills} מילויים פער markout מול הנייר מתחת ל-${S1.kill_gap_c}¢. הגדלה ל-${usd(S1.promote_to)}: אחרי ${S1.promote_after_fills} מילויים, רווח חיובי ופער קטן מ-${S1.promote_gap_c}¢.</p>` : ""}</div>` : "";
   setHtml(el, `${neonSubBar()}${ctl}${takerCard}${gateCard}${moCard}${table}${trades}${daily}`);

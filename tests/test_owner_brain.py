@@ -2,7 +2,6 @@
 as in RadarSemiTest: ARM with its UNARMED_PEER rows, the two entry sources, the trade's life (HOLD_TICK, MANUAL_ADD,
 DRAG_SL, MANUAL_CLOSE) linked to its realized P&L, causal features, the export; and fairbot.py untouched."""
 import csv
-import hashlib
 import io
 import json
 import os
@@ -12,7 +11,6 @@ import zipfile
 import tests.test_radar_semi as TS
 
 # (1.605, the spec: fairbot.py not changed in this release; a later release that changes it on purpose sets the new hash)
-FAIRBOT_SHA = "fab6d52003563aade760d40c22d45aaed01bb22c6752c80692f3e3ce70f30dc8"
 
 
 def walk(t_from, t_to, px, seed):
@@ -291,8 +289,11 @@ class OwnerBrainTest(TS.unittest.TestCase):
         self.assertEqual(B._quote("PLTR", gw.now + 5)["bid"], 1.0)
 
 
-class FairbotUntouchedTest(TS.unittest.TestCase):
-    def test_fairbot_is_unchanged_in_this_release(self):
-        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "polybot", "fairbot.py")
-        with open(p, "rb") as f:
-            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), FAIRBOT_SHA)
+class FairbotApartTest(TS.unittest.TestCase):
+    def test_the_brain_and_the_semi_mode_never_touch_fairbot(self):
+        # (18.12 pinned fairbot.py unchanged; the owner & advisor's letter of 19.12 put FairBot's upgrade in this same
+        #  release, so what stays pinned is the separation: none of the Atlas parts reads or drives FairBot)
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "polybot")
+        for name in ("owner_brain.py", "radar_semi.py", "atlas_mail.py"):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                self.assertNotIn("fairbot", f.read().lower(), name)
