@@ -1,8 +1,31 @@
 # Polybot: where things stand
 
-Last updated 19.12.2026, at version 1.605. The owner is in Vienna. Polymarket pays the
+Last updated 19.12.2026, at version 1.606. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.606 (19.12.2026): FairBot's 0 fills in 11.6 h (the owner & advisor's letter of 19.12, 13:02, neon-full-20261219-1302.zip)
+- **Measured on the live run before the fix:** 24 resting quotes 0-3c under the best bid (mostly 2c), FV within 0.5c of
+  the mid (the basis worked); the books 2-4c wide with 5-10k share walls; only 0-11 taker prints a market in 11.6 h
+  (the /v2/trades feed itself fine: rows come back, parsed right). So every fill needs our quote AT the best bid.
+- **Fixes:** the half spread adaptive, min(1.5c, max(1c, the Yes book's spread / 2)) (was 2.5c fixed): on a 2-4c book
+  the bid joins the best bid on both sides; a resting quote kept while the price it would be placed at is unchanged or
+  the move is small, cancelled when its edge on the live FV falls under 0.5c or the move is real AND the price changes
+  (was ~44 replacements a slot an hour, each to the back of the queue); a quoted market keeps its slot unless a
+  challenger's score beats it by 15%; the prints feed never silent (counts, rows, the last error on the Neon tab:
+  "עסקאות השוק (v2)"); a live test reads /v2/trades and checks the parsed prints.
+- **Team review (expert + chaos) before the push, its fixes in:** the guard moves only the over-filled side back (with a
+  1-1.5c half, moving both left the other side with no edge: it would have stopped quoting); a new buy needs an edge of
+  0.7c (never "thin" the next pass); a kept quote placed again when the caps shrank its size; the prints' health over
+  10 minutes (reads, errors, rows), its log once a minute; the live test fails on an HTTP error (only no network skips).
+  The Neon tab shows the queue ahead of our buys ("תור לפנינו") and how many sit at the best bid.
+- **The team's honest forecast:** at the best bid behind 5-10k share walls, with 0-11 taker prints a market in 11.6 h,
+  the paper's queue (it shrinks only by prints at our price, the owner's rule of 11.12) gives ~0 fills from prints in
+  1-2 h; book crosses perhaps 0-3, one-sided. **Two options for the owner (not built; each would be a research card):**
+  (a) the queue capped at the size resting at our level now (two reads), still pessimistic but against the 11.12
+  wording; (b) the bid one tick inside a 4c+ book (alone at its level, a 1c edge).
+- **Reset:** the 0-fill run archived as paper@1606 / paper_le@1606; $600 and the 7-day clock from this deploy (the
+  gate's deadline moves with it). To verify 1-2 h after the deploy: two-sided maker fills (Yes and No).
 
 ## 1.605 also (19.12.2026): FairBot's final upgrade and its last 7-day chance (the owner & advisor's letter of 19.12)
 - **Neon freeze verdict (neon-full-20261219-0044.zip, v1.604): FAIL.** One final 7-day paper chance, to 26.12.2026;

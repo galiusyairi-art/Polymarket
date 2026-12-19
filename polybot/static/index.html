@@ -10084,6 +10084,9 @@ function fairRender(el) {
       <span class="chip">${live ? "🟢 כסף אמיתי" : "📝 נייר: מילוי מדומה מול הספר האמיתי"}</span>
       ${!live ? `<span class="chip" title="בנייר FairBot לא נעצר לעולם. אלה הימים שבהם בכסף אמיתי היה עובר למכירה בלבד על הפסד יומי של ${D.rules.daily_dd * 100}%">ימים של ‎-3%‎ (בכסף אמיתי: מכירה בלבד): <b>${(D.paper_dd_days || []).length}</b></span>` : ""}
       ${D.halted ? `<span class="chip bad">⛔ מכירה בלבד עד סוף היום (UTC)</span>` : ""}
+      ${D.queue_ahead && D.queue_ahead.length ? (() => { const q = D.queue_ahead.map((x) => x.queue).sort((x, y) => x - y), at = D.queue_ahead.filter((x) => x.best != null && x.price >= x.best - 1e-9).length;
+        return `<span class="chip" title="כמה מניות עומדות לפנינו בתור במחיר שלנו (חציון), וכמה מהקניות שלנו במחיר הקנייה הטוב בספר">🚶 תור לפנינו: <b>${Math.round(q[Math.floor(q.length / 2)]).toLocaleString("en-US")}</b> מניות · במחיר הטוב: ${at}/${D.queue_ahead.length}</span>`; })() : ""}
+      ${D.prints ? `<span class="chip ${D.prints.healthy ? "good" : "bad"}" title="${esc(D.prints.last_err || "")}">🧾 עסקאות השוק (v2): ${D.prints.ok} קריאות · ${D.prints.err} שגיאות · ${D.prints.rows_last ?? "–"} שורות באחרונה</span>` : ""}
       ${D.spot_age_eval && D.spot_age_eval.p50 != null ? `<span class="chip" title="גיל הספוט ברגע ההערכה (חציון / 90%), ${D.spot_age_eval.n} מדידות">⚡ גיל ספוט: <b>${D.spot_age_eval.p50.toFixed(2)}</b> / ${D.spot_age_eval.p90.toFixed(2)} שנ׳</span>` : ""}
       ${D.yes_share && D.yes_share.v != null ? `<span class="chip" title="חלק ה-Yes בקניות המייקר ב-24 השעות האחרונות (${D.yes_share.n}); מחוץ ל-30%–70% הציטוטים זזים ב-1¢">⚖️ Yes בקניות: <b>${D.yes_share.v}%</b>${D.yes_share.shift_c ? ` · הזזה ${D.yes_share.shift_c > 0 ? "+" : ""}${D.yes_share.shift_c}¢` : ""}</span>` : ""}</div>
     ${D.last_error ? `<p class="muted" style="margin:8px 0 0"><small>שגיאה אחרונה: ${esc(D.last_error)}</small></p>` : ""}</div>`;
@@ -10097,7 +10100,7 @@ function fairRender(el) {
   const table = `<div class="card"><h2 style="margin:0 0 8px">השווקים החיים</h2>${D.markets.length ? `<div style="overflow-x:auto"><table class="pt-table fb-table">
       <tr><th>שוק</th><th>מטבע</th><th>סטרייק ותפוגה</th><th>ספוט</th><th>IV</th><th>שווי הוגן</th><th>אמצע פולימרקט</th><th>יתרון (¢)</th><th>הציטוטים שלנו (קנייה / מכירה)</th><th>פוזיציה</th><th>רווח לא ממומש</th></tr>${rows}</table></div>`
       : '<p class="muted" style="margin:0">עוד לא נמצאו שווקים (החיפוש רץ כל 10 דקות).</p>'}
-    <p class="help" style="margin:8px 0 0">שווי הוגן = הסיכוי לפי הספוט והתנודתיות של האופציות. ציטוט: שווי הוגן ∓ ${c1(D.rules.half_spread)}, מוזז לפי המלאי; מתחלף כשהשווי זז ${c1(D.rules.refresh_move)} ומעלה.
+    <p class="help" style="margin:8px 0 0">שווי הוגן = הסיכוי לפי הספוט והתנודתיות של האופציות. ציטוט: שווי הוגן ∓ חצי מרווח הספר (${c1(D.rules.half_min)}–${c1(D.rules.half_spread)}), מוזז לפי המלאי; נשאר במקומו בתור כל עוד המחיר שלו לא משתנה והיתרון מעל ${c1(D.rules.min_keep_edge)}; מתחלף כשהשווי זז ${c1(D.rules.refresh_move)} ומעלה.
       מייקר בלבד (מצב B, הטייקר, פרש לצמיתות). קנייה רק בספר נקי (${c1(D.rules.quote_min_spread)}–${c1(D.rules.quote_max_spread)}) שהמודל בו עד ${c1(D.rules.quote_max_agree)} מהאמצע, אחרי תיקון בסיס מתגלגל לכל תפוגה (עד ${c1(D.rules.basis_max)}).
       יציאה בשלושה שלבים: עד ${D.rules.exit_stage2_h} שעות בשווי + ${c1(D.rules.exit_pad)}; אחר כך טיק אחד לפני המוכר הכי זול (לכל היותר השווי); מעל ${D.rules.exit_stage3_h} שעות מכירה לקונה.
       סיכון: רבע קלי, עד ${D.rules.per_trade * 100}% מהתיק לטרייד, ${D.rules.per_market * 100}% לשוק, חשיפה נטו למטבע עד ${D.rules.net_delta * 100}%; הפסד יומי מעל ${D.rules.daily_dd * 100}%: מכירה בלבד עד סוף היום (היציאות מואצות, מעל ${D.rules.halt_stage3_h} שעות לקונה).</p></div>`;

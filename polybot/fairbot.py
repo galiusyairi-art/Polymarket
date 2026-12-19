@@ -114,7 +114,11 @@ MIN_FV, MAX_FV = 0.15, 0.85  # no new buy outside (1.540, the owner's fix: not t
 MAX_GAP = 0.12  # (1.543, the advisor: was 0.25; a gap over 12c is stale or unmodelled news, not free money)
 # |mid - FV| over this: the market isn't what the model reads (a touch already made...): left alone
 # --- Mode A / B ---
-HALF_SPREAD = 0.025
+HALF_SPREAD = 0.025  # (to 1.605; 1.606, the owner & advisor's letter of 19.12 13:02: quote_half(), 1-1.5c by the book)
+HALF_MIN, HALF_MAX = 0.010, 0.015  # (1.606) the half spread: min(1.5c, max(1c, the Yes book's spread / 2))
+NEW_EDGE_BUFFER = 0.002  # (1.606, the review) a new buy needs MIN_KEEP_EDGE + this, so it is never cancelled as thin the next pass
+MIN_KEEP_EDGE = 0.005  # (1.606) a resting quote kept while its edge on the live FV is this or more and its price is unchanged
+QUOTE_HYSTERESIS = 1.15  # (1.606) a market quoted stays quoted unless a challenger's score beats it by 15%
 SKEW_CENTS = 0.02
 REFRESH_MOVE = 0.015  # FV moved this much in a quote's favour: placed again (its place in the queue kept till then)
 ADVERSE_REFRESH = 0.008  # (1.554) FV moved this much against a resting quote: cancelled and placed again at once
@@ -469,6 +473,8 @@ class FairBot:
         self._wake = threading.Event()
         self._slow_at = 0.0
         self._books_at = 0.0
+        self.prints_stat = {"ok": 0, "err": 0, "rows_last": None, "rows_total": 0, "last_err": None, "ok_at": None, "err_at": None}
+        self._prints_win, self._prints_logged = [], 0.0
         self._slow_thread = self._prints_thread = None
         self._prints_buf, self._pb_lock = {}, threading.Lock()
         self._quoted = set()
@@ -490,6 +496,13 @@ class FairBot:
         if not self._get("reset_1554"):  # (1.554, the owner's letter of 11.12: the new rules start on a clean $600; 1.553's
             self.reset_paper(time.time(), "1554")  # run kept as "paper@1554"; the cards and the gate from the first pass)
             for k in ("card_b_since", "gate_since", "gate_equity0", "taker_on", "taker_off_at", "taker_off_why"):
+                self._x("DELETE FROM fairbot_state WHERE k=?", (k,))
+        if not self._get("reset_1606"):  # (1.606, the letter of 19.12 13:02: the 0-fill run archived as "paper@1606", the
+            self._put("bankroll_usd", BANKROLL)  # 7 days on a clean $600 from this deploy)
+            if not self._get("reset_1605"):
+                self._put("reset_1605", time.time())  # (a first start on 1.606: the one reset is this one)
+            self.reset_paper(time.time(), "1606")
+            for k in ("card_b_since", "gate_since", "gate_equity0", "le_equity0", "gate_final"):
                 self._x("DELETE FROM fairbot_state WHERE k=?", (k,))
         if not self._get("reset_1605"):  # (1.605, the owner & advisor's letter of 19.12: the final 7-day chance, on a clean
             self._put("bankroll_usd", BANKROLL)  # $600; the 19.12 run kept as "paper@1605" / "paper_le@1605")
@@ -864,10 +877,25 @@ class FairBot:
         self._rr += TRADES_PER_ROUND
         for cid in (todo[k:] + todo[:k])[:TRADES_PER_ROUND]:
             try:
-                out[cid] = _v2_prints(self.http(f"{DATA}/v2/trades?condition_id={cid}&limit=100&takerOnly=true", timeout=10))
+                resp = self.http(f"{DATA}/v2/trades?condition_id={cid}&limit=100&takerOnly=true", timeout=10)
+                if isinstance(resp, dict) and "data" not in resp:  # (an error body: {"error": ...})
+                    raise ValueError(str(resp)[:160])
+                out[cid] = _v2_prints(resp)
                 self._prints_at[cid] = now
-            except Exception:
-                pass
+                p = self.prints_stat
+                p["ok"] += 1
+                p["rows_last"], p["ok_at"] = len(out[cid]), now
+                p["rows_total"] += len(out[cid])
+                self._prints_win.append((now, True, len(out[cid])))
+            except Exception as e:  # (1.606, the letter: never silent; counted and shown on the page)
+                p = self.prints_stat
+                p["err"] += 1
+                p["last_err"], p["err_at"] = f"{type(e).__name__}: {e}"[:200], now
+                self._prints_win.append((now, False, 0))
+                if now - self._prints_logged >= 60:  # (once a minute at most)
+                    self._prints_logged = now
+                    log.warning("fairbot prints %s: %s", cid[:12], e)
+        self._prints_win = self._prints_win[-200:]
         return out
 
     def slow(self, t, books=True):
@@ -1225,7 +1253,8 @@ class FairBot:
     def pick_quoted(self, ready):
         """(quoted cids, the eligible ones left out by a cap, per coin, per (coin, expiry))."""
         elig = [x for x in ready if self.buyable(x[1], x[2]) and self.why_not_quoted(x[1], x[2]) is None]
-        elig.sort(key=lambda x: (-self.quote_score(x[1], x[2]), x[0]))
+        held = self._quoted  # (1.606: the ones quoted at the last pass keep their place unless beaten by 15%)
+        elig.sort(key=lambda x: (-self.quote_score(x[1], x[2]) * (QUOTE_HYSTERESIS if x[0] in held else 1.0), x[0]))
         quoted, capped, per_coin, per_exp = set(), set(), {}, {}
         for cid, c, fv in elig:
             if len(quoted) >= self.max_quoted:
@@ -1268,8 +1297,15 @@ class FairBot:
         yes_p, no_p = pos.get(c["yes"]), pos.get(c["no"])
         inv = (yes_p["shares"] * fv if yes_p else 0.0) - (no_p["shares"] * (1 - fv) if no_p else 0.0)
         r = fv - (inv / (PER_MARKET * bk)) * SKEW_CENTS if bk > 0 else fv
-        r += self.guard_shift(now)
-        b, a = r - HALF_SPREAD, r + HALF_SPREAD
+        g = self.guard_shift(now)
+        h = self.quote_half(c)
+        b, a = r - h, r + h
+        # (1.606, the review: with a 1-1.5c half, moving both quotes left the under-filled side at no edge, too small to
+        #  place: the guard turned off the side it meant to help. Now only the over-filled side steps back)
+        if g < 0:
+            b += g  # (Yes over-filled: its bid 1c lower)
+        elif g > 0:
+            a += g  # (No over-filled: its bid 1c lower, the Yes price of it 1c higher)
         buys = buys and self.buyable(c, fv)
         out = {}
         for slot, held, other, yes_px in (("bid", no_p, c["yes"], b), ("ask", yes_p, c["no"], a)):
@@ -1301,10 +1337,28 @@ class FairBot:
                     continue
                 usd = self._size_usd(c, token, fv_t - px, px, exclude=(self.mode, c["cid"], slot))
                 sh = math.floor(usd / px * 100) / 100 if px > 0 else 0
-                out[slot] = {"token": token, "side": "BUY", "price": px, "shares": sh, "why": "maker", "edge": fv_t - px} if sh >= c["min_size"] else None
+                ok = sh >= c["min_size"] and fv_t - px >= MIN_KEEP_EDGE + NEW_EDGE_BUFFER - 1e-9  # (1.606: never a buy that
+                out[slot] = {"token": token, "side": "BUY", "price": px, "shares": sh, "why": "maker", "edge": fv_t - px} if ok else None  # is "thin" at once)
             else:
                 out[slot] = None
         return out
+
+    def prints_health(self, now):
+        """(1.606, the review) The prints feed over the last 10 minutes: healthy when it read, under half of the reads
+        failed, and some rows came back (limit=100 brings old rows for any live market)."""
+        w = [x for x in self._prints_win if now - x[0] <= 600]
+        bad = sum(1 for x in w if not x[1])
+        rows = sum(x[2] for x in w)
+        return {"healthy": bool(w) and bad * 2 < len(w) and rows > 0, "reads_10m": len(w), "errors_10m": bad, "rows_10m": rows}
+
+    def quote_half(self, c):
+        """(1.606, the owner & advisor's letter of 19.12 13:02) With FV calibrated to the mid, FV -/+ 2.5c put every quote
+        2-4.5c under the mid, behind the walls: 0 fills in 11.6 h. Now half the Yes book's spread, 1c to 1.5c: on a
+        2-4c book the bid joins the best bid (or one tick inside a 5-6c one)."""
+        sp = self._spread(c)
+        if sp >= 9.0:
+            return HALF_MAX
+        return min(HALF_MAX, max(HALF_MIN, sp / 2))
 
     def _clamp(self, c, token, side, px):
         """Post-only: a buy under the best ask, a sale over the best bid; on the market's tick, inside (0, 1)."""
@@ -1352,7 +1406,17 @@ class FairBot:
             #  in its favour, 1.5c, so it keeps its place in the queue. FV in the token's own terms)
             move = (fv - o["fv0"]) * (1 if o["token"] == c["yes"] else -1)
             against = -move if o["side"] == "BUY" else move
-            if same and against < ADVERSE_REFRESH and abs(move) < REFRESH_MOVE and not grew:
+            fv_t = fv if o["token"] == c["yes"] else 1 - fv
+            edge = (fv_t - o["price"]) if o["side"] == "BUY" else (o["price"] - fv_t)
+            # (1.606, the letter of 19.12 13:02: ~44 replacements a slot an hour, each one to the back of the queue) A
+            #  quote stays while its price would be the same, or while the move is small; it goes when its edge on the
+            #  live FV falls under MIN_KEEP_EDGE (a buy) or the move is real AND the price changes.
+            unchanged = abs(want["price"] - o["price"]) < 1e-9
+            if want["side"] == "BUY" and (o["shares"] - o["matched"]) > want["shares"] + c["min_size"] - 1e-9:
+                unchanged = False  # (the review: the caps shrank since it was placed: placed again at the size they allow)
+            thin = o["side"] == "BUY" and edge < MIN_KEEP_EDGE - 1e-9
+            small = against < ADVERSE_REFRESH and abs(move) < REFRESH_MOVE
+            if same and not grew and not thin and (unchanged or small):
                 return
             if not self._cancel(key, now):
                 return
@@ -2251,7 +2315,11 @@ class FairBot:
                     "spot_age_eval": {"p50": pq(0.5), "p90": pq(0.9), "n": len(ages)},
                     "basis": {f"{k[0]} {k[1]}": round(v["v"] * 100, 2) for k, v in self.basis.items()},
                     "yes_share": {"v": None if yes is None else round(yes * 100, 1), "n": nyes, "shift_c": round(self.guard_shift(now) * 100, 1)},
-                    "halted": self.halted(now), "dd_halt": self._get("dd_halt"), "live_dd_days": self._get("live_dd_days", []) or [],
+                    "halted": self.halted(now), "dd_halt": self._get("dd_halt"),
+                    "prints": dict(self.prints_stat, **self.prints_health(now)),
+                    "queue_ahead": [{"cid": o["cid"], "token": o["token"], "price": o["price"], "best": self._best(o["token"])[0],
+                                     "queue": round(o.get("queue") or 0.0, 1), "left": round(o["shares"] - o["matched"], 2)}
+                                    for k, o in self.orders.items() if k[0] == mode and o["side"] == "BUY"], "live_dd_days": self._get("live_dd_days", []) or [],
                     "feeds_ok": all(f["ok"] for f in feeds.values()),
                     "active_markets": sum(1 for r in self.rows.values() if r.get("fv") is not None and not r.get("note")),
                     "tracked_markets": len(self.markets),
@@ -2268,7 +2336,7 @@ class FairBot:
                     "markets": rows, "trades": closed, "fills": fills, "daily": daily,
                     "wallet": self._wallet(),
                     "last_error": self.last_error,
-                    "rules": {"half_spread": HALF_SPREAD, "skew_cents": SKEW_CENTS, "refresh_move": REFRESH_MOVE,
+                    "rules": {"half_spread": HALF_MAX, "half_min": HALF_MIN, "min_keep_edge": MIN_KEEP_EDGE, "skew_cents": SKEW_CENTS, "refresh_move": REFRESH_MOVE,
                               "adverse_refresh": ADVERSE_REFRESH, "cancel_latency_s": CANCEL_LATENCY,
                               "total_net_delta": TOTAL_NET_DELTA,
                               "no_churn": NO_CHURN, "exit_pad": EXIT_PAD,
