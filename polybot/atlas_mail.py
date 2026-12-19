@@ -180,8 +180,10 @@ def card_html(t, account, cid=None, mode="sim"):
 
 # ---------- (1.605, the owner & advisor 18.12.2026) the radar's semi-automatic trading in the daily summary ----------
 NYZ = ZoneInfo("America/New_York")
-SEMI_MODES = (("LIVE", "💵 LIVE · כסף אמיתי", "#dcfce7", "#166534"), ("PAPER", "📝 PAPER · חשבון דמו של IBKR", "#e0f2fe", "#075985"),
-              ("SIM", "🧪 SIM · סימולציה", "#f1f5f9", "#475569"))
+# (the owner, 19.12.2026: "לא מעניין אותי ה-SIM, תוציא אותו מהמייל. רק לאיסוף מידע": SIM goes on in the ledger and
+#  the owner brain, never in the mail)
+SEMI_MODES = (("LIVE", "💵 LIVE · כסף אמיתי", "#dcfce7", "#166534"), ("PAPER", "📝 PAPER · חשבון דמו של IBKR", "#e0f2fe", "#075985"))
+MAIL_MODES = tuple(m for m, *_ in SEMI_MODES)
 SEMI_WHY = {"ceiling": "🔺 תקרה", "floor": "🔻 רצפה", "stop": "🛑 סטופ", "trail": "📈 סטופ נגרר", "tp": "🎯 TP",
             "manual": "✋ ידני", "close": "✋ ידני", "outside": "↗️ נסגר מחוץ לרדאר", "exit": "פקודה אחרת"}
 SEMI_SRC = {"armed": "▲ דריכה", "flame": "🔥 אייקון", "trade_mode": "🖐 מצב מסחר"}
@@ -843,7 +845,7 @@ class AtlasMail:
 
     def _semi_section(self, now):
         """(1.605) The radar's semi-automatic trading of the day, as the owner & advisor asked (18.12.2026): each mode
-        that ran (LIVE, PAPER, SIM) its own block, never summed together: its figures, then its positions. Never breaks
+        that ran (LIVE, PAPER; SIM never: data only, the owner 19.12) its own block, never summed together: its figures, then its positions. Never breaks
         the summary: what fails here is logged and left out."""
         try:
             return self._semi_html(now)
@@ -853,6 +855,7 @@ class AtlasMail:
 
     def _semi_html(self, now):
         day, ps = semi_positions(self.atlas, now)
+        ps = [p for p in ps if p["mode"] in MAIL_MODES]  # (SIM: data only, never in the mail)
         semi = getattr(getattr(self.atlas, "radar", None), "semi", None)
         try:
             unit = float((semi.settings() or {}).get("entry_usd") or 0) if semi is not None else None
@@ -863,7 +866,7 @@ class AtlasMail:
         if not ps:
             return head + f'<p style="color:{MUTED};font-size:14px">לא היו היום פוזיציות במסחר החצי-אוטומטי.</p>'
         out = [head, f'<div style="font-size:12px;color:{MUTED};margin-bottom:6px">הפוזיציות שנפתחו היום ואלה שעדיין פתוחות. '
-                     f'כל מצב בנפרד: התוצאות של SIM ושל LIVE לא מתחברות. השעות לפי ניו יורק.</div>']
+                     f'כל מצב בנפרד: התוצאות של LIVE ושל PAPER לא מתחברות. השעות לפי ניו יורק.</div>']
         for mode, label, bg, fg in SEMI_MODES:
             mine = [p for p in ps if p["mode"] == mode]
             if mine:
@@ -910,7 +913,7 @@ class AtlasMail:
         td = f'style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top"'
         nw = f'style="padding:6px 3px;border-top:1px solid {LINE};vertical-align:top;white-space:nowrap"'
         hm = lambda ts: dt.datetime.fromtimestamp(ts, NYZ).strftime("%H:%M") if ts else "–"
-        cols = ("סימול", "מצב (LIVE/SIM)", "מקור כניסה (דריכה ▲ / אייקון)", "שעת כניסה (ניו יורק)", "שעת יציאה / פתוח",
+        cols = ("סימול", "מצב (LIVE/PAPER)", "מקור כניסה (דריכה ▲ / אייקון)", "שעת כניסה (ניו יורק)", "שעת יציאה / פתוח",
                 "כמות (+ חיזוקים)", "מחיר כניסה ממוצע", "מחיר יציאה / נוכחי", "P&amp;L ($)", "P&amp;L (%)",
                 "סיבת יציאה (תקרה / סטופ / ידני)")
         rows = []

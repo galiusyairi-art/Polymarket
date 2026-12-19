@@ -9,7 +9,8 @@ portfolio value until then.
   `neon-full-20261218.zip` (control centre, "מידע מלא ניאון💠"). `polybot/fairbot.py` is not changed in this release
   (a test checks its sha256).
 - **Part 1, the daily mail:** a section "מסחר חצי-אוטומטי (רדאר)" in both daily mails (`atlas_mail.py`): one block per
-  mode (LIVE, PAPER, SIM), never summed together; KPIs (count, $ and %, win rate with avg win/loss, armed vs manual)
+  mode (LIVE, PAPER), never summed together; SIM is not in the mail (the owner 19.12: "לא מעניין אותי ה-SIM, תוציא
+  אותו מהמייל. רק לאיסוף מידע": it goes on in the ledger and the Owner Brain); KPIs (count, $ and %, win rate with avg win/loss, armed vs manual)
   and a table (symbol, mode, source, entry/exit time NY, qty + adds, avg, exit/now, P&L $ and %, exit reason).
   P&L is before commissions: IBKR's fills carry no commission today (the mail says so).
 - **Part 2, the Owner Brain (`owner_brain.py`), recording only:** every owner action on the radar and what they chose

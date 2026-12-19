@@ -1,6 +1,6 @@
 """1.605 (the owner & advisor, 18.12.2026, test #1): the daily summary's "מסחר חצי-אוטומטי (רדאר)" section: the KPIs
-(count, $ and % P&L, the win rate, armed against the owner's own entries), the full positions table, LIVE and SIM
-never mixed, an open position as "פתוח" with its price now. The radar's table is the real one (radar_trades, on
+(count, $ and % P&L, the win rate, armed against the owner's own entries), the full positions table, LIVE and PAPER
+never mixed, SIM never in the mail (the owner 19.12.2026: data only), an open position as "פתוח" with its price now. The radar's table is the real one (radar_trades, on
 SQLite), the semi robot's ledger a real CSV of its columns."""
 import csv
 import datetime as dt
@@ -153,17 +153,19 @@ class SemiMailTest(unittest.TestCase):
                      "כניסה דרוכה (Armed ▲) 1 פוזיציות · הצלחה 100% (1/1) · +$20.00",
                      "כניסה ידנית (אייקון / מצב מסחר) 2 פוזיציות · הצלחה 0% (0/1) · +$10.00"):
             self.assertIn(want, L)
-        Sm = self.text(B["SIM"])
-        self.assertIn("סגורות: 3 | פתוחות: 1", Sm)
-        self.assertIn("-$13.18", Sm)  # (-24.18 + 30 + 1 - 20)
-        self.assertIn("66.7% (2/3)", Sm)
-        self.assertIn("לא ידוע / ישן 1 פוזיציות · הצלחה 100% (1/1) · +$1.00", Sm)  # (the old row, its own line)
+        # (SIM: still read and figured, the data kept; never in the mail)
+        Ks = AM.semi_kpis([p for p in ps if p["mode"] == "SIM"], 3000.0)
+        self.assertEqual((Ks["closed"], Ks["open"]), (3, 1))
+        self.assertAlmostEqual(Ks["total"], -13.18)  # (-24.18 + 30 + 1 - 20)
+        self.assertEqual((Ks["wins"], Ks["n"]), (2, 3))
+        self.assertEqual(Ks["groups"]["unknown"]["n"], 1)  # (the old row)
+        self.assertNotIn("SIM", B)
         self.assertIn("+$5.00", self.text(B["PAPER"]))
 
     def test_the_positions_table_every_column(self):
         B = self.blocks(self.M._semi_section(self.now))
         L = B["LIVE"]
-        for col in ("סימול", "מצב (LIVE/SIM)", "מקור כניסה (דריכה ▲ / אייקון)", "שעת כניסה", "שעת יציאה / פתוח",
+        for col in ("סימול", "מצב (LIVE/PAPER)", "מקור כניסה (דריכה ▲ / אייקון)", "שעת כניסה", "שעת יציאה / פתוח",
                     "כמות (+ חיזוקים)", "מחיר כניסה ממוצע", "מחיר יציאה / נוכחי", "P&amp;L ($)", "P&amp;L (%)",
                     "סיבת יציאה (תקרה / סטופ / ידני)"):
             self.assertIn(f">{col}", L)
@@ -177,20 +179,17 @@ class SemiMailTest(unittest.TestCase):
         for want in ("🔥 אייקון", "11:00", "11:40", "20 +1 חיזוק = 40", "$50.50", "$49.50", "-$40.00", "🛑 סטופ"):
             self.assertIn(want, tsla)
         self.assertIn("🖐 מצב מסחר", rows["MSFT"])
-        sim = {self.text(r).split()[0]: self.text(r) for r in self.rows(B["SIM"])}
-        self.assertEqual(set(sim), {"PLTR", "AMD", "INTC", "META"})
-        self.assertIn("✋ ידני", sim["AMD"])
-        self.assertIn("10 +1 חיזוק = 20", sim["AMD"])
-        self.assertIn("לא ידוע / ישן", sim["INTC"])
+        sec = self.text(self.M._semi_section(self.now))
+        for sym in ("PLTR", "AMD", "INTC", "META"):  # (the SIM positions: never in the mail)
+            self.assertNotIn(sym, sec)
+        self.assertNotIn("סימולציה", sec)
 
     def test_an_open_position_says_open_and_its_price_now(self):
         B = self.blocks(self.M._semi_section(self.now))
         msft = next(self.text(r) for r in self.rows(B["LIVE"]) if "MSFT" in r)
         for want in ("12:00", "פתוח", "עכשיו $210.00", "+$50.00", "+5.0%"):
             self.assertIn(want, msft)
-        meta = next(self.text(r) for r in self.rows(B["SIM"]) if "META" in r)
-        for want in ("SIM", "פתוח", "עכשיו $495.00", "-$20.00", "-1.0%"):
-            self.assertIn(want, meta)
+        self.assertNotIn("META", self.text(self.M._semi_section(self.now)))  # (SIM's open position: not in the mail)
 
     def test_sim_and_live_never_mix(self):
         before = self.blocks(self.M._semi_section(self.now))
@@ -199,19 +198,15 @@ class SemiMailTest(unittest.TestCase):
         self.semi.log(ts=at(15, 10), mode="SIM", sym="BA", event="exit", qty=10, price=100.0, total_qty=0, avg=200.0,
                       exit_reason="stop", pnl=-1000.0)
         after = self.blocks(self.M._semi_section(self.now))
-        self.assertEqual(before["LIVE"], after["LIVE"])
-        self.assertEqual(before["PAPER"], after["PAPER"])
-        self.assertNotEqual(before["SIM"], after["SIM"])
-        self.assertIn("-$1,013.18", self.text(after["SIM"]))
-        self.assertNotIn(" BA ", self.text(after["LIVE"]))
-        # and the reverse: a LIVE loss leaves the SIM block as it was
+        self.assertEqual(before, after)  # (a SIM loss: the mail exactly as it was)
+        self.assertNotIn("-$1,013.18", self.M._semi_section(self.now))
+        # a LIVE loss: in LIVE's block only
         self.trade._insert({"sym": "BA", "side": "long", "mode": "live", "status": "closed", "opened": at(15, 20),
                             "closed": at(15, 30), "qty": 0, "entry_qty": 10, "avg": 200.0, "exit_qty": 10, "exit_avg": 150.0,
                             "pnl": -500.0})
         again = self.blocks(self.M._semi_section(self.now))
-        self.assertEqual(after["SIM"], again["SIM"])
+        self.assertEqual(after["PAPER"], again["PAPER"])
         self.assertIn("-$470.00", self.text(again["LIVE"]))
-        self.assertNotIn("-$470.00", self.text(again["SIM"]))
 
     def test_both_daily_mails_carry_it_and_an_empty_day_says_so(self):
         A = self.atlas
