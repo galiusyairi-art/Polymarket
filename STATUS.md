@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 19.12.2026, at version 1.606. The owner is in Vienna. Polymarket pays the
+Last updated 20.12.2026, at version 1.607. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.607 (20.12.2026): the daily summary mail: Deribit out, Semi Atlas in (the owner 20.12)
+- The owner: "במייל סיכום יומי. תוריד את דרביט. תוסיף ... את הסיכום של המסחר החצי אוטומטי - בוא נקרא לו מעכשיו סמי
+  אטלס. או בקיצור סמי." The 22:15 Vienna summary (`mail_center.py`) no longer has the Deribit part (its entry mails are
+  untouched); in its place the full Semi section, the same one as Atlas' own daily mails (1.605, the 18.12 spec): each
+  mode, LIVE and PAPER, its own figures (count, $ and %, win rate, armed vs manual) and its positions' table; SIM never.
+  Each mode's result also in the mail's preheader ("סמי LIVE ..."). The name "סמי אטלס" on the section and the radar's
+  card; "סמי" on the LIVE bar. Mail and labels only; no trading change.
 
 ## 1.606 (19.12.2026): FairBot's 0 fills in 11.6 h (the owner & advisor's letter of 19.12, 13:02, neon-full-20261219-1302.zip)
 - **Measured on the live run before the fix:** 24 resting quotes 0-3c under the best bid (mostly 2c), FV within 0.5c of

@@ -386,7 +386,7 @@ class MailCenter:
 
     def daily_mail(self, now, L=None):
         parts, pre = [], []
-        for name, fn in (("ibkr", self._part_ibkr), ("deribit", self._part_deribit), ("fairbot", self._part_fairbot)):
+        for name, fn in (("ibkr", self._part_ibkr), ("semi", self._part_semi), ("fairbot", self._part_fairbot)):
             try:
                 html_, line = fn(now, L)
             except Exception as e:
@@ -427,55 +427,18 @@ class MailCenter:
         line = f"ידני היום {_money(M.get('today'), signed=True)}" if M.get("today") is not None else None
         return body, line
 
-    def _part_deribit(self, now, L):
-        D = getattr(getattr(self.n.engine, "papertests", None), "deribit", None)
-        if D is None:
-            return _h2("🐸 דרביט") + f'<p style="color:{MUTED}">הפיילוט לא רץ.</p>', None
-        V = D.view(now)
-        S, Sm, st = V["settings"], V["summary"], V.get("open") or []
-        local_day = dt.datetime.fromtimestamp(now, VIENNA).date()
-        opened_today = sum(1 for o in (V.get("orders") or []) if o["status"] == "filled"
-                           and dt.datetime.fromtimestamp(o["ts"], VIENNA).date() == local_day)
-        rows, cur_pnl, sell_pnl, max_win, priced = [], 0.0, 0.0, 0.0, 0
-        th = f'style="padding:6px 4px;font-size:11px;color:{MUTED};font-weight:600;text-align:right;border-bottom:1px solid {LINE}"'
-        td = f'style="padding:8px 4px;border-top:1px solid {LINE};vertical-align:top"'
-        for o in sorted(st, key=lambda o: o["expiry"]):
-            m, dcd = o.get("mark") or {}, o.get("decided")
-            win = (o["shares"] or 0) - (o["paid"] or 0)
-            max_win += win
-            if dcd:
-                now_pnl, note = dcd["pnl"], ("✅ ניצחה (לפי הנר)" if dcd["won"] else "❌ הפסידה (לפי הנר)") + ", ממתין לתשלום"
-                cur_pnl += dcd["pnl"]
-                sell_pnl += dcd["pnl"]
-                priced += 1
-            else:
-                now_pnl, note = m.get("pnl"), _left(o["expiry"] - now)
-                if m.get("pnl") is not None:
-                    cur_pnl += m["pnl"]
-                    priced += 1
-                sell_pnl += m.get("sell_now") if m.get("sell_now") is not None else (m.get("pnl") or 0.0)
-            what = f"{COIN.get(o['cur'], o['cur'])} מעל {_money(o['strike'], 0)} · {'כן' if o['side'] == 'yes' else 'לא'}"
-            rows.append(f'<tr><td {td}><b>{html.escape(what)}</b><br><span style="font-size:11px;color:{MUTED}">'
-                        f'{dt.datetime.fromtimestamp(o["expiry"], VIENNA):%d.%m %H:%M} · שילמנו {_ltr(_money(o["paid"]))}</span></td>'
-                        f'<td {td}>{note}</td><td {td}>{_signed(now_pnl)}'
-                        + (f'<br><span style="font-size:11px;color:{MUTED}">מכירה עכשיו {_ltr(_money(m["sell_now"], signed=True))}</span>'
-                           if not dcd and m.get("sell_now") is not None else "")
-                        + f'</td><td {td}>{_ltr(_money(win, signed=True))}</td></tr>')
-        table = (f'<table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;border-collapse:collapse">'
-                 f'<tr><th {th}>פוזיציה</th><th {th}>זמן שנשאר</th><th {th}>רווח עכשיו</th><th {th}>אם תנצח</th></tr>{"".join(rows)}</table>'
-                 if rows else f'<p style="color:{MUTED};font-size:14px">אין פוזיציות פתוחות.</p>')
-        state = ("🟢 פעיל בכסף אמיתי" if S.get("live") else "⚪ כבוי" + (f": {html.escape(S['off_why'])}" if S.get("off_why") else ""))
-        body = _h2("🐸 דרביט") + f'<p style="font-size:13px;color:{MUTED};margin:0 0 8px">{state} · ${S["stake"]:g} לכל אות · תקציב ${S["budget"]:g}' \
-            f' (בשימוש {_ltr(_money(Sm.get("budget_used")))}) · בארנק {_ltr(_money(V.get("cash")))}</p>'
-        body += _tiles([
-            ("💰 רווח כולל מההתחלה", _signed(Sm.get("realised")), f"{Sm.get('settled') or 0} הוכרעו או נמכרו · {Sm.get('wins') or 0} ניצחו"),
-            ("📂 פוזיציות", f"{len(st)} פתוחות", f"{Sm.get('filled') or 0} נפתחו מההתחלה · {opened_today} היום"),
-            ("📈 הפתוחות עכשיו", _signed(cur_pnl if priced else None), f"במחיר השוק · אם נמכור עכשיו {_ltr(_money(sell_pnl, signed=True))}" if st else "אין פתוחות"),
-            ("🎯 אם כל הפתוחות ינצחו", _signed(max_win if st else None), "הרווח המקסימלי שעוד יכול להיכנס" if st else "–"),
-        ])
-        body += table
-        line = f"דרביט {_money(Sm.get('realised'), signed=True)} מההתחלה"
-        return body, line
+    def _part_semi(self, now, L):
+        """(1.607, the owner 20.12.2026: "תוריד את דרביט ... תוסיף למייל הסיכום היומי סיכום מלא של הסמי"): Semi Atlas, the
+        radar's semi-automatic trading (named so by the owner), in full: each mode (LIVE, PAPER) its own figures and its
+        positions' table, the same section as Atlas' own daily mails (SIM never: data only)."""
+        A = self.n.atlas_mail
+        if A is None:
+            return _h2("🎯 סמי אטלס") + f'<p style="color:{MUTED}">אטלס לא רץ.</p>', None
+        from .atlas_mail import MAIL_MODES, semi_kpis, semi_positions
+        _, ps = semi_positions(A.atlas, now)
+        line = " · ".join(f"סמי {m} {_money(semi_kpis(mine)['total'], signed=True)}"
+                          for m in MAIL_MODES for mine in [[p for p in ps if p["mode"] == m]] if mine)
+        return A._semi_html(now, ps), line or None
 
     def _part_fairbot(self, now, L):
         F = getattr(self.n.engine, "fairbot", None)

@@ -28233,9 +28233,10 @@ class MailCenterTest(unittest.TestCase):
             self.assertEqual(len(sent), 1)
             subject, body = sent[0]
             self.assertIn("📊 הסיכום היומי", subject)
-            for x in ("החשבון הידני שלי", "המנטור", "דרביט", "FairBot", "רווח כולל מההתחלה", "+$7.50",
-                      "2 ימים 3 שע'", "+$1.50", "אם כל הפתוחות ינצחו", "+$5.00", "שער המעבר", "+$12.28"):
+            for x in ("החשבון הידני שלי", "המנטור", "סמי אטלס", "FairBot", "שער המעבר", "+$12.28"):
                 self.assertIn(x, body, x)
+            for x in ("דרביט", "אם כל הפתוחות ינצחו"):  # (1.607, the owner 20.12: Deribit out of the summary)
+                self.assertNotIn(x, body, x)
             n.tick(at(22, 30))
             self.assertEqual(len(sent), 1)
             engine.store.close()

@@ -116,7 +116,7 @@ class SemiMailTest(unittest.TestCase):
 
     def blocks(self, html):
         """The section cut into its modes' blocks (each starts at its label)."""
-        sec = html[html.index("מסחר חצי-אוטומטי (רדאר)"):]
+        sec = html[html.index("סמי אטלס (המסחר החצי-אוטומטי ברדאר)"):]
         marks = [(sec.index(lbl), m) for m, lbl, _, _ in AM.SEMI_MODES if lbl in sec]
         marks.sort()
         return {m: sec[i:(marks[k + 1][0] if k + 1 < len(marks) else len(sec))] for k, (i, m) in enumerate(marks)}
@@ -218,16 +218,37 @@ class SemiMailTest(unittest.TestCase):
         A.brain = lambda: {}
         for mode in ("live", "sim"):
             _, body = self.M.daily_mail(self.now, mode)
-            self.assertIn("מסחר חצי-אוטומטי (רדאר)", body)
+            self.assertIn("סמי אטלס (המסחר החצי-אוטומטי ברדאר)", body)
             self.assertIn("MSFT", body)
         A.live_book = lambda now=None: {"never": True}
         self.assertIn("MSFT", self.M.daily_mail(self.now, "live")[1])
         # the next morning in Vienna (04:00 in New York): still the day before's; a day with nothing: one line
         self.assertIn("MSFT", self.M._semi_section(at(4, 0, DAY + dt.timedelta(days=1))))
         empty = AM.AtlasMail(self.M.n, SimpleNamespace(radar=SimpleNamespace(trade=Trade(), semi=Semi(os.path.join(self.tmp.name, "x.csv")))))
-        self.assertIn("לא היו היום פוזיציות במסחר החצי-אוטומטי", empty._semi_section(self.now))
+        self.assertIn("לא היו היום פוזיציות בסמי", empty._semi_section(self.now))
         # no radar at all (an older Atlas): the summary goes without the section, never fails
         self.assertEqual(AM.AtlasMail(self.M.n, SimpleNamespace())._semi_section(self.now)[:3], "<h2")
+
+
+    def test_the_daily_summary_carries_semi_in_full_and_no_deribit(self):
+        """(1.607, the owner 20.12.2026: "במייל סיכום יומי. תוריד את דרביט ... תוסיף למייל סיכום היומי סיכום מלא של
+        הסמי"): the 22:15 summary has Semi Atlas, each mode's figures and table, its result in the preheader, and no
+        Deribit part (even with the pilot there); SIM never in it."""
+        from polybot.mail_center import MailCenter
+        n = SimpleNamespace(atlas_mail=self.M, url="", engine=SimpleNamespace(
+            fairbot=None, papertests=SimpleNamespace(deribit=SimpleNamespace(view=lambda now: 1 / 0))))
+        subject, body = MailCenter(n).daily_mail(self.now, None)
+        self.assertIn("🎯 סמי אטלס (המסחר החצי-אוטומטי ברדאר) · 17.12", body)
+        B = self.blocks(body)
+        self.assertEqual(sorted(B), ["LIVE", "PAPER"])
+        for sym in ("AAPL", "TSLA", "MSFT"):
+            self.assertIn(sym, self.text(B["LIVE"]), sym)
+        for x in ("אחוז הצלחה", "פירוט לפי סוג כניסה", "סיבת יציאה", "מחיר כניסה ממוצע"):
+            self.assertIn(x, body, x)
+        for x in ("דרביט", "🐸", "PLTR", "META", "לא הצלחתי לקרוא"):
+            self.assertNotIn(x, body, x)
+        self.assertIn("סמי LIVE", body)  # (the preheader: each mode's result apart)
+        self.assertIn("סמי PAPER", body)
 
 
 if __name__ == "__main__":

@@ -2201,7 +2201,7 @@ html.atlas-on .tk-fab { display: block; }
         </div>
       </div>
       <div class="card section sa-card" id="sa-card">
-        <div class="sa-head"><h3>🤖 מסחר חצי-אוטומטי</h3>
+        <div class="sa-head"><h3>🤖 סמי אטלס <span style="font-weight:400;font-size:.8em;opacity:.75">(מסחר חצי-אוטומטי)</span></h3>
           <span class="rd-hbtns"><span class="sa-mode" id="sa-mode">SIM</span>
             <button class="btn small" id="sa-mode-btn">עבור ל-LIVE</button>
             <button class="btn small danger" id="sa-disarm">⏹ Disarm All</button></span></div>
@@ -5694,7 +5694,7 @@ function saRender(v) {
   if (lb) {
     lb.classList.toggle("hidden", !live);
     const na = Object.keys(v.armed || {}).length, np = (v.positions || []).filter((p) => p.semi && p.mode === "LIVE").length;
-    if (live) lb.textContent = `🔴 LIVE · הרובוט החצי-אוטומטי במסחר חי בכסף אמיתי · ${na} ב-Arm · ${np} פוזיציות חיות`;
+    if (live) lb.textContent = `🔴 LIVE · סמי במסחר חי בכסף אמיתי · ${na} ב-Arm · ${np} פוזיציות חיות`;
   }
   const armedOrder = Object.keys(v.armed || {}).sort((x, y) => (v.armed[x].ts - v.armed[y].ts) || x.localeCompare(y));
   (RD.syms || []).forEach((sym, i) => {

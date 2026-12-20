@@ -853,8 +853,10 @@ class AtlasMail:
             log.warning("daily mail: the semi-automatic section: %s", e)
             return ""
 
-    def _semi_html(self, now):
-        day, ps = semi_positions(self.atlas, now)
+    def _semi_html(self, now, ps=None):
+        day = semi_day(now)
+        if ps is None:
+            day, ps = semi_positions(self.atlas, now)
         ps = [p for p in ps if p["mode"] in MAIL_MODES]  # (SIM: data only, never in the mail)
         semi = getattr(getattr(self.atlas, "radar", None), "semi", None)
         try:
@@ -862,9 +864,9 @@ class AtlasMail:
         except Exception:
             unit = None
         head = (f'<h2 style="font-size:17px;margin:30px 0 4px;padding-top:16px;border-top:2px solid {LINE}">'
-                f'🎯 מסחר חצי-אוטומטי (רדאר) · {day:%d.%m}</h2>')
+                f'🎯 סמי אטלס (המסחר החצי-אוטומטי ברדאר) · {day:%d.%m}</h2>')
         if not ps:
-            return head + f'<p style="color:{MUTED};font-size:14px">לא היו היום פוזיציות במסחר החצי-אוטומטי.</p>'
+            return head + f'<p style="color:{MUTED};font-size:14px">לא היו היום פוזיציות בסמי.</p>'
         out = [head, f'<div style="font-size:12px;color:{MUTED};margin-bottom:6px">הפוזיציות שנפתחו היום ואלה שעדיין פתוחות. '
                      f'כל מצב בנפרד: התוצאות של LIVE ושל PAPER לא מתחברות. השעות לפי ניו יורק.</div>']
         for mode, label, bg, fg in SEMI_MODES:
