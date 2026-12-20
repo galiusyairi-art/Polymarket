@@ -34,6 +34,11 @@ portfolio value until then.
   which FairBot does not quote (no model for them); all the "above/below" markets together: 23 trades, ~$250. So
   options (a)/(b) would barely change the count. Waiting on the owner: (a), (b), or have the team examine whether the
   barrier markets are worth a research card (not checked yet, not built).
+- **The owner 20.12: "Wait for more data"** (no (a)/(b), no barrier study for now). **At 22.2 h (20.12 11:42Z):** 17
+  maker fills, 10 buys (9 No, 1 Yes; Yes share 10%, the guard pushing +1c) all between 17:01 and 17:44Z on 19.12, 7
+  sales 21:29Z-02:33Z; nothing since. 5 round trips (the gate needs 100), all flat now; realised -$4.03 (equity
+  $595.97, -0.67%, max DD 1.06%); BUY markout 1 h +1.70c, SELL -1.64c. Most of the loss: ETH above $1,600 No bought
+  0.64-0.72 and sold 0.61-0.64 as ETH rose. Next look at 48 h (21.12 ~13:30Z), the pace of round trips.
 
 ## 1.605 also (19.12.2026): FairBot's final upgrade and its last 7-day chance (the owner & advisor's letter of 19.12)
 - **Neon freeze verdict (neon-full-20261219-0044.zip, v1.604): FAIL.** One final 7-day paper chance, to 26.12.2026;
