@@ -4,6 +4,24 @@ Last updated 21.12.2026, at version 1.609. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## Research 21.12.2026: triangle patterns, prior levels, a daily accuracy score (the owner's three asks; nothing built)
+Expert + chaos, on Yahoo bars through the repo's own detector (balanced, spring; 12 symbols, 20 days of 1m, 60 of 5m;
+no repaint, no lookahead checked; scripts in the session's scratchpad, not in the repo). The owner: "do nothing if not precise".
+- (A) Triangles (ascending / descending / symmetrical) as a confluence diamond: DON'T BUILD. A causal detector works but
+  which triangles exist depends on the pivot width (17-29% overlap); a mark meets a triangle in 0.2-2.5% of marks (the
+  floor rule wants a sharp drop to a 10-bar low, a triangle is a quiet narrowing range); no difference (1m -1.9 bps
+  [-8.9, +5.3]). Breakouts alone: +6.8 bps gross at 30 min on 1m, ~0 net, fragile (gone at k=2, on 5m).
+- (B) Prior support / resistance (earlier marks, the day before, opening range, whole dollars): DON'T BUILD. 56% of
+  marks are "at a level" (a shifted placebo 71%); 1m floors at an earlier mark slightly worse (-6.7 bps [-11.8, -1.8]),
+  5m the other sign. The detector itself uses no prior levels (purely local); the black box logs the level distances.
+- (C) A daily 0-100 accuracy: DON'T BUILD the display. Direction hit = the same-moment opposite = random (~50%); a fixed
+  1% ranks the stocks by volatility (rho 0.99); a day is +-18-23 points of noise; no per-stock persistence; a running
+  score is inflated (unresolved marks). Optional, the owner's call: a shadow card (the black box on the watchlist, 0.2 x
+  the day's range in 60 min, mark minus the opposite, >= 25 days; pass: pooled edge >= +5 points with a day-clustered CI
+  over 0, split-half rho >= 0.5 per stock, else closed).
+- Found on the way: the marks themselves averaged ~0 bps before costs with the robot's exits (all exits tried: 1m -0.0
+  to +1.7, 5m -2.0 to 0.0, CIs over 0) in this 20-day sample. Only hint: 1m "spring" marks 56.5% (not on 5m; 1 of ~15 cuts).
+
 ## 1.609 (21.12.2026): the streak triangle trembles and glows only in its 30 seconds (the owner)
 - The owner: "ברגע שעובר סמן ה-30 שניות להיכנס לפוזיציה - תוריד את האנימציה. שהמשולש בינתיים יזהר וירטט רק במשך ה-30
   שניות שניתן לקנות". The 3rd/4th-in-a-row triangle trembles, glows and lasers only while its mark is inside RD_ARM_BACK
