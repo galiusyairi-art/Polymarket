@@ -166,6 +166,27 @@ class RadarSemiTest(unittest.TestCase):
         self.assertEqual(rows[1]["exit_reason"], "ceiling")
         self.assertAlmostEqual(float(rows[1]["pnl"]), round((100.48 - 100.02) * 39, 2))
 
+    def test_the_sim_trades_history_beside_the_real(self):
+        # (1.611, the owner: the trades' history filtered SIM / Real / Both; SIM from the ledger, the open from the book)
+        a, rd, S, gw = self._make()
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        H = S.sim_history()
+        self.assertEqual([(t["sym"], t["status"], t["mode"], t["side"]) for t in H], [("PLTR", "open", "sim", "long")])
+        gw.bid, gw.ask = 100.48, 100.52
+        self._mark("PLTR", "ceiling", self._bar(gw, 0) + 60, 101.0)
+        self._step(rd, gw, 65)
+        H = S.sim_history()
+        self.assertEqual(len(H), 1)
+        t = H[0]
+        self.assertEqual((t["status"], t["qty"], t["adds"]), ("closed", 39, 0))
+        self.assertAlmostEqual(t["entry"], 100.02)
+        self.assertAlmostEqual(t["pnl"], round((100.48 - 100.02) * 39, 2))
+        self.assertAlmostEqual(t["pnl_pct"], round(t["pnl"] / (100.02 * 39) * 100, 2))
+        self.assertGreater(t["closed"], t["opened"])
+        self.assertEqual(t["mark"], {"side": "floor", "level": 99.5})
+
     def test_the_add_and_close_accounting_in_the_shadow(self):
         a, rd, S, gw = self._make()
         S.arm("PLTR", True)
@@ -1285,6 +1306,41 @@ class RadarSemiTest(unittest.TestCase):
         self._step(rd, gw, 5)
         L = S.ledger()
         self.assertEqual([r["side"] for r in L], ["long", "short"])
+
+    def test_211_quality_only_enters_only_on_a_quality_mark_sim_and_live(self):
+        # (1.611, the owner: "צ'ק בוקס - לא משנה אם לייב או סים - שאם הוא מסומן הוא נכנס רק לאיתותים האיכותיים")
+        a, rd, S, gw = self._make()
+        self.assertFalse(S.settings()["quality_only"])  # (off by default)
+        with self.assertRaises(ValueError):
+            S.set(quality_min=70)
+        S.set(quality_only=True, quality_min=60)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self.extra[("PLTR", "1m")][-1]["q"] = {"s": 45, "c": 2, "t": "T2"}  # (red: under 60)
+        self._step(rd, gw, 5)
+        self.assertEqual(S._sim(), {})
+        self.assertTrue(any("מתחת לסף 60%" in x[2] for x in S.skips))
+        # (a mark not scored yet: no entry, looked at again while fresh; scored 70 a moment later: entered)
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.5)
+        self._step(rd, gw, 60)
+        self.assertEqual(S._sim(), {})
+        self.extra[("PLTR", "1m")][-1]["q"] = {"s": 70, "c": 4, "t": "T3"}
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        # (85%+: a 70 is not enough; LIVE alike, no order sent)
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.set(quality_only=True, quality_min=85)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self.extra[("PLTR", "1m")][-1]["q"] = {"s": 70, "c": 4, "t": "T3"}
+        self._step(rd, gw, 5)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertTrue(any("מתחת לסף 85%" in x[2] for x in S.skips))
+        self._mark("PLTR", "floor", self._bar(gw, 0) + 60, 99.5)
+        self.extra[("PLTR", "1m")][-1]["q"] = {"s": 88, "c": 5, "t": "T4"}
+        self._step(rd, gw, 60)
+        self.assertEqual(len([c for c in gw.calls if c[0] == "enter"]), 1)
 
     def test_fairbot_untouched(self):
         # (FairBot's freeze (its sha pinned here) ended with the 18.12 review: the semi mode never reaches it)

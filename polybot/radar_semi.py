@@ -44,7 +44,11 @@ DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": Tru
             # (1.605, the owner: "סטופ נגרר ב-SIM"; the team's design + the chaos review) a SIM position's stop trails the
             #  bid (a long) / the ask (a short) by the entry's own stop %, ratchet only; frozen per position at its entry;
             #  LIVE ignores it. Off by default: the research card's shadow twin measures it either way
-            "trail": False}
+            "trail": False,
+            # (1.611, the owner 21.12.2026: "צ'ק בוקס - לא משנה אם לייב או סים - שאם הוא מסומן הוא נכנס רק לאיתותים
+            #  האיכותיים") the robot's own entries only on a mark of signal quality >= quality_min %; a mark not scored
+            #  yet is looked at again while fresh. Off by default (the score is not calibrated yet: 28.12)
+            "quality_only": False, "quality_min": 60}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -68,7 +72,9 @@ def sides_of(S):
 
 LEND_EVERY = 300.0  # seconds between two reads of IBKR's lending answer for an armed stock (the shadow's shorts)
 ARM_BACK = 30.0  # (the owner 18.12.2026) a mark locked up to this many seconds before the arming still enters
+QUALITY_MINS = (60, 85)  # (1.611: the owner's scale: 60-85 orange, 85+ green)
 FRESH = 15.0  # (the chaos review) seconds past its lock a floor may still be taken: after a stall / an outage, never
+QUALITY_WAIT = EVERY  # (a mark not scored yet: another look only when it would still be fresh then)
 CSV_NAME = "semi_auto_trades.csv"
 CSV_COLS = ("ts", "time_ny", "mode", "sym", "event", "qty", "price", "total_qty", "avg", "trigger_tf", "preset", "floor_level",
             "stop_px", "adds_count", "exit_reason", "commission", "pnl", "note", "side", "source", "trail", "alt_kind",
@@ -207,7 +213,7 @@ class RadarSemi:
             elif k == "preset":
                 if v not in PRESETS:
                     raise ValueError("רגישות לא מוכרת")
-            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail"):
+            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail", "quality_only"):
                 v = bool(v)
             elif k == "sides":
                 if v not in SIDES:
@@ -223,6 +229,10 @@ class RadarSemi:
                     raise ValueError("קו ההפסד היומי בין $10 ל-$50,000")
             elif k == "cooldown":
                 v = max(300.0, float(v))
+            elif k == "quality_min":
+                v = int(v)
+                if v not in QUALITY_MINS:
+                    raise ValueError("סף האיכות: 60% או 85%")
             S[k] = v
         self.atlas._set("radar_semi", S)
         if "kill" in kw and kw["kill"] is not None:
@@ -648,6 +658,17 @@ class RadarSemi:
         if sym in opn or sym in self.busy:
             self._skip(now, sym, f"כבר בפוזיציה / הוראה בדרך: {nm} לא נכנסת")
             return
+        if S.get("quality_only"):  # (1.611: only the quality marks, SIM and LIVE alike)
+            q = f.get("q") or self._q(sym, a["tf"], f["ts"], f["side"], a["preset"])
+            if not q or q.get("s") is None:
+                if late + QUALITY_WAIT <= FRESH:  # (scored on its own thread: looked at again, while fresh)
+                    a["seen"].discard((f["ts"], f["side"]))
+                else:
+                    self._skip(now, sym, f"{nm}: אין ציון איכות בזמן: רק איתותים איכותיים, לא נכנסים")
+                return
+            if q["s"] < int(S.get("quality_min") or 60):
+                self._skip(now, sym, f"{nm} באיכות {q['s']}% מתחת לסף {int(S.get('quality_min') or 60)}%: לא נכנסים")
+                return
         why = self._entry_blocked(sym, now, S, opn)
         if why:
             self._skip(now, sym, why)
@@ -1197,6 +1218,59 @@ class RadarSemi:
                                 "secs": round(ts - t0) if t0 else None, "reason": r.get("exit_reason") or ""})
         self._exits_key, self._exits = key, out[-n:][::-1]
         return self._exits
+
+    def sim_history(self, limit=200):
+        """(1.611, the owner: "תחזיר את היכולת שלי לראות את הסיכום של מה היה בSim היום ... בטבלה של הטריידים") The SIM
+        trades from the ledger, as RadarTrade.history() has a real one: {"id", "sym", "side", "mode": "sim", "status",
+        "qty", "entry" (the first fill), "avg" (with the adds), "exit", "pnl", "pnl_pct" (of the money put in), "opened",
+        "closed", "adds", "mark"}, newest first; the open ones from the SIM book. Read again only when the file changed."""
+        out = []
+        if self.csv_path and os.path.exists(self.csv_path):
+            st = os.stat(self.csv_path)
+            key = (st.st_mtime_ns, st.st_size)
+            if getattr(self, "_simh_key", None) != key:
+                num = lambda r, f: float(r[f]) if r.get(f) not in (None, "") else None
+                opn, done = {}, []
+                with open(self.csv_path, encoding="utf-8") as fh:
+                    for r in csv.DictReader(fh):
+                        if r.get("mode") != "SIM":
+                            continue
+                        try:
+                            ts = float(r.get("ts") or 0)
+                        except ValueError:
+                            continue
+                        sym, ev = r.get("sym"), r.get("event")
+                        if ev == "entry":
+                            opn[sym] = {"sym": sym, "side": r.get("side") or "long", "entry": num(r, "price"),
+                                        "avg": num(r, "avg") or num(r, "price"), "qty": num(r, "total_qty") or num(r, "qty"),
+                                        "opened": ts, "adds": 0, "level": num(r, "floor_level")}
+                        elif ev == "add" and sym in opn:
+                            t = opn[sym]
+                            t["adds"] += 1
+                            t["avg"] = num(r, "avg") or t["avg"]
+                            t["qty"] = num(r, "total_qty") or t["qty"]
+                        elif ev == "exit":
+                            t = opn.pop(sym, None) or {"sym": sym, "side": r.get("side") or "long", "entry": num(r, "avg"),
+                                                        "opened": ts, "adds": 0, "level": None}
+                            qty, avg, pnl = num(r, "qty"), num(r, "avg"), num(r, "pnl")
+                            t.update({"qty": qty or t.get("qty"), "avg": avg or t.get("avg"), "exit": num(r, "price"),
+                                      "pnl": pnl, "closed": ts, "status": "closed", "reason": r.get("exit_reason") or "",
+                                      "pnl_pct": round(pnl / (avg * qty) * 100, 2) if pnl is not None and avg and qty else None})
+                            done.append(t)
+                self._simh_key, self._simh = key, done
+            out = list(self._simh)
+        for sym, p in (self._sim() or {}).items():
+            if p.get("qty"):
+                out.append({"sym": sym, "side": side_of(p), "entry": p.get("avg"), "avg": p.get("avg"), "qty": p.get("qty"),
+                            "opened": p.get("entry_ts"), "adds": p.get("adds", 0), "status": "open", "pnl": None,
+                            "pnl_pct": None, "level": p.get("floor_level")})
+        out.sort(key=lambda t: t.get("opened") or 0, reverse=True)
+        rows = []
+        for t in out[:limit]:
+            lvl = t.pop("level", None)
+            rows.append(dict(t, id=f"sim:{t['sym']}:{int(t.get('opened') or 0)}", mode="sim",
+                             mark={"side": "ceiling" if t.get("side") == "short" else "floor", "level": lvl} if lvl else None))
+        return rows
 
     # ---------- the page ----------
     def _q(self, sym, tf, ts, side, preset=None, pos_side=None):

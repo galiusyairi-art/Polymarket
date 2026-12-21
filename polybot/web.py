@@ -799,7 +799,13 @@ def make_handler(engine, password=None):
                     elif self.route == "/api/atlas/radar/ledger":
                         self._send(200, {"trades": R.trade.ledger(int(q.get("limit") or 50))})
                     elif self.route == "/api/atlas/radar/history":  # (1.602: the trades' history tab)
-                        self._send(200, {"trades": R.trade.history(min(500, int(q.get("limit") or 100)))})
+                        # (1.611, the owner: SIM / Real / Both: the semi robot's SIM trades from its ledger beside the real)
+                        lim = min(500, int(q.get("limit") or 100))
+                        mode = q.get("mode") or "real"
+                        real = R.trade.history(lim) if mode in ("real", "both") else []
+                        sim = R.semi.sim_history(lim) if mode in ("sim", "both") and getattr(R, "semi", None) else []
+                        both = sorted(real + sim, key=lambda t: t.get("opened") or 0, reverse=True)[:lim]
+                        self._send(200, {"trades": both, "mode": mode})
                     else:
                         since = int(q.get("since") or 0) if str(q.get("since") or "0").isdigit() else 0
                         self._send(200, R.trade.state(q.get("sym", ""), q.get("tf", "1m"), q.get("preset", "balanced"),

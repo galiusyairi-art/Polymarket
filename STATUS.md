@@ -1,8 +1,28 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.610. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.611. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.611 (21.12.2026): the trades' history shows SIM again: a SIM / Real / Both filter (the owner)
+- The owner: "תחזיר את היכולת שלי לראות את הסיכום של מה היה בSim היום ... היסטוריית עסקאות ... סינון - Sim, Real, Both".
+- `RadarSemi.sim_history()`: the SIM trades from Semi's ledger (entry, adds, exit, $ and % P&L, duration), plus the SIM positions still open.
+- `/api/atlas/radar/history?mode=sim|real|both` serves them; Real is the trading mode's history as before.
+- The tab has three buttons above it, and the choice is remembered on this browser (default Both). A SIM row is tagged SIM.
+- With Both, each day's header shows real and SIM apart ("אמיתי $… · SIM $…"); the two are never added together.
+- Also in 1.611 (the owner's asks):
+  - A legend of the triangles ("📖 מקרא המשולשים" in the radar's bar): every shape and its meaning, the animated ones animated.
+  - The chart tooltip shows the mark's quality % at its top right: under 60% red, 60–85% orange, 85%+ green (the owner's scale).
+  - A Semi checkbox "רק איתותים איכותיים" with a 60%+ / 85%+ threshold, SIM and LIVE alike. Off by default; it is the owner's choice to tick.
+    - On: the robot's own entry only on a mark whose score is at or over the threshold; under it, skipped with the reason.
+    - A mark not scored yet (scoring runs on its own thread) is looked at again while it is fresh (15 s); still unscored, skipped.
+    - A manual 🔥 click is not filtered.
+    - Caveat told to the owner: the score is not calibrated yet (calibration 28.12), and earlier research found little edge in the marks.
+  - The open positions' table has the stop/target bar per row (SIM and LIVE): SL on the right with its $ at the stop, the entry and its price in the middle, TP on the left (SIM has no TP: its left end is 2R, greyed). The dot is the price now.
+    - The stop is dragged on the bar (Semi's existing move route): SIM moves at once; LIVE asks a real-money confirm first, then moves IBKR's order. Never past the price now.
+- 1.610 was deployed at 18:0x UTC (the owner: "Deploy now"). The first live rows of `radar_quality` came in.
+  - Caveat: `lock_delay_sec` is when that preset's book first locked the mark: the page (every 2 s), Semi, or the log's own minute read (second 40+).
+  - So a stock nobody is watching shows 40–150 s, and that is not the delay the owner sees on screen. For the 3.3 audit, read it for stocks that were on screen.
 
 ## 1.610 (21.12.2026): Signal Quality v1 (the owner & advisor's "Ship Now Spec" of 21.12); display and logging only
 - What it is: every locked 1m / 5m floor or ceiling gets a score of 0–100, a confluence count of 0–6 and a tier T1–T4 (`polybot/signal_quality.py`, weights in `QUALITY_V1`).
