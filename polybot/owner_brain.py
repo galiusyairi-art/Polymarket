@@ -42,9 +42,12 @@ FEATS = ("bid", "ask", "spread_bps", "book_imbalance", "last_floor_1m_bars_ago",
          "dist_day_high_pct", "dist_day_low_pct", "dist_orh_15m_pct", "dist_orl_15m_pct", "dist_prev_day_close_pct",
          "qqq_above_vwap", "qqq_ret_1m", "qqq_ret_5m", "qqq_ret_15m", "spy_above_vwap", "spy_ret_5m",
          "relative_strength_vs_qqq_15m")
+# (1.610: the signal quality v1 of the newest mark locked by the event on its timeframe, signal_quality.py; the CSV's
+#  last columns, after the outcomes: a reader by position unchanged)
+QFEATS = ("sig_q_score", "sig_q_conf", "sig_q_tier", "sig_q_pillars", "sig_q_side", "sig_q_secs_ago")
 OUTS = ("pnl_usd", "pnl_pct", "win", "mfe_pct", "mae_pct", "exit_reason", "hold_sec", "markout_5m_pct", "markout_15m_pct",
         "markout_30m_pct", "fwd_15m_pct", "fwd_30m_pct", "floor_win_30m")
-COLUMNS = IDENT + CTX + tuple("f_" + k for k in FEATS) + tuple("o_" + k for k in OUTS)
+COLUMNS = IDENT + CTX + tuple("f_" + k for k in FEATS) + tuple("o_" + k for k in OUTS) + tuple("f_" + k for k in QFEATS)
 ENTRIES = ("ENTRY_ARMED_FLOOR", "ENTRY_MANUAL_ICON")
 EXITS = ("MANUAL_CLOSE", "AUTO_EXIT_CEILING", "AUTO_EXIT_STOP")
 FORWARD = ("ARM", "UNARMED_PEER", "IGNORED_SIGNAL", "HOLD_TICK", "DISARM")
@@ -344,6 +347,7 @@ class OwnerBrain:
         close_ts = int(ts) // 60 * 60
         b1 = self._bars(sym)
         f, m1, m5 = features(b1, close_ts, job["quote"], self._ctx(close_ts), preset, spring, ts)
+        f.update(self._sig_q(sym, ts, job["ctx"].get("sig_tf") or S.get("tf") or "1m", preset, job["ctx"].get("sig_side")))
         row = {k: None for k in IDENT + CTX}
         row.update({"ts": round(ts, 3), "time_ny": rd.ny(ts).strftime("%Y-%m-%d %H:%M:%S"), "day": rd.ny(ts).date().isoformat(),
                     "event_type": et, "sym": sym})
@@ -365,6 +369,32 @@ class OwnerBrain:
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                     (ts, row["day"], et, sym, row.get("decision_group_id"), row.get("trade_ref"), json.dumps(row),
                      json.dumps(f), json.dumps({})))
+
+    def _sig_q(self, sym, ts, tf, preset, side=None):
+        """(1.610) The signal quality v1 of the newest mark on sym's tf chart locked by ts (at most 5 bars before it):
+        the radar's own score, made at the mark's lock (causal). Its fields None when there is none."""
+        out = {"sig_q_score": None, "sig_q_conf": None, "sig_q_tier": None, "sig_q_pillars": None, "sig_q_side": None,
+               "sig_q_secs_ago": None}
+        try:
+            period = 300 if tf == "5m" else 60
+            best = None
+            for key, book in list((getattr(self.radar, "_locked", {}) or {}).items()):
+                if key[0] != sym or key[1] != tf or key[2] != preset:
+                    continue
+                for (mts, mside), m in list(book["sigs"].items()):
+                    at = m.get("at") or 0
+                    if not m.get("q") or at > ts + 1 or ts - at > 5 * period or (side and mside != side):
+                        continue
+                    if best is None or mts > best["ts"]:
+                        best = m
+            if best:
+                q = best["q"]
+                out.update({"sig_q_score": q.get("s"), "sig_q_conf": q.get("c"), "sig_q_tier": q.get("t"),
+                            "sig_q_pillars": "/".join(str(x) for x in q.get("p") or []), "sig_q_side": best.get("side"),
+                            "sig_q_secs_ago": round(ts - (best.get("at") or ts), 1)})
+        except Exception as e:
+            log.warning("Owner brain: signal quality %s: %s", sym, e)
+        return out
 
     def _in_trade(self, pos, ts, quote, m1, b1, close_ts):
         side = pos.get("side") or "long"

@@ -1199,6 +1199,18 @@ class RadarSemi:
         return self._exits
 
     # ---------- the page ----------
+    def _q(self, sym, tf, ts, side, preset=None, pos_side=None):
+        """(1.610) The signal quality of the mark a position was entered on (display only); None when unknown, or when
+        the mark is not of the position's side (a LIVE row's mark is the one near the price at its send: the review)."""
+        if ts is None or side not in ("floor", "ceiling") or tf not in ("1m", "5m"):
+            return None
+        if pos_side and side != ("ceiling" if pos_side == "short" else "floor"):
+            return None
+        try:
+            return self.radar.quality_of(sym, tf, ts, side, preset)
+        except Exception:
+            return None
+
     def view(self, now=None):
         now = now or self.clock()
         S = self.settings()
@@ -1213,7 +1225,10 @@ class RadarSemi:
                              "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym),
                              # (1.605: a trailing SIM stop, its % and the price it follows)
                              "stop_kind": "trail" if p.get("trail") else "static",
-                             "trail_pct": p.get("trail_pct") if p.get("trail") else None})
+                             "trail_pct": p.get("trail_pct") if p.get("trail") else None,
+                             # (1.610: the signal quality of the mark it was entered on)
+                             "q": self._q(sym, p.get("tf"), p.get("floor_ts"), "ceiling" if sd == "short" else "floor",
+                                          p.get("preset"), sd)})
         semi = set(self._live_ids())
         for r in self.trade._rows("WHERE status IN ('sending', 'open')"):
             q, sd = self.trade._quote(r["sym"]), side_of(r)
@@ -1224,7 +1239,11 @@ class RadarSemi:
                          "pnl_pct": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, 1) / r["avg"] * 100, 2),
                          "stop": r.get("stop_px"), "stop_kind": r.get("stop_kind"), "tp": r.get("tp_px"),
                          "adds": len((r.get("ids") or {}).get("adds") or []),
-                         "busy": self.busy.get(r["sym"])})
+                         "busy": self.busy.get(r["sym"]),
+                         "q": self._q(r["sym"], (r.get("triangle") or {}).get("tf"),
+                                      ((r.get("triangle") or {}).get("entry") or {}).get("ts"),
+                                      ((r.get("triangle") or {}).get("entry") or {}).get("side"),
+                                      (r.get("triangle") or {}).get("preset"), sd)})
         return {"now": now, "mode": self.mode, "settings": S,
                 "armed": {s: {"ts": a["ts"], "tf": a["tf"], "preset": a["preset"]} for s, a in self.armed.items()},
                 "positions": rows, "day_pnl": round(self.day_pnl(now), 2), "killed": self.killed,

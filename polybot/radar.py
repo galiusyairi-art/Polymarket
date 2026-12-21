@@ -22,6 +22,7 @@ import time
 import urllib.request
 
 from . import floor_ceiling_detector as fcd
+from . import signal_quality as sq
 from .marketdays import close_hm, is_trading_day
 from .locktime import TimedLock
 
@@ -211,6 +212,9 @@ class Radar:
         self._own = None  # the radar's own IbGateway (its own thread and client id)
         self.trade = None  # (1.570) the trading mode (radar_trade.RadarTrade), set by Atlas
         self.semi = None  # (1.591) the semi-automatic mode (radar_semi.RadarSemi), set by Atlas
+        self.qlog = None  # (1.610) the signal quality's log (signal_quality.QualityLog), set by Atlas
+        self._qqq = (0.0, [])  # (1.610) (read at, QQQ's 1-minute bars): the signal quality's tape
+        self.qwork = sq.Worker()  # (1.610) the signal quality's own thread: the scores and the log, off this lock
         self._connect_tried = 0.0
         # (1.582) the futures followed beside the stocks (MNQ's front contract), at all hours: data only
         self._fut = {}  # root -> fut_bars()'s row, last read
@@ -720,6 +724,7 @@ class Radar:
         if book is None:
             book = self._locked[key] = {"upto": 0, "sigs": {}}
         if bars[-1][0] > book["upto"]:
+            new = []
             for s in fcd.detect(bars, preset, spring, intraday):
                 if s["ts"] > book["upto"]:
                     nominal = s["ts"] + TFS.get(tf, 60) + LOCK_GRACE
@@ -727,7 +732,10 @@ class Radar:
                     if final_at and s["ts"] in final_at:
                         at = min(at, final_at[s["ts"]])
                     book["sigs"][(s["ts"], s["side"])] = dict(s, at=at)
+                    new.append((s["ts"], s["side"]))
             book["upto"] = bars[-1][0]
+            if new and tf in ("1m", "5m"):
+                self._score(sym, tf, preset, spring, bars, book, new, now)
         first = bars[0][0]
         for k in [k for k in book["sigs"] if k[0] < first]:
             del book["sigs"][k]
@@ -737,6 +745,65 @@ class Radar:
             if ts in idx:
                 out.append(dict(s, i=idx[ts]))
         return out
+
+    def _score(self, sym, tf, preset, spring, bars, book, new, now):
+        """(1.610, the owner & advisor's Ship Now Spec of 21.12.2026) The signal quality v1 of the marks just locked,
+        once each, from the bars up to theirs and the marks locked before them (signal_quality.py). Display and the log
+        only: worked out on the signal quality's own thread (the team's review: never on this lock, never before an
+        entry), the live marks first; the mark's dict replaced with one carrying "q" (never changed in place)."""
+        now = now or self.clock()
+        keys = sorted(new)
+        fresh = any(now - (book["sigs"][k].get("at") or 0) <= sq.FRESH_LOG for k in keys if k in book["sigs"])
+        prior = sorted(book["sigs"].values(), key=lambda m: m["ts"])
+
+        def job():
+            try:
+                sc = sq.Scorer(bars, tf, self._qqq_bars(now))
+                for key in keys:
+                    s = book["sigs"].get(key)
+                    if s is None or s.get("q"):
+                        continue
+                    q = sc.score(s, [m for m in prior if m["ts"] < s["ts"]])
+                    if q is None:
+                        continue
+                    book["sigs"][key] = dict(s, q=sq.compact(q))
+                    if self.qlog is not None:
+                        self.qlog.mark(sym, tf, preset, spring, dict(s, q=q), now)
+            except Exception as e:
+                log.warning("Radar: signal quality %s %s: %s", sym, tf, e)
+        self.qwork.put(0 if fresh else 1, job)
+
+    def _qqq_bars(self, now):
+        """QQQ's regular-session 1-minute bars for the tape pillar: the black box's (its own IBKR stream, five sessions),
+        over the radar's own past bars of QQQ (read in the background on the history connection); [] without either."""
+        at, got = self._qqq
+        if now - at < 5:
+            return got
+        D = getattr(self.atlas, "discovery", None)
+        by = {}
+        old = self._hist.get(("QQQ", "1m", "ibkr"))
+        if (not old or now - old[0] > HISTORY_TTL["1m"]) and now - self._hist_fail.get(("QQQ", "1m"), 0) > HISTORY_RETRY:
+            self._refresh(["QQQ"], "1m", now)
+        for b in (old[1] if old else []):
+            by[int(b[0])] = tuple(b[:6])
+        for b in list((getattr(D, "b1", None) or {}).get("QQQ") or []):
+            by[int(b[0])] = tuple(b[:6])
+        got = [by[t] for t in sorted(by) if OPEN_M <= minute_of(t) < CLOSE_M]
+        self._qqq = (now, got)
+        return got
+
+    def quality_of(self, sym, tf, ts, side, preset=None):
+        """The signal quality (compact) of a locked mark, from the radar's book of that preset (any, without one); None
+        when not scored."""
+        try:
+            for key, book in list(self._locked.items()):
+                if key[0] == sym and key[1] == tf and (preset is None or key[2] == preset):
+                    s = book["sigs"].get((ts, side)) or book["sigs"].get((int(ts), side))
+                    if s and s.get("q"):
+                        return s["q"]
+        except Exception as e:
+            log.warning("Radar: quality of %s: %s", sym, e)
+        return None
 
     def view(self, tfs, preset="balanced", spring=True, since=None, now=None):
         """The four charts (tfs: one timeframe each) and the settings."""
@@ -789,6 +856,8 @@ class Radar:
                     self.semi.tick()  # (1.591: the armed stocks' floors, the open positions' ceilings and stops)
                 if getattr(self, "brain", None) is not None:
                     self.brain.tick()  # (1.605: the owner brain's holds, skipped marks, stop-outs and outcomes; never raises)
+                if self.qlog is not None:
+                    self.qlog.kick(self.qwork)  # (1.610: the signal quality's log, on its own thread: queued, never run here)
             except Exception as e:
                 log.warning("Radar: %s", e)
             stop.wait(2)

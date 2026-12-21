@@ -415,6 +415,22 @@ def make_handler(engine, password=None):
                         r.pop("account", None)  # (never an account number out of here)
                     self._send(200, {"trades": rows, "now": time.time()})
                     return
+                if view == "radar_quality":
+                    # (1.610: the signal quality v1's log, signal_quality.py: each live mark's score, its pillars, its
+                    #  lock delay and its outcome; read only, its own read-only connection)
+                    import sqlite3
+                    since = float((q.get("since") or ["0"])[0] or 0)
+                    db = sqlite3.connect(f"file:{engine.equities.store.path}?mode=ro", uri=True, timeout=5)
+                    try:
+                        has = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='radar_quality'").fetchone()
+                        cur = (db.execute("SELECT * FROM radar_quality WHERE close_ts >= ? ORDER BY id DESC LIMIT 20000", (since,))
+                               if has else None)
+                        cols = [d[0] for d in cur.description] if cur else []
+                        rows = [dict(zip(cols, r)) for r in cur.fetchall()] if cur else []
+                    finally:
+                        db.close()
+                    self._send(200, {"rows": rows, "now": time.time()})
+                    return
                 if view == "perf":
                     # (1.544: every request's time and the CPU by thread: why a tab is slow)
                     self._send(200, perf_view())

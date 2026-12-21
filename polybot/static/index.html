@@ -1840,6 +1840,20 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 @keyframes rdshake2 { 0% { transform: translate(-50%, -50%) rotate(0) } 25% { transform: translate(calc(-50% + 2.5px), calc(-50% - 1.5px)) rotate(4deg) } 50% { transform: translate(calc(-50% - 2.5px), calc(-50% + 1px)) rotate(-4deg) } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 2px)) rotate(2deg) } }
 @keyframes rdrays { from { transform: translate(-50%, -50%) rotate(0) } to { transform: translate(-50%, -50%) rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { .rd-streak .tri, .rd-streak .rays { animation: none !important; } }
+/* (1.610) the signal quality v1: its colour by tier, the % beside a mark inside its 30 seconds (it fades), T3's glow, T4's glow and tremble */
+.q-T1 { color: var(--muted); } .q-T2 { color: var(--text); } .q-T3 { color: var(--warn); } .q-T4 { color: #22d3ee; text-shadow: 0 0 6px rgba(34, 211, 238, .55); }
+.rdq-pct { font-weight: 700; white-space: nowrap; }
+.rd-qlive { position: absolute; z-index: 2; pointer-events: none; width: 0; height: 0; }
+.rd-qlive .lbl { position: absolute; left: 13px; top: -10px; font: 700 12px/18px system-ui, sans-serif; padding: 0 5px; border-radius: 6px; background: var(--panel); border: 1px solid currentColor; white-space: nowrap; transition: opacity .9s linear; }
+.rd-qlive .tri { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: grid; place-items: center; color: var(--text); }
+.rd-qlive .tri svg { width: 22px; height: 19px; display: block; } .rd-qlive.t4 .tri svg { width: 25px; height: 21px; }
+.rd-qlive.floor { --glow: #22d3ee; } .rd-qlive.ceiling { --glow: #a78bfa; }
+.rd-qlive.t3 .tri { filter: drop-shadow(0 0 3px var(--glow)) drop-shadow(0 0 7px var(--glow)); }
+.rd-qlive.t4 .tri { animation: rdshake .16s linear infinite; filter: drop-shadow(0 0 5px var(--glow)) drop-shadow(0 0 13px var(--glow)); }
+.rd-qlive:not(.t3):not(.t4) .tri { display: none; }
+@media (prefers-reduced-motion: reduce) { .rd-qlive .tri { animation: none !important; } }
+.rd-tip .rdq { direction: rtl; text-align: right; white-space: normal; min-width: 230px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.rd-tip .rdq div { white-space: nowrap; } .rd-tip .rdq .ok { color: var(--good); } .rd-tip .rdq .no { color: var(--muted); }
 /* (1.609, the owner 21.12: "ברגע שעובר סמן ה-30 שניות להיכנס לפוזיציה - תוריד את האנימציה": the tremble, the glow and
    the lasers only while the mark can still be entered (its 30 seconds); then a still, bigger triangle) */
 .rd-streak.still .tri { animation: none !important; filter: none !important; } .rd-streak.still .rays { display: none; }
@@ -1856,10 +1870,16 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .rd-hist td.n { direction: ltr; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .rd-hist tr.rd-hday td { font-weight: 700; font-size: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); }
 .rd-rows { max-height: 300px; overflow: auto; direction: ltr; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.rd-row { display: grid; grid-template-columns: 96px 58px 1fr 62px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
+.rd-row { display: grid; grid-template-columns: 96px 58px 1fr 40px 62px; gap: 8px; align-items: center; padding: 4px 6px; border-top: 1px solid var(--line); cursor: pointer; }
 .rd-day { position: sticky; top: 0; z-index: 1; direction: rtl; font-weight: 700; font-size: 12px; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--panel); padding: 8px 6px 4px; border-top: 2px solid var(--line); border-bottom: 1px solid var(--line); }
 .rd-day:first-child { border-top: 0; padding-top: 2px; }
 .rd-age { text-align: right; white-space: nowrap; }
+/* (1.610, the owner: a position's row clicked: its chart, and a ping round its outline to fix the eye on) */
+.rd-card.rd-ping { animation: rdping 1.3s ease-out 2; }
+@keyframes rdping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 85%, transparent); border-color: var(--accent); } 70% { box-shadow: 0 0 0 14px transparent; border-color: var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .rd-card.rd-ping { animation: none; outline: 2px solid var(--accent); } }
+#sa-pos tr.sa-total td { border-top: 2px solid var(--line); background: var(--chip); }
+#sa-pos tr[data-sa-go] { cursor: pointer; } #sa-pos tr[data-sa-go]:hover td { background: var(--chip); }
 @keyframes rdwin { 0%, 100% { background: color-mix(in srgb, #f59e0b 30%, transparent); } 50% { background: transparent; } }
 .rd-row.rd-win { animation: rdwin 1s ease-in-out infinite; cursor: pointer; }
 /* (1.598, the owner: a small orange flame by the stock's name, blinking, the seconds left; a click enters) */
@@ -5518,7 +5538,7 @@ function rdStreakDraw(k, c, st, idx, a, b, X, Y, all, size, ctx) {
   if (!st || q == null || q < a || q >= b) { if (el) el.remove(); return; }
   const x = X(q), y0 = st.s.side === "floor" ? Y(all[q][3]) : Y(all[q][2]);
   if (st.n === 2) {  // (the 2nd: a bigger triangle with a ring, on the canvas)
-    rdTriangle(ctx, st.s.side, x, y0, size * 1.45, false);
+    rdTriangle(ctx, st.s.side, x, y0, size * 1.45, false, st.s.q ? st.s.q.t : null);
     const cy = st.s.side === "floor" ? y0 + 4 + size * 0.63 : y0 - 4 - size * 0.63;
     ctx.save(); ctx.globalAlpha = 0.55; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, cy, size * 1.25, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     c._marks.push({ s: st.s, x, y: cy, faint: false, q });
@@ -5542,24 +5562,113 @@ function rdStreakLive(el, now) {  // (1.609) inside the mark's 30 seconds (RD_AR
   const left = RD_ARM_BACK - ((now != null ? now : Date.now() / 1000 + (RD.skew || 0)) - at);
   return left > 0 && left <= RD_ARM_BACK + 1;
 }
-function rdTriangle(ctx, side, x, y, s, faint) {
+function rdTriangle(ctx, side, x, y, s, faint, tier) {
   // (x: the bar's centre; y: the low under it (floor) or the high over it (ceiling); s: the triangle's side)
-  const h = s * 0.866, gap = 4;
+  // (1.610, the signal quality's tiers: T1 hollow and muted, T2 as before, T3 bold, T4 a second neon border; the size
+  //  by the caller, RDQ_SIZE)
+  const h = s * 0.866, gap = 4, hollow = faint || tier === "T1";
   ctx.save();
-  ctx.lineJoin = "round"; ctx.lineWidth = 1.3;
+  ctx.lineJoin = "round"; ctx.lineWidth = tier === "T3" || tier === "T4" ? 2 : 1.3;
   if (faint) { ctx.globalAlpha = 0.35; ctx.setLineDash([3, 2]); }
+  else if (tier === "T1") ctx.globalAlpha = 0.55;
   if (side === "floor") {
     const top = y + gap;
     ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + s / 2, top + h); ctx.lineTo(x - s / 2, top + h); ctx.closePath();
-    if (!faint) ctx.fill();
+    if (!hollow) ctx.fill();
     ctx.stroke();
+    if (tier === "T4") {
+      const e = 3.5, cx = x, t2 = top - e;
+      ctx.save(); ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 1.5; ctx.shadowColor = "#22d3ee"; ctx.shadowBlur = 6;
+      ctx.beginPath(); ctx.moveTo(cx, t2); ctx.lineTo(cx + s / 2 + e * 1.2, top + h + e * 0.7); ctx.lineTo(cx - s / 2 - e * 1.2, top + h + e * 0.7); ctx.closePath(); ctx.stroke(); ctx.restore();
+    }
   } else {
     const base = y - gap - h;
     ctx.beginPath(); ctx.moveTo(x - s / 2, base); ctx.lineTo(x, base); ctx.lineTo(x, base + h); ctx.closePath();
-    if (!faint) ctx.fill();
+    if (!hollow) ctx.fill();
     ctx.beginPath(); ctx.moveTo(x - s / 2, base); ctx.lineTo(x + s / 2, base); ctx.lineTo(x, base + h); ctx.closePath(); ctx.stroke();
+    if (tier === "T4") {
+      const e = 3.5;
+      ctx.save(); ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.5; ctx.shadowColor = "#a78bfa"; ctx.shadowBlur = 6;
+      ctx.beginPath(); ctx.moveTo(x - s / 2 - e * 1.2, base - e * 0.7); ctx.lineTo(x + s / 2 + e * 1.2, base - e * 0.7); ctx.lineTo(x, base + h + e); ctx.closePath(); ctx.stroke(); ctx.restore();
+    }
   }
   ctx.restore();
+}
+// ---- (1.610) the signal quality v1 (the owner & advisor's Ship Now Spec, 21.12.2026): each locked 1m / 5m mark's score
+//      0-100 and its pillars (signal_quality.py), on the triangle's size and look, on hover, beside it in its 30 seconds,
+//      in the feed and in the positions. Display only ----
+const RDQ_SIZE = { T1: 0.82, T2: 1, T3: 1.2, T4: 1.35 };
+const RDQ_PILLARS = ["נר", "רמות", "שוק", "נפח", "מגמה", "שעה"];
+const RDQ_OF = { spring: 0, tweezer: 0, cw: 0, chase: 0, struct: 1, near: 1, qqq: 2, noqqq: 2, rs: 2, vol: 3, rvol: 3, vwap: 4, ema: 4, tod: 5 };
+const RDQ_NEAR = { pf: "רצפה קודמת", pc: "תקרה קודמת", vwap: "VWAP", orh: "גבוה הפתיחה", orl: "נמוך הפתיחה", pdh: "גבוה אתמול", pdl: "נמוך אתמול", pdc: "סגירת אתמול", round: "דולר עגול" };
+const rdL = (x) => `\u2066${x}\u2069`;  // (a number kept left to right inside the Hebrew)
+function rdQWhy(q, side) {  // -> [{ ok, t, p }]: each reason worded, its pillar
+  if (!q || !q.w) return [];
+  const fl = side !== "ceiling";
+  return q.w.split("|").map((x) => {
+    const ok = x[0] === "+", body = x.slice(1), j = body.indexOf(":"), code = j < 0 ? body : body.slice(0, j), val = j < 0 ? "" : body.slice(j + 1);
+    const two = () => { const k = val.indexOf(":"); return [val.slice(0, k), val.slice(k + 1)]; };
+    let t;
+    if (code === "spring") t = "Spring";
+    else if (code === "tweezer") t = "Tweezer";
+    else if (code === "cw") t = ok ? "סגירה חזקה + פתיל דחייה" : "סגירה / פתיל חלשים";
+    else if (code === "chase") t = val ? `${ok ? "קרוב" : "רחוק"} מהרמה (${rdL(val + " ATR")})` : "אין ATR";
+    else if (code === "struct") { if (ok) { const [k, px] = two(); t = `${k === "double" ? (fl ? "תחתית כפולה" : "תקרה כפולה") : (fl ? "שפל גבוה יותר" : "שיא נמוך יותר")} (${rdL("$" + px)})`; } else t = "אין מבנה תומך היום"; }
+    else if (code === "near") { if (ok) { const [k, px] = two(); t = `${RDQ_NEAR[k] || k} (${rdL("$" + px)})`; } else t = "אין רמה קודמת קרובה"; }
+    else if (code === "noqqq") t = "אין נתוני QQQ";
+    else if (code === "qqq") t = ok ? (fl ? "QQQ לא בשפל חדש" : "QQQ לא בשיא חדש") : (fl ? "QQQ בשפל חדש" : "QQQ בשיא חדש");
+    else if (code === "rs") t = val === "" ? "אין תשואת 15 דק'" : `${Number(val) > 0 ? "חזקה" : "חלשה"} מ-QQQ (${rdL((Number(val) > 0 ? "+" : "") + val + "%")})`;
+    else if (code === "vol") t = val ? `נפח ${rdL(val + "×")}` : "אין ממוצע נפח";
+    else if (code === "rvol") t = val ? `RVOL ${rdL(val + "×")}` : "אין RVOL";
+    else if (code === "vwap") t = val === "above" ? "מעל VWAP" : val === "below" ? "מתחת ל-VWAP" : "על ה-VWAP";
+    else if (code === "ema") t = val ? `EMA20 (5 דק') ${val === "up" ? "עולה" : val === "down" ? "יורד" : "שטוח"}` : "אין EMA20";
+    else if (code === "tod") t = { am: "בוקר", pm: "אחה\"צ", lunch: "צהריים", rth: "שעה רגילה", out: "מחוץ למסחר" }[val] || val;
+    else t = body;
+    return { ok, t, p: RDQ_OF[code] != null ? RDQ_OF[code] : 5 };
+  });
+}
+function rdQHead(q) { return `איכות איתות (${q.v || "v1"}): ${rdL(q.s + "%")} · ${rdL(q.c + "/6")} חיבורים · ${q.t}`; }
+function rdQHtml(q, side) {  // (the tooltip's part: a line per pillar, its points)
+  if (!q) return "";
+  const why = rdQWhy(q, side);
+  return `<div class="rdq"><b class="q-${esc(q.t)}">${esc(rdQHead(q))}</b>${RDQ_PILLARS.map((name, p) => `<div><b>${name} ${q.p ? q.p[p] : ""}:</b> ${why.filter((w) => w.p === p).map((w) => `<span class="${w.ok ? "ok" : "no"}">${w.ok ? "✓" : "✗"} ${esc(w.t)}</span>`).join(" · ")}</div>`).join("")}</div>`;
+}
+function rdQTitle(q, side) {  // (a title attribute's text: the feed's and the positions')
+  if (!q) return "";
+  return [rdQHead(q)].concat(rdQWhy(q, side).map((w) => `${w.ok ? "✓" : "✗"} ${w.t}`)).join("\n");
+}
+function rdQCell(q, side) {
+  return q ? `<span class="rdq-pct q-${esc(q.t)}" title="${esc(rdQTitle(q, side))}">${q.s}%</span>` : `<span class="muted">–</span>`;
+}
+function rdQLive(k, c, idx, a, b, X, Y, all, size, stk) {
+  // (the newest locked mark inside its 30 seconds: its % beside it, fading; T3 a glow, T4 a glow and a tremble)
+  const cv = $("rd-cv-" + k), box = cv && cv.parentElement; if (!box) return;
+  let el = box.querySelector(".rd-qlive");
+  const now = Date.now() / 1000 + (RD.skew || 0);
+  let s = null;
+  (c.signals || []).forEach((x) => { if (x.q && x.at != null && now - x.at >= 0 && now - x.at < RD_ARM_BACK && (!s || x.ts > s.ts)) s = x; });
+  const q = s ? idx.get(s.ts) : null;
+  if (!s || q == null || q < a || q >= b) { if (el) el.remove(); return; }
+  const f = RDQ_SIZE[s.q.t] || 1, x = X(q), y0 = s.side === "floor" ? Y(all[q][3]) : Y(all[q][2]);
+  const cy = s.side === "floor" ? y0 + 4 + size * f * 0.43 : y0 - 4 - size * f * 0.43;
+  const streakOn = stk && stk.s === s && stk.n >= 3;  // (the streak's own glow already on it)
+  const cls = `rd-qlive ${s.side} q-${s.q.t}${!streakOn && (s.q.t === "T3" || s.q.t === "T4") ? " " + s.q.t.toLowerCase() : ""}`;
+  if (!el) { el = document.createElement("div"); el.innerHTML = '<div class="tri"></div><div class="lbl"></div>'; box.appendChild(el); }
+  if (el.className !== cls) el.className = cls;
+  el.dataset.at = s.at;
+  const tri = el.querySelector(".tri");
+  if (tri.dataset.side !== s.side) { tri.innerHTML = RD_SVG[s.side]; tri.dataset.side = s.side; }
+  const lbl = el.querySelector(".lbl"), t = `${s.q.s}%`;
+  if (lbl.textContent !== t) lbl.textContent = t;
+  lbl.style.opacity = Math.max(0.15, (RD_ARM_BACK - (now - s.at)) / RD_ARM_BACK).toFixed(2);
+  el.style.left = `${x}px`; el.style.top = `${cy}px`;
+}
+function rdQAges(now) {  // (every second: the % fades, gone at the end of the 30 seconds)
+  document.querySelectorAll(".rd-qlive").forEach((el) => {
+    const left = RD_ARM_BACK - (now - +el.dataset.at);
+    if (!(left > 0)) { el.remove(); return; }
+    const lbl = el.querySelector(".lbl"); if (lbl) lbl.style.opacity = Math.max(0.15, left / RD_ARM_BACK).toFixed(2);
+  });
 }
 // ---- the watchlist (1.570): 1 to 12 symbols, a card each, in the order they were added ----
 function rdSyncCharts(S) {
@@ -5723,13 +5832,28 @@ function saRender(v) {
     if (b) { b.classList.toggle("hidden", !a); b.classList.toggle("live", live); if (a) b.textContent = `ARMED · $${Number(S.entry_usd).toLocaleString("en-US")} · ${a.tf}`; }
   });
   const rows = v.positions || [];
-  setHtml($("sa-pos"), rows.length ? `<table><thead><tr><th>מניה</th><th>מצב</th><th>מניות</th><th title="גודל הפוזיציה בדולרים: מניות × המחיר עכשיו">גודל $</th><th>ממוצע</th><th title="המחיר שבו נסגר: ה-Bid בלונג, ה-Ask בשורט">מחיר</th><th>רווח $</th><th>רווח %</th><th>STP פעיל</th><th></th></tr></thead><tbody>${rows.map((p) => `<tr>
-    <td><b>${esc(p.sym)}</b>${p.side === "short" ? ` <b class="sa-down">שורט</b>` : ""}${p.semi ? "" : ` <small class="muted">(ידני)</small>`}</td><td>${p.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</td>
+  setHtml($("sa-pos"), rows.length ? `<table><thead><tr><th>מניה</th><th>מצב</th><th title="איכות האיתות (v1) של הסימון שנכנסו עליו">איכות (%)</th><th>מניות</th><th title="גודל הפוזיציה בדולרים: מניות × המחיר עכשיו">גודל $</th><th>ממוצע</th><th title="המחיר שבו נסגר: ה-Bid בלונג, ה-Ask בשורט">מחיר</th><th>רווח $</th><th>רווח %</th><th>STP פעיל</th><th></th></tr></thead><tbody>${rows.map((p) => `<tr data-sa-go="${esc(p.sym)}" title="לחיצה: הגרף של ${esc(p.sym)}">
+    <td><b>${esc(p.sym)}</b>${p.side === "short" ? ` <b class="sa-down">שורט</b>` : ""}${p.semi ? "" : ` <small class="muted">(ידני)</small>`}</td><td>${p.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</td><td>${rdQCell(p.q, p.side === "short" ? "ceiling" : "floor")}</td>
     <td>${p.shares}</td><td>${saSize(p)}</td><td>${p.avg == null ? "—" : Number(p.avg).toFixed(2)}</td><td>${p.bid == null ? "—" : Number(p.bid).toFixed(2)}</td>
     <td class="${(p.pnl || 0) >= 0 ? "sa-up" : "sa-down"}">${saMoney(p.pnl)}</td><td class="${(p.pnl_pct || 0) >= 0 ? "sa-up" : "sa-down"}">${p.pnl_pct == null ? "—" : `<span dir="ltr">${p.pnl_pct.toFixed(2)}%</span>`}</td>
     <td>${p.stop == null ? "—" : Number(p.stop).toFixed(2)}</td>
-    <td>${!p.semi ? `<small class="muted">ב"מצב מסחר"</small>` : p.busy ? `<small class="muted">${esc(p.busy)}…</small>` : `<button class="btn small" data-sa-add="${esc(p.sym)}">+ $${Number(S.entry_usd).toLocaleString("en-US")}</button> <button class="btn small danger" data-sa-close="${esc(p.sym)}">סגור</button>`}</td></tr>`).join("")}</tbody></table>`
+    <td>${!p.semi ? `<small class="muted">ב"מצב מסחר"</small>` : p.busy ? `<small class="muted">${esc(p.busy)}…</small>` : `<button class="btn small" data-sa-add="${esc(p.sym)}">+ $${Number(S.entry_usd).toLocaleString("en-US")}</button> <button class="btn small danger" data-sa-close="${esc(p.sym)}">סגור</button>`}</td></tr>`).join("")}${saTotals(rows)}</tbody></table>`
     : `<p class="muted">אין פוזיציות פתוחות</p>`);
+}
+// (1.610, the owner: "תוסיף שורה של Total שסוכם את הרווח הפסד של כל הפוזיציות בכל רגע": the positions' sum, drawn with the
+//  table on every refresh; real money and the simulation each in a row of its own when both are open, never added up)
+function saTotals(rows) {
+  const modes = ["LIVE", "SIM"].filter((m) => rows.some((p) => p.mode === m));
+  return modes.map((m) => {
+    const xs = rows.filter((p) => p.mode === m);
+    const pnl = xs.reduce((a, p) => a + (Number(p.pnl) || 0), 0);
+    const cost = xs.reduce((a, p) => a + Math.abs(Number(p.avg) || 0) * Math.abs(Number(p.shares) || 0), 0);
+    const size = xs.reduce((a, p) => { const px = p.bid != null ? Number(p.bid) : Number(p.avg); return a + (px > 0 ? px * Math.abs(Number(p.shares) || 0) : 0); }, 0);
+    const pct = cost ? pnl / cost * 100 : null, cls = pnl >= 0 ? "sa-up" : "sa-down";
+    return `<tr class="sa-total"><td><b>Total</b>${modes.length > 1 ? ` <small class="muted">(${m})</small>` : ""}</td><td>${m === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</td><td></td>
+      <td></td><td>${size ? `$${Math.round(size).toLocaleString("en-US")}` : "—"}</td><td></td><td></td>
+      <td class="${cls}"><b>${saMoney(Math.round(pnl * 100) / 100)}</b></td><td class="${cls}">${pct == null ? "—" : `<b dir="ltr">${pct.toFixed(2)}%</b>`}</td><td></td><td></td></tr>`;
+  }).join("");
 }
 // (1.599, the owner: "חסר לי מחיר כללי - אז לשים גם את גודל הפוזיציה בדולרים": shares × the price now, else × the average)
 function saSize(p) {
@@ -5944,6 +6068,7 @@ function rdAges() {
   });
   rdFire(now);
   document.querySelectorAll(".rd-streak").forEach((el) => el.classList.toggle("still", !rdStreakLive(el, now)));
+  rdQAges(now);
 }
 // (1.598, the owner: "אייקון של אש קטן כתום גם מהבהב ... בכרטיס שלה למשך הזמן שיש לי להכנס - עם מספר השניות שנשאר
 //  להכנס. לחיצה על האייקון או על השורה המהבהבת תכניס אותי לטרייד גם אם אני לא arm שם") the newest floor / ceiling the
@@ -6067,7 +6192,7 @@ function rdFeed(fresh) {
     const lock = rdArmable(r) ? ` data-rd-lock="${r.s.at}"` : "";
     return `${head}<div class="rd-row${isNew.has(`${r.sym}:${r.s.ts}:${r.s.side}`) ? " new" : ""}"${lock} data-rd-go="${esc(r.sym)}|${r.s.ts}|${r.s.side}">
       <span>${r.tf === "1d" ? rdDay(r.s.ts).slice(0, 5) : rdNy(r.s.ts)}</span><b>${esc(r.sym)}</b>
-      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}${lock ? ` <b class="rd-cd"></b>` : ""}</span><span class="muted rd-age" title="${esc(r.tf)}" data-rd-at="${rdAt(r.s.ts, r.tf)}">${rdAge(rdAt(r.s.ts, r.tf))}</span></div>`; }).join("")
+      <span>${RD_SVG[r.s.side]}${r.s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(r.s.level)}${r.s.kind === "spring" ? " · Spring" : ""}${lock ? ` <b class="rd-cd"></b>` : ""}</span>${r.tf === "1d" ? "<span></span>" : rdQCell(r.s.q, r.s.side)}<span class="muted rd-age" title="${esc(r.tf)}" data-rd-at="${rdAt(r.s.ts, r.tf)}">${rdAge(rdAt(r.s.ts, r.tf))}</span></div>`; }).join("")
     : '<p class="muted">אין עדיין סימונים בטווח שעל המסך.</p>');
 }
 // ---- one chart on a canvas: the candles, the volume, the marks, a crosshair; drag to pan, the wheel or a pinch to zoom.
@@ -6153,8 +6278,14 @@ function rdDraw(k) {
   const mark = (s, faint) => {
     const q = idx.get(s.ts); if (q == null || q < a || q >= b) return;
     const x = X(q), y = s.side === "floor" ? Y(all[q][3]) : Y(all[q][2]);
-    rdTriangle(ctx, s.side, x, y, size, faint);
-    c._marks.push({ s, x, y: s.side === "floor" ? y + 4 + size * 0.43 : y - 4 - size * 0.43, faint, q });
+    const tier = !faint && s.q ? s.q.t : null, sz = size * (RDQ_SIZE[tier] || 1);
+    rdTriangle(ctx, s.side, x, y, sz, faint, tier);
+    c._marks.push({ s, x, y: s.side === "floor" ? y + 4 + sz * 0.43 : y - 4 - sz * 0.43, faint, q });
+    if (tier === "T4") {  // (T4: its % on the chart, a badge beside it)
+      const by = s.side === "floor" ? y + 4 + sz * 0.866 + 12 : y - 4 - sz * 0.866 - 4, t = `${s.q.s}%`;
+      ctx.save(); ctx.font = "bold 10px system-ui, sans-serif"; ctx.fillStyle = "#22d3ee"; ctx.textAlign = "center"; ctx.fillText(t, x, by); ctx.restore();
+      ctx.strokeStyle = ctx.fillStyle = TEXT;
+    }
     if (RD.hl && RD.hl.sym === c.sym && RD.hl.ts === s.ts && RD.hl.side === s.side && Date.now() - RD.hl.at < 4000) {
       ctx.save(); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, c._marks[c._marks.length - 1].y, size, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }
@@ -6163,6 +6294,7 @@ function rdDraw(k) {
   c.signals.forEach((s) => { if (!(stk && s === stk.s)) mark(s, false); });
   c.preview.forEach((s) => mark(s, true));
   rdStreakDraw(k, c, stk, idx, a, b, X, Y, all, size, ctx);
+  rdQLive(k, c, idx, a, b, X, Y, all, size, stk);
   // (the trading mode's lines: the entry dashed, the stop and the take-profit solid, each with its label; a line being
   //  dragged at the pointer, with what it would mean)
   c._lines = [];
@@ -6207,7 +6339,7 @@ function rdTip(k) {
   const s = m.s;
   tip.innerHTML = `${RD_SVG[s.side]} <b>${s.side === "floor" ? "Floor" : "Ceiling"} @ ${rdPx(s.level)}</b> (${s.side === "floor" ? "רצפה" : "תקרה"})${m.faint ? " · <i>forming</i>" : ""}<br>
     ${c.tf === "1d" ? rdDay(s.ts) : rdNy(s.ts, true)} Vienna · ${s.kind === "spring" ? "Spring" : "Tweezer"} · Δ ${s.delta.toFixed(2)}${s.vol_ratio != null ? ` · ${s.vol_ratio.toFixed(1)}× avg vol` : ""}<br>
-    <span style="opacity:.7">tol ${s.tol.toFixed(2)} · ${{ sensitive: "Sensitive", balanced: "Balanced", strict: "Strict" }[rdPref.preset]} · ${c.tf}</span>`;
+    <span style="opacity:.7">tol ${s.tol.toFixed(2)} · ${{ sensitive: "Sensitive", balanced: "Balanced", strict: "Strict" }[rdPref.preset]} · ${c.tf}</span>${m.faint ? "" : rdQHtml(s.q, s.side)}`;
   tip.classList.remove("hidden");
   const cv = $("rd-cv-" + k), left = Math.min(m.x + 12, cv.clientWidth - tip.offsetWidth - 4);
   tip.style.left = Math.max(4, left) + "px"; tip.style.top = Math.max(4, m.y - tip.offsetHeight - 10) + "px";
@@ -6274,6 +6406,24 @@ function rdGo(sym, ts, side) {
   card.scrollIntoView({ block: "nearest", behavior: "smooth" });
   rdDraw(i); setTimeout(() => rdDraw(i), 4100);
 }
+// (1.610, the owner: "לחיצה על הפוזיציה בטבלה הזאת מיד לוקח אותי לגרף הזה בדף ועושה פינג קטן של אנימציה באאוטליין של
+//  הדף", SIM or real: its chart scrolled to, at the live edge, its card's outline pinged)
+function saGo(sym) {
+  const i = RD.syms.indexOf(sym);
+  if (i < 0) { toast(`${sym} לא ברשימת הרדאר`); return; }
+  if (RD.focus != null && RD.focus !== i) rdFocus(i);
+  const c = RD.charts[i]; if (c) c.right = 0;
+  const card = $("rd-card-" + i); if (!card) return;
+  card.scrollIntoView({ block: "center", behavior: "smooth" });
+  card.classList.remove("rd-ping"); void card.offsetWidth; card.classList.add("rd-ping");
+  clearTimeout(card._ping); card._ping = setTimeout(() => card.classList.remove("rd-ping"), 2700);
+  rdDraw(i);
+}
+document.addEventListener("click", (e) => {
+  const tr = e.target.closest && e.target.closest("#sa-pos tr[data-sa-go]");
+  if (!tr || e.target.closest("button, a, input")) return;  // (its buttons: their own)
+  saGo(tr.dataset.saGo);
+});
 function rdFocus(i) {
   RD.focus = RD.focus === i ? null : i;
   $("rd-grid").classList.toggle("focus", RD.focus != null);

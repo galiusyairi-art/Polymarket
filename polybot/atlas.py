@@ -187,6 +187,14 @@ class Atlas:
         except Exception as e:  # (recording only: never a reason for the bot not to start)
             log.warning("Owner brain: %s", e)
             self.radar.brain = None
+        # (1.610: the signal quality v1, the owner & advisor's Ship Now Spec of 21.12.2026: each live mark's score and
+        #  its outcome logged for the calibration; display and logging only: signal_quality.py)
+        try:
+            from . import signal_quality
+            self.radar.qlog = signal_quality.QualityLog(self.radar, getattr(self, "store", None))
+        except Exception as e:  # (logging only: never a reason for the bot not to start)
+            log.warning("Signal quality: %s", e)
+            self.radar.qlog = None
         # (1.584: the radar's black box and its three shadow arms, the owner & advisor's spec of 15.12.2026: shadow only,
         #  on an IBKR connection of its own, client id +3, data only: discovery.py)
         self.discovery = discovery.Discovery(self)

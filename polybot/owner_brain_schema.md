@@ -40,7 +40,11 @@ for a drag: `old_px`, `new_px`; for an exit: `exit_reason` (`ceiling`, `floor`, 
 `f_ema20_slope_5m`, `f_ret_5m`, `f_ret_15m`, `f_day_change_pct`, `f_atr14_pct`, `f_minutes_since_open`,
 `f_dist_day_high_pct`, `f_dist_day_low_pct`, `f_dist_orh_15m_pct`, `f_dist_orl_15m_pct`, `f_dist_prev_day_close_pct`,
 `f_qqq_above_vwap` (0/1), `f_qqq_ret_1m`, `f_qqq_ret_5m`, `f_qqq_ret_15m`, `f_spy_above_vwap` (0/1), `f_spy_ret_5m`,
-`f_relative_strength_vs_qqq_15m`.
+`f_relative_strength_vs_qqq_15m`,
+(1.610) the signal quality v1 (`signal_quality.py`) of the newest mark on the event's timeframe locked by the event (at
+most 5 bars before it; an `IGNORED_SIGNAL` its own mark): `f_sig_q_score` (0-100), `f_sig_q_conf` (0-6 pillars),
+`f_sig_q_tier` (`T1`-`T4`), `f_sig_q_pillars` (the six pillars' points, `candle/levels/tape/volume/trend/time`),
+`f_sig_q_side`, `f_sig_q_secs_ago` (seconds from its lock to the event).
 Missing values are empty cells. Percent values are in percent (0.5 = 0.5%).
 
 ## Outcomes (`o_` prefix, graded in the background; empty until known)

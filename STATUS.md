@@ -1,8 +1,44 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.609. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.610. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.610 (21.12.2026): Signal Quality v1 (the owner & advisor's "Ship Now Spec" of 21.12); display and logging only
+- What it is: every locked 1m / 5m floor or ceiling gets a score of 0–100, a confluence count of 0–6 and a tier T1–T4 (`polybot/signal_quality.py`, weights in `QUALITY_V1`).
+  - The six pillars follow the letter. The ceiling is the exact mirror.
+  - It is strictly causal: the mark's own bar and the marks locked before it. QQQ is read a minute before the mark's close, so a mark scores the same live and when recomputed.
+  - The tests check: no lookahead, the weights come from the config, the tiers, the outcome, and `fairbot.py`'s sha256 unchanged until 26.12.
+- Page:
+  - triangles by tier: T1 hollow and muted, T3 ×1.2 and bold, T4 ×1.35 with a neon double border and its %;
+  - hover shows "איכות איתות (v1)" with a line per pillar (✓/✗);
+  - in the 30 s window a % beside the new mark that fades; T3 glows, T4 glows and trembles;
+  - an "איכות (%)" column in the recent signals and in Semi's positions.
+  - No lines, no S/R, no extra strips on the chart.
+- Log: SQLite table `radar_quality`, served by `?view=radar_quality&since=`. Each row holds:
+  - the live marks (regular hours) with their pillars, `raw` values, `lock_delay_sec` (the lock's own time minus the bar's close) and `at_ts`;
+  - first touch of 0.25×ADR5 within 60 min (the window cut at the close), plus returns 15/30/60 and MFE/MAE;
+  - baseline rows (`kind='random'`): about one per stock per 10 minutes, a random side, graded the same way.
+- Owner Brain: `f_sig_q_*` columns (score, confluence, tier, pillars, side, seconds since the lock), as the CSV's last columns.
+- The team (expert + chaos), before the deploy: "ship with fixes". Fixed:
+  - Everything runs on a thread of its own (`radar-quality`): the scoring, the log and the minute's chart read. Never on the radar's lock, never before an entry, never on the trading loop.
+  - The log never calls Yahoo. It reads a chart only for a stock with fresh IBKR minutes and IBKR history, and skips the chart when the lock is busy (0.25 s).
+  - The opposite-direction control was replaced by random baseline rows. With a symmetric target and stop, the mirror is just the outcome reversed and would show a fake edge.
+  - ADR5 comes from the 5m history (20 sessions) for 1m and 5m alike. An outcome is graded only after its window has closed.
+  - Only regular-hours marks are logged.
+  - A LIVE position shows a score only if its mark matches the position's side and preset.
+- Open (calibration on 28.12):
+  - "Near a level" is dominated by the whole dollar on high-priced stocks: 65–71% of AMD/META 5m marks. It is recorded (`raw.near`) to tell apart.
+  - A double bottom also counts as "near" (20 points by spec).
+  - "Above VWAP" almost never fires under Strict (stretch).
+  - 0.25×ADR ends in a timeout about 79% of the time on the sample, so the returns and MFE/MAE are logged as well.
+  - T4 is rare (~1% of marks); until 28.12 there will be few of them.
+  - The chaos reviewer warned that "78%" reads like a win probability. The spec asks for a % and it stays, but it is a quality score, not a probability.
+- Also in 1.610 (the owner, 21.12): a click on a row of Semi's positions table (SIM or LIVE) scrolls to that stock's chart, at the live edge, and pings its card's outline twice. A stock not on the radar gets a toast instead.
+- Also in 1.610 (the owner, 21.12): a Total row at the foot of Semi's positions table: the summed P&L ($ and % of the money put in) and the total size, recomputed on every refresh. With LIVE and SIM both open, each gets its own Total row; the two are never added together.
+- Still open from the letter:
+  - 3.2: the multi-year research on Alpaca via GitHub Actions, not started; it needs a branch and secrets.
+  - 3.3: the lock-delay audit, measured now in `lock_delay_sec`; the lock rule is unchanged without the owner.
 
 ## Research 21.12.2026: triangle patterns, prior levels, a daily accuracy score (the owner's three asks; nothing built)
 Expert + chaos, on Yahoo bars through the repo's own detector (balanced, spring; 12 symbols, 20 days of 1m, 60 of 5m;
