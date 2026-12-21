@@ -5501,6 +5501,9 @@ function rdStreak(sigs) {
   const xs = (sigs || []).filter((s) => s && s.ts != null).slice().sort((p, q) => p.ts - q.ts);
   if (xs.length < 2) return null;
   const last = xs[xs.length - 1], day = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { timeZone: RD_TZ }), d = day(last.ts);
+  // (1.608, the owner 21.12: "אם יש משולשים שזוהרים ובולטים מיום שאחרי - תבטל את האנימציה, הם כבר לא רלוונטיים": a streak
+  //  only on today's marks; one from an earlier day is a plain triangle)
+  if (d !== day(Date.now() / 1000)) return null;
   let n = 0;
   for (let i = xs.length - 1; i >= 0 && xs[i].side === last.side && day(xs[i].ts) === d; i--) n++;
   return n >= 2 ? { s: last, n } : null;

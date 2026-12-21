@@ -225,6 +225,9 @@ class RadarSemi:
                 v = max(300.0, float(v))
             S[k] = v
         self.atlas._set("radar_semi", S)
+        if "kill" in kw and kw["kill"] is not None:
+            with self.lock:  # (the new line counts at once, not at the next look)
+                self._kill_check(self.clock(), S)
         if any(S[k] != old[k] for k in old):
             # (a trigger changed: what is armed is re-armed on the new one, its marks of now never counted)
             for sym in list(self.armed):
@@ -542,12 +545,7 @@ class RadarSemi:
         if state == "open":
             self._sim_stops(now, S)  # (the shadow's stops on the session's live bid only)
         self._live_closed(now, S)
-        if self.killed is None or self.killed.get("day") != day:
-            self.killed = None
-            pnl = self.day_pnl(now) + (self.day_pnl(now, "LIVE") if self.mode == "SIM" else 0.0)  # (real losses: always)
-            if pnl <= S["kill"]:
-                self.killed = {"day": day, "why": f"ההפסד היומי ${pnl:,.0f} הגיע לקו ${S['kill']:,.0f}", "at": now}
-                self.disarm_all("קו ההפסד היומי")
+        self._kill_check(now, S)
         if state != "open":
             return
         opn = self._open_positions()
@@ -657,6 +655,24 @@ class RadarSemi:
         self._enter(sym, f, now, S, a)
         if sym in self._sim():  # (counted at once: two floors in the same look never pass max_open together)
             opn[sym] = self._sim()[sym]
+
+    def _kill_check(self, now, S):
+        """The day's loss line. Once reached it holds for the day (a bounce of the open positions never lifts it), at
+        that line: when the owner moves the line, the day is judged again on the new one (1.608, the owner 21.12.2026:
+        "העליתי את הסכום הפסד היומי ל-600" and still no entry: the stop had held the day at the old $100)."""
+        day, K = self._day(now), self.killed
+        if K is not None and K.get("day") == day and K.get("kill", S["kill"]) == S["kill"]:
+            return
+        pnl = self.day_pnl(now) + (self.day_pnl(now, "LIVE") if self.mode == "SIM" else 0.0)  # (real losses: always)
+        if pnl <= S["kill"]:
+            fresh = K is None or K.get("day") != day
+            self.killed = {"day": day, "why": f"ההפסד היומי ${pnl:,.0f} הגיע לקו ${S['kill']:,.0f}", "at": now, "kill": S["kill"]}
+            if fresh:
+                self.disarm_all("קו ההפסד היומי")
+        else:
+            if K is not None and K.get("day") == day:
+                log.warning("Radar semi: the day's loss line moved to $%.0f: the stop lifted (the day $%.0f)", S["kill"], pnl)
+            self.killed = None
 
     def _entry_blocked(self, sym, now, S, opn):
         m = self._minute(now)

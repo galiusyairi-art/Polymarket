@@ -219,6 +219,23 @@ class RadarSemiTest(unittest.TestCase):
         self.assertEqual(S.armed, {})
         with self.assertRaises(ValueError):
             S.arm("TQQQ", True)
+        # (1.608, the owner 21.12.2026: the line raised to $600 and still no entry: a moved line judges the day again)
+        gw.bid, gw.ask = 91.0, 91.04  # (a bit worse still: -$350)
+        S.set(kill=600)
+        self.assertIsNone(S.killed)
+        S.arm("TQQQ", True)
+        self._step(rd, gw, 1)
+        self.assertIsNone(S.killed)
+        self.assertIn("TQQQ", S.armed)
+        S.set(kill=200)  # (moved under the day's loss: stopped again at once, everything disarmed)
+        self.assertIsNotNone(S.killed)
+        self.assertIn("$-200", S.killed["why"])
+        self.assertEqual(S.armed, {})
+        gw.bid, gw.ask = 99.98, 100.02  # (the open position bounces back: the stop holds for the day, at the same line)
+        self._step(rd, gw, 1)
+        self.assertIsNotNone(S.killed)
+        with self.assertRaises(ValueError):
+            S.arm("TQQQ", True)
 
     def test_max_open_and_single_shot_off_cools_down(self):
         a, rd, S, gw = self._make()

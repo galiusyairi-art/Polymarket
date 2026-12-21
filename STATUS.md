@@ -1,8 +1,16 @@
 # Polybot: where things stand
 
-Last updated 20.12.2026, at version 1.607. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.608. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.608 (21.12.2026): Semi's daily loss line raised and still blocked; yesterday's streak triangles (the owner)
+- The owner: the line raised to $600 and Semi still said "ההפסד היומי $-177 הגיע לקו $-100" and took no entry. Cause:
+  once reached, the stop held for the whole day and never looked at the line again. Now it holds at its line (a bounce
+  of the open positions still never lifts it), and when the owner moves the line the day is judged again at once on
+  the new one: above it the stop lifts (logged), at or under it stopped (everything disarmed). Tested.
+- The streak triangles (1.600: the 3rd trembles and glows, the 4th lasers) only on today's marks (Vienna day); a streak
+  from an earlier day is a plain triangle.
 
 ## 1.607 (20.12.2026): the daily summary mail: Deribit out, Semi Atlas in (the owner 20.12)
 - The owner: "במייל סיכום יומי. תוריד את דרביט. תוסיף ... את הסיכום של המסחר החצי אוטומטי - בוא נקרא לו מעכשיו סמי
