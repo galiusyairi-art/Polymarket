@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.613 (built, waiting for the owner's OK to deploy). The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.613. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -22,6 +22,7 @@ portfolio value until then.
   reasons in Hebrew. The CSV file itself is not rewritten.
 - The daily mail took IBKR's commissions twice since 1.612 (the trade's pnl already net, less the ledger's commission
   again): now fees from the trade, pnl before them, net = pnl - fees once.
+- Deployed 21.12 after the close (the owner: "Deploy 1.613 now"); no position open at the deploy.
 - Told the owner: to hold a trading-mode swing overnight, turn the sub-option off that day; the minutes are Semi's
   (eod_min); a close refused near 16:00 leaves the position overnight (its stop restored, maybe not its target).
 
