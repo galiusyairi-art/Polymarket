@@ -1840,6 +1840,9 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 @keyframes rdshake2 { 0% { transform: translate(-50%, -50%) rotate(0) } 25% { transform: translate(calc(-50% + 2.5px), calc(-50% - 1.5px)) rotate(4deg) } 50% { transform: translate(calc(-50% - 2.5px), calc(-50% + 1px)) rotate(-4deg) } 75% { transform: translate(calc(-50% + 1px), calc(-50% + 2px)) rotate(2deg) } }
 @keyframes rdrays { from { transform: translate(-50%, -50%) rotate(0) } to { transform: translate(-50%, -50%) rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { .rd-streak .tri, .rd-streak .rays { animation: none !important; } }
+/* (1.609, the owner 21.12: "ברגע שעובר סמן ה-30 שניות להיכנס לפוזיציה - תוריד את האנימציה": the tremble, the glow and
+   the lasers only while the mark can still be entered (its 30 seconds); then a still, bigger triangle) */
+.rd-streak.still .tri { animation: none !important; filter: none !important; } .rd-streak.still .rays { display: none; }
 .rd-tip { position: absolute; pointer-events: none; z-index: 3; background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 8px; padding: 6px 9px; font: 12.5px/1.45 system-ui, sans-serif; white-space: nowrap; direction: ltr; }
 .rd-feed h3 { margin: 0 0 6px; font-size: 16px; }
 /* (1.602, the owner: two tabs, the marks and the trades' history) */
@@ -5524,13 +5527,20 @@ function rdStreakDraw(k, c, st, idx, a, b, X, Y, all, size, ctx) {
   }
   const cls = `rd-streak ${st.s.side} ${st.n >= 4 ? "l4" : "l3"}`;
   if (!el) { el = document.createElement("div"); el.innerHTML = '<div class="rays"></div><div class="tri"></div>'; box.appendChild(el); }
-  if (el.className !== cls) el.className = cls;
+  el.dataset.at = st.s.at != null ? st.s.at : "";
+  const want = cls + (rdStreakLive(el) ? "" : " still");
+  if (el.className !== want) el.className = want;
   const tri = el.querySelector(".tri");
   if (tri.dataset.side !== st.s.side) { tri.innerHTML = RD_SVG[st.s.side]; tri.dataset.side = st.s.side; }
   const cy = st.s.side === "floor" ? y0 + 6 + 9 : y0 - 6 - 9;
   el.style.left = `${x}px`; el.style.top = `${cy}px`;
   el.title = `${st.n} ${st.s.side === "floor" ? "רצפות" : "תקרות"} ברצף`;
   c._marks.push({ s: st.s, x, y: cy, faint: false, q });  // (its tooltip on hover, as any mark's)
+}
+function rdStreakLive(el, now) {  // (1.609) inside the mark's 30 seconds (RD_ARM_BACK) from its lock
+  const at = +el.dataset.at; if (!el.dataset.at || !isFinite(at)) return false;
+  const left = RD_ARM_BACK - ((now != null ? now : Date.now() / 1000 + (RD.skew || 0)) - at);
+  return left > 0 && left <= RD_ARM_BACK + 1;
 }
 function rdTriangle(ctx, side, x, y, s, faint) {
   // (x: the bar's centre; y: the low under it (floor) or the high over it (ceiling); s: the triangle's side)
@@ -5933,6 +5943,7 @@ function rdAges() {
     if (cd) { const t = on ? `⏱ ${Math.ceil(left)}s · לחיצה = כניסה` : ""; if (cd.textContent !== t) cd.textContent = t; }
   });
   rdFire(now);
+  document.querySelectorAll(".rd-streak").forEach((el) => el.classList.toggle("still", !rdStreakLive(el, now)));
 }
 // (1.598, the owner: "אייקון של אש קטן כתום גם מהבהב ... בכרטיס שלה למשך הזמן שיש לי להכנס - עם מספר השניות שנשאר
 //  להכנס. לחיצה על האייקון או על השורה המהבהבת תכניס אותי לטרייד גם אם אני לא arm שם") the newest floor / ceiling the

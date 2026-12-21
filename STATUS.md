@@ -1,8 +1,14 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.608. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.609. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.609 (21.12.2026): the streak triangle trembles and glows only in its 30 seconds (the owner)
+- The owner: "ברגע שעובר סמן ה-30 שניות להיכנס לפוזיציה - תוריד את האנימציה. שהמשולש בינתיים יזהר וירטט רק במשך ה-30
+  שניות שניתן לקנות". The 3rd/4th-in-a-row triangle trembles, glows and lasers only while its mark is inside RD_ARM_BACK
+  (30 s from its lock, the server's clock); then it stays a still, bigger triangle. Later (the owner's plan): the glow to
+  mean a confluence (a symmetrical triangle pattern, a prior floor / ceiling, a round number), after the research.
 
 ## 1.608 (21.12.2026): Semi's daily loss line raised and still blocked; yesterday's streak triangles (the owner)
 - The owner: the line raised to $600 and Semi still said "ההפסד היומי $-177 הגיע לקו $-100" and took no entry. Cause:
