@@ -365,6 +365,21 @@ class FuturesShadowOnly(OrderRefused):
     """(1.582) An order on a futures contract while LIVE_FUTURES_ENABLED is off: never sent."""
 
 
+def fill_fee(f):
+    """(1.612, the owner: "יש הבדל בין הP&L במערכת שלי - שהיא הנכונה - לבין אטלס") IBKR's commission of a fill, in
+    dollars, once IBKR's commission report of that very execution has come (it comes a moment after the fill); None
+    until then. Never a guess."""
+    cr = getattr(f, "commissionReport", None)
+    e = getattr(f, "execution", None)
+    if cr is None or e is None or not getattr(cr, "execId", "") or cr.execId != getattr(e, "execId", None):
+        return None
+    try:
+        c = float(cr.commission)
+    except (TypeError, ValueError):
+        return None
+    return round(c, 4) if 0 <= c < 1e6 else None  # (IBKR's "unset" is 1.79e308)
+
+
 class IbGateway:
     """The calls to IB Gateway. Each returns plain values (no library objects leave this class)."""
     client_id = CLIENT_ID  # (each instance's own, set in __init__)
@@ -1329,7 +1344,8 @@ class IbGateway:
                 e = f.execution
                 if getattr(e, "orderRef", "") == ref and yh(f.contract.symbol) == symbol:
                     fills.append({"exec": e.execId, "order": e.orderId, "side": e.side, "shares": float(e.shares),
-                                  "price": float(e.price), "time": f.time.timestamp() if getattr(f, "time", None) else None})
+                                  "price": float(e.price), "time": f.time.timestamp() if getattr(f, "time", None) else None,
+                                  "fee": fill_fee(f)})
             n_others = None
             if others:
                 try:

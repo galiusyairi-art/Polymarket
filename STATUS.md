@@ -1,8 +1,44 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.611. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.612. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.612 (21.12.2026): Semi's exits (take-profit, end-of-day close, LIVE trailing stop) and a settings panel (the owner)
+- The owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום ... סטופ נגרר גם בסים וגם בלייב ... תמיד טייק פרופיט של 3 אחוז ...
+  מרכז הגדרות ... פאנל שאפשר לפתוח ולצמצם ... חלוקה של קטגוריות". These are his explicit asks for real money (SIM and LIVE).
+- Take-profit: on by default, 3% from the entry price (a short: under it), 0.5-20%. SIM: filled at its price when the bid
+  (a long) / the ask (a short) reaches it. LIVE: an IBKR limit in the entry's OCA bracket. Fixed at the entry; an add
+  resizes it, never moves it. Positions opened before 1.612 have none.
+- End-of-day close: on by default, 5 minutes before the close (1-30; half days too). Every Semi position, SIM and LIVE
+  (the atomic close, retried every 10 s); no arming and no entry from that minute. Positions opened by hand in the
+  trading mode are not closed.
+- Trailing stop: the same checkbox, now SIM and LIVE. LIVE: IBKR's own TRAIL order at the entry's floor-derived stop %
+  (0.2-3%). Off by default; frozen per position at its entry.
+- The LIVE exit's reason in Semi's ledger comes from its fill: tp / stop / trail.
+- The settings panel: a fixed panel on the right of the radar tab, opened / folded (remembered per browser; open by
+  default on a wide screen), in four categories: entry, exit, risk, alerts. The bar above keeps a one-line summary.
+- Reviewed by an expert and a chaos reviewer before the deploy. Nothing blocking; fixed:
+  - A LIVE trailing entry checks the floor again at the send, as the static one (it starts at the floor's stop).
+  - A failed LIVE end-of-day close is said in a skip and once a day a stock in an alert (it was silent on its thread).
+  - The LIVE switch's confirm names the TP, the trailing stop and the end-of-day close when on.
+  - The panel sits under the LIVE bar and the dialogs (z 44); its folded tab is smaller and higher.
+- Real trades' P&L net of IBKR's commissions (the owner: "יש הבדל בין הP&L במערכת שלי - שהיא הנכונה - לבין אטלס ... בול אותו הדבר").
+  - The cause: INTC short 21.12, 172 shares, 58.135 -> 58.145: Atlas -$1.72 (fills only), IBKR -$6 (with commissions).
+    Atlas never read IBKR's commission reports.
+  - Now: each fill's commission from IBKR's own report of that execution (`ibkr.fill_fee`, never a guess), kept on the
+    trade as fee events; a closed trade's pnl is net of them (`radar_trade.net_pnl`). A report that comes late is taken
+    in later (the day's trades, re-read once a minute after their first 15 minutes); after a restart the day's trades
+    are backfilled from IBKR's executions.
+  - Semi: an open LIVE position's P&L and the day's LIVE result less the commissions paid so far; a LIVE exit is written
+    to the ledger once its commissions are in (up to 30 s), with them in the commission column.
+  - Not changed: the exit cards already written before 1.612 keep their gross numbers; the trading mode's own window.
+- Told the owner (open):
+  - A 3% TP is 1R-15R against a 0.2-3% stop: likely rare before the opposite mark; to be measured on the SIM ledger.
+  - An add keeps the TP's price (closer than 3% to the new average).
+  - IBKR's TRAIL on stocks likely triggers on the last price; SIM trails the bid: LIVE may stop out sooner than SIM.
+  - A close refused at 15:55-16:00 (a halt, IBKR down) leaves the position overnight, its GTC stop RTH only; alerted.
+  - Positions opened by hand in the trading mode are not closed at the end of the day: the owner to say if they should be.
 
 ## 1.611 (21.12.2026): the trades' history shows SIM again: a SIM / Real / Both filter (the owner)
 - The owner: "תחזיר את היכולת שלי לראות את הסיכום של מה היה בSim היום ... היסטוריית עסקאות ... סינון - Sim, Real, Both".

@@ -48,7 +48,14 @@ DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": Tru
             # (1.611, the owner 21.12.2026: "צ'ק בוקס - לא משנה אם לייב או סים - שאם הוא מסומן הוא נכנס רק לאיתותים
             #  האיכותיים") the robot's own entries only on a mark of signal quality >= quality_min %; a mark not scored
             #  yet is looked at again while fresh. Off by default (the score is not calibrated yet: 28.12)
-            "quality_only": False, "quality_min": 60}
+            "quality_only": False, "quality_min": 60,
+            # (1.612, the owner 21.12.2026: "תשים תמיד טייק פרופיט של 3 אחוז ... גם בסים וגם בלייב") a take-profit at the
+            #  entry's price + tp_pct (a long; - for a short), SIM and LIVE; fixed at the entry (an add resizes it, LIVE and
+            #  SIM alike, never moves it). The opposite mark, the stop or the owner's close may end the trade first
+            "tp_on": True, "tp_pct": 3.0,
+            # (1.612, the owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום. גם בסים וגם בלייב") every position of
+            #  Semi's closed eod_min minutes before the close (a half day's too); no entry from then
+            "eod_close": True, "eod_min": 5}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -56,7 +63,10 @@ BUFFER_MIN, BUFFER_PCT = 0.03, 0.0015  # the entry's limit: ask + max(3c, 0.15%)
 FILL_WAIT = 5.0
 EVERY = 4.0  # seconds between two looks at an armed stock's chart
 OPEN_BLOCK_M = 10  # minutes after 9:30 with no automatic entry (block_open)
-DISARM_BEFORE = 5  # minutes before the close every stock is disarmed
+DISARM_BEFORE = 5  # minutes before the close every stock is disarmed (earlier when the end-of-day close is earlier)
+TP_MIN, TP_MAX = 0.5, 20.0  # (1.612) the take-profit's percent
+FEE_WAIT = 30.0  # (1.612) seconds a closed LIVE trade's exit waits for IBKR's commission reports before it is written
+EOD_RETRY = 10.0  # (1.612) seconds between two tries of the end-of-day close of the same stock
 QUOTE_STALE = 15.0  # seconds: a bid / ask older than this is no price for SIM
 # (1.600, the owner: "רק שורטים, רק לונגים, 2 הצדדים": which marks an armed stock enters on; None: as "shorts" said)
 SIDES = {"both": ("floor", "ceiling"), "long": ("floor",), "short": ("ceiling",)}
@@ -150,6 +160,20 @@ def quote_ok(q):
     return bool(b and a and 0 < b < a and (a - b) / a < 0.02)
 
 
+def fees_done(r):
+    """(1.612) Every execution of a trade has IBKR's commission on it."""
+    execs = set(r.get("execs") or [])
+    return execs <= {e.get("exec") for e in r.get("events") or [] if e.get("kind") == "fee"}
+
+
+def tp_of(side, avg, S):
+    """(1.612) The take-profit's price: the entry's price + tp_pct (a long), - (a short); None when it is off."""
+    if not S.get("tp_on") or not avg:
+        return None
+    k = float(S.get("tp_pct") or 3.0) / 100
+    return round(avg * (1 + k) if side == "long" else avg * (1 - k), 2)
+
+
 def side_of(p):
     return "short" if (p or {}).get("side") == "short" else "long"
 
@@ -213,7 +237,8 @@ class RadarSemi:
             elif k == "preset":
                 if v not in PRESETS:
                     raise ValueError("רגישות לא מוכרת")
-            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail", "quality_only"):
+            elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail", "quality_only", "tp_on",
+                       "eod_close"):
                 v = bool(v)
             elif k == "sides":
                 if v not in SIDES:
@@ -229,6 +254,14 @@ class RadarSemi:
                     raise ValueError("קו ההפסד היומי בין $10 ל-$50,000")
             elif k == "cooldown":
                 v = max(300.0, float(v))
+            elif k == "tp_pct":
+                v = round(float(v), 2)
+                if not TP_MIN <= v <= TP_MAX:
+                    raise ValueError(f"טייק פרופיט בין {TP_MIN:g}% ל-{TP_MAX:g}%")
+            elif k == "eod_min":
+                v = int(v)
+                if not 1 <= v <= 30:
+                    raise ValueError("סגירה לפני סוף היום: בין דקה ל-30 דקות לפני הסגירה")
             elif k == "quality_min":
                 v = int(v)
                 if v not in QUALITY_MINS:
@@ -301,8 +334,8 @@ class RadarSemi:
             raise ValueError("המניה לא ברשימת הרדאר")
         if self.killed and self.killed.get("day") == self._day(now):
             raise ValueError(f"נעצר להיום: {self.killed['why']}")
-        if self._minute(now) >= self._close_m(now) - DISARM_BEFORE:
-            raise ValueError("אחרי 15:55 ניו יורק: מסמנים מחר לפני הפתיחה או במהלך המסחר")
+        if self._minute(now) >= self._close_m(now) - self._cut():
+            raise ValueError(f"אחרי {self._hm(self._close_m(now) - self._cut())} ניו יורק: מסמנים מחר לפני הפתיחה או במהלך המסחר")
         S = self.settings()
         ch = self._chart(sym, S, now)  # (its marks of now: never a trigger)
         if ch.get("error"):
@@ -500,6 +533,7 @@ class RadarSemi:
                 q, sd = self.trade._quote(r["sym"]), side_of(r)
                 if r.get("qty") and r.get("avg") and mark_px(q, sd):
                     total += pnl_of(sd, r["avg"], mark_px(q, sd), r["qty"])
+                total -= rt.fees_of(r)  # (1.612: as IBKR counts it: the commissions paid so far)
             elif r.get("closed") and self._day(r["closed"]) == day and r.get("pnl") is not None:
                 total += float(r["pnl"])
         return total
@@ -547,8 +581,8 @@ class RadarSemi:
         state = rd.session_state(now, False)
         m = self._minute(now)
         day = self._day(now)
-        if self.armed and m >= self._close_m(now) - DISARM_BEFORE:  # (an arm before the open stays for the session)
-            self.disarm_all("15:55 ניו יורק")
+        if self.armed and m >= self._close_m(now) - self._cut(S):  # (an arm before the open stays for the session)
+            self.disarm_all(f"{self._hm(self._close_m(now) - self._cut(S))} ניו יורק")
         gone = [x for x in self.armed if x not in (self.radar.settings().get("symbols") or [])]
         for x in gone:  # (taken off the watchlist: disarmed)
             self.armed.pop(x, None)
@@ -558,6 +592,9 @@ class RadarSemi:
         self._kill_check(now, S)
         if state != "open":
             return
+        if S.get("eod_close") and m >= self._close_m(now) - int(S.get("eod_min") or 5):
+            self._eod(now, S)
+            return  # (no exit on a mark and no entry from then: every position is closing)
         opn = self._open_positions()
         for sym in list(opn):
             try:
@@ -699,8 +736,8 @@ class RadarSemi:
         m = self._minute(now)
         if S["block_open"] and rd.OPEN_M <= m < rd.OPEN_M + OPEN_BLOCK_M:
             return "09:30-09:40: אין כניסה אוטומטית"
-        if m >= self._close_m(now) - DISARM_BEFORE:
-            return "אחרי 15:55: אין כניסה"
+        if m >= self._close_m(now) - self._cut(S):
+            return f"אחרי {self._hm(self._close_m(now) - self._cut(S))}: אין כניסה"
         if self.killed:
             return self.killed["why"]
         if len(opn) + len(self.busy) >= int(S["max_open"]):
@@ -741,6 +778,7 @@ class RadarSemi:
             ref = q["bid"] if side == "long" else q["ask"]
             # (1.605: the trailing stop's fields, frozen at the entry; the twin (the other stop) followed beside it)
             book[sym] = {"qty": qty, "avg": px, "stop": stop, "entry_ts": now, "adds": 0, "spring": a["spring"], **info,
+                         "tp": tp_of(side, px, S), "tp_pct": float(S["tp_pct"]) if S.get("tp_on") else None,
                          "trail": bool(S.get("trail")), "trail_pct": pct, "trail_ref": "bid" if side == "long" else "ask",
                          "mark": ref, "stop0": stop, "alt_stop": stop, "alt_mark": ref, "alt_px": None, "dragged": False}
             self._sim_save(book)
@@ -767,7 +805,7 @@ class RadarSemi:
         with self.lock:  # (checked again at the send: disarmed, the kill line, 15:55 meanwhile: nothing sent)
             why = ("לא מסומנת יותר" if sym not in self.armed and sym not in self.taking else
                    self.killed["why"] if self.killed else
-                   "אחרי 15:55" if self._minute(sent) >= self._close_m(sent) - DISARM_BEFORE else None)
+                   "סוף היום" if self._minute(sent) >= self._close_m(sent) - self._cut(S) else None)
         if why:
             self._skip(sent, sym, f"הכניסה בוטלה לפני השליחה: {why}")
             self._alert(sym, f"הכניסה בוטלה לפני השליחה: {why}")
@@ -778,10 +816,15 @@ class RadarSemi:
         try:
             # (the stop read again from IBKR's bid at the moment of sending: floor - tol, held 0.2%-3% under it)
             # (a short's stop over its ceiling, from the ask: radar_trade checks IBKR lends the stock first)
-            r = self.trade.enter(sym, info["side"], {"mode": "usd", "value": S["entry_usd"]}, stop_kind="static", stop_pct=pct,
-                                 tp_pct=None, tf=info["tf"], preset=info["preset"], spring=S["spring"],
-                                 limit_fn=limit_of, wait=FILL_WAIT,
-                                 stop_px=lambda base: stop_of(f["level"], f.get("tol"), base, info["side"]), t0=t0)
+            # (1.612, the owner: "סטופ נגרר גם בסים וגם בלייב": IBKR's own trailing stop at the entry's stop %, as the
+            #  SIM trail; the take-profit in the same OCA bracket)
+            trail = bool(S.get("trail"))
+            r = self.trade.enter(sym, info["side"], {"mode": "usd", "value": S["entry_usd"]},
+                                 stop_kind="trail" if trail else "static", stop_pct=pct,
+                                 tp_pct=float(S["tp_pct"]) if S.get("tp_on") else None, tf=info["tf"],
+                                 preset=info["preset"], spring=S["spring"], limit_fn=limit_of, wait=FILL_WAIT,
+                                 stop_px=lambda base: stop_of(f["level"], f.get("tol"), base, info["side"]),
+                                 t0=t0)
             t = r.get("trade") or {}
             if (r.get("filled") or 0) > 0 and t.get("id"):
                 self._adopt(sym, t["id"], S, info)
@@ -876,6 +919,31 @@ class RadarSemi:
         if w.get("exit"):
             self.close(sym, reason=w["exit"], now=now)
 
+    def _cut(self, S=None):
+        """(1.612) Minutes before the close from which nothing is armed or entered: 5, or the end-of-day close's own."""
+        S = S or self.settings()
+        return max(DISARM_BEFORE, int(S.get("eod_min") or 0)) if S.get("eod_close") else DISARM_BEFORE
+
+    @staticmethod
+    def _hm(m):
+        return f"{int(m) // 60:02d}:{int(m) % 60:02d}"
+
+    def _eod(self, now, S):
+        """(1.612, the owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום. גם בסים וגם בלייב") Every position of Semi's
+        closed: SIM at the bid / the ask; LIVE by the atomic close on its own thread, tried again every EOD_RETRY seconds
+        while it is still held (a refused close, an order of the stock on its way). Semi's own only: a position of the
+        trading mode's (opened by hand) is the owner's."""
+        tried = self.__dict__.setdefault("_eod_at", {})
+        for sym in list(self._sim()) + [r["sym"] for r in self._live_rows()]:
+            if sym in self.busy or now - tried.get(sym, 0) < EOD_RETRY:
+                continue
+            tried[sym] = now
+            try:
+                self.close(sym, reason="eod", now=now)
+            except Exception as e:
+                self._skip(now, sym, f"סגירת סוף היום: {e}"[:200])
+                log.warning("Radar semi: end-of-day close %s: %s", sym, e)
+
     def _sim_stops(self, now, S):
         book = self._sim()
         moved = False
@@ -900,6 +968,15 @@ class RadarSemi:
             if p.get("trail_pct") and p.get("alt_px") is None and alt and (
                     (sd == "long" and q["bid"] <= alt) or (sd == "short" and q["ask"] >= alt)):
                 p["alt_px"], p["alt_at"], moved = (min(alt, q["bid"]) if sd == "long" else max(alt, q["ask"])), now, True
+            tp = p.get("tp")
+            if tp and quote_ok(q) and ((sd == "long" and q["bid"] >= tp) or (sd == "short" and q["ask"] <= tp)):
+                # (1.612: the take-profit, a resting limit: filled at its own price)
+                if moved:
+                    self._sim_save(book)
+                    moved = False
+                self._sim_close(sym, p, tp, "tp", now, S)
+                book.pop(sym, None)
+                continue
             if (sd == "long" and q["bid"] <= p["stop"]) or (sd == "short" and q["ask"] >= p["stop"]):
                 if moved:
                     self._sim_save(book)
@@ -948,11 +1025,16 @@ class RadarSemi:
         for tid, sym in list(self.known_live.items()):
             if tid in open_ids:
                 continue
-            self.known_live.pop(tid, None)
             rows = self.trade._rows("WHERE id = ?", (tid,))
             r = rows[0] if rows else {}
+            if r and not fees_done(r) and now - float(r.get("closed") or now) < FEE_WAIT:
+                continue  # (1.612: IBKR's commission report a moment after the fill: the exit written with it)
+            self.known_live.pop(tid, None)
+            fills = [e.get("of") for e in r.get("events") or [] if e.get("kind") == "fill" and e.get("of") in ("stop", "tp")]
+            why = self.__dict__.setdefault("_exit_why", {}).pop(tid, None) or (
+                ("tp" if fills[-1] == "tp" else "trail" if r.get("stop_kind") == "trail" else "stop") if fills else None)
             self._log(now, "LIVE", sym, "exit", r.get("exit_qty"), r.get("exit_avg"), 0, r.get("avg"),
-                      stop_px=r.get("stop_px"), reason=(r.get("note") or "stop")[:60], pnl=r.get("pnl"),
+                      stop_px=r.get("stop_px"), reason=(why or r.get("note") or "stop")[:60], pnl=r.get("pnl"),
                       commission=self._commission(r), side=r.get("side"))
             self._after_exit(sym, now, S)
         for tid, sym in open_ids.items():
@@ -960,8 +1042,8 @@ class RadarSemi:
 
     @staticmethod
     def _commission(r):
-        try:
-            return round(sum(float(x.get("commission") or 0) for x in r.get("execs") or []), 2)
+        try:  # (1.612: IBKR's commission reports, kept on the trade as fee events)
+            return round(rt.fees_of(r), 2)
         except Exception:
             return None
 
@@ -1045,7 +1127,7 @@ class RadarSemi:
                 self._sim_close(sym, p, px, reason, now, S)
                 return {"ok": True, "qty": p["qty"], "price": px}
             self.busy[sym] = "close"
-        if reason in ("ceiling", "floor"):
+        if reason in ("ceiling", "floor", "eod"):  # (the robot's own exits: never the loop waiting on IBKR)
             th = threading.Thread(target=self._live_close, args=(sym, reason, S, t0), daemon=True, name="radar-semi-close")
             th.run() if self.sync else th.start()
             return {"ok": True, "sent": True}
@@ -1122,9 +1204,14 @@ class RadarSemi:
         except Exception as e:
             self._brain("drop", job)
             log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
-            if reason not in ("ceiling", "floor"):
+            if reason not in ("ceiling", "floor", "eod"):
                 raise
-            self._skip(self.clock(), sym, f"היציאה ב{'תקרה' if reason == 'ceiling' else 'רצפה'} נכשלה, תנוסה שוב: {e}"[:200])
+            what = {"ceiling": "בתקרה", "floor": "ברצפה", "eod": "של סוף היום"}[reason]
+            self._skip(self.clock(), sym, f"היציאה {what} נכשלה, תנוסה שוב: {e}"[:200])
+            warned = self.__dict__.setdefault("_eod_warned", set())
+            if reason == "eod" and (sym, self._day(self.clock())) not in warned:  # (1.612, the review: said to the owner
+                warned.add((sym, self._day(self.clock())))  # too, once a day a stock; tried again every 10 s)
+                self._alert(sym, f"סגירת סוף היום נכשלה, תנוסה שוב כל 10 שניות: {e}")
             return None
         finally:
             self._unbusy(sym, "close")
@@ -1133,7 +1220,9 @@ class RadarSemi:
             tid = next((t for t, s in self.known_live.items() if s == sym), None)
             rows = self.trade._rows("WHERE id = ?", (tid,)) if tid else []
             row = rows[0] if rows else {}
-            if row and row.get("status") not in ("sending", "open"):
+            if row and row.get("status") not in ("sending", "open") and not fees_done(row):
+                self.__dict__.setdefault("_exit_why", {})[tid] = reason  # (1.612: written by _live_closed with its fees)
+            elif row and row.get("status") not in ("sending", "open"):
                 self.known_live.pop(tid, None)
                 self._log(self.clock(), "LIVE", sym, "exit", row.get("exit_qty"), row.get("exit_avg"), 0, row.get("avg"),
                           tf=C["tf"], preset=C["preset"], stop_px=row.get("stop_px"),
@@ -1298,7 +1387,7 @@ class RadarSemi:
                              "pnl_pct": None if not px else round(pnl_of(sd, p["avg"], px, 1) / p["avg"] * 100, 2), "stop": p["stop"],
                              "stop_qty": p["qty"], "adds": p.get("adds", 0), "busy": self.busy.get(sym),
                              # (1.605: a trailing SIM stop, its % and the price it follows)
-                             "stop_kind": "trail" if p.get("trail") else "static",
+                             "stop_kind": "trail" if p.get("trail") else "static", "tp": p.get("tp"),
                              "trail_pct": p.get("trail_pct") if p.get("trail") else None,
                              # (1.610: the signal quality of the mark it was entered on)
                              "q": self._q(sym, p.get("tf"), p.get("floor_ts"), "ceiling" if sd == "short" else "floor",
@@ -1309,8 +1398,8 @@ class RadarSemi:
             px = mark_px(q, side_of(r)); bid = px
             rows.append({"sym": r["sym"], "mode": "LIVE", "semi": r["id"] in semi, "side": r["side"], "shares": r["qty"],
                          "avg": r["avg"], "bid": bid,
-                         "pnl": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, r["qty"]), 2),
-                         "pnl_pct": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, 1) / r["avg"] * 100, 2),
+                         "pnl": None if not (px and r["avg"]) else round(pnl_of(sd, r["avg"], px, r["qty"]) - rt.fees_of(r), 2),
+                         "pnl_pct": None if not (px and r["avg"] and r["qty"]) else round((pnl_of(sd, r["avg"], px, r["qty"]) - rt.fees_of(r)) / (r["avg"] * r["qty"]) * 100, 2),
                          "stop": r.get("stop_px"), "stop_kind": r.get("stop_kind"), "tp": r.get("tp_px"),
                          "adds": len((r.get("ids") or {}).get("adds") or []),
                          "busy": self.busy.get(r["sym"]),

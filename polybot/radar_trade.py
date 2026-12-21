@@ -72,6 +72,20 @@ def qty_for(dollars, price):
     return int(math.floor(dollars / price + 1e-9))
 
 
+def fees_of(row):
+    """(1.612) The commissions IBKR charged a trade so far (its fee events), in dollars."""
+    return round(sum(float(e.get("usd") or 0) for e in (row.get("events") or []) if e.get("kind") == "fee"), 4)
+
+
+def net_pnl(row):
+    """(1.612, the owner: the P&L as IBKR shows it) A closed trade's result: the fills' (exit - entry) x shares, less
+    every commission IBKR charged it; None while it isn't closed."""
+    if not row.get("entry_qty") or not row.get("exit_qty") or not row.get("exit_avg"):
+        return None
+    sign = 1 if row["side"] == "long" else -1
+    return round((float(row["exit_avg"]) - float(row["avg"])) * float(row["exit_qty"]) * sign - fees_of(row), 2)
+
+
 def stop_level(side, ref, pct):
     """The stop pct percent from ref: under it for a long, over it for a short."""
     return ref * (1 - pct / 100) if side == "long" else ref * (1 + pct / 100)
@@ -667,13 +681,16 @@ class RadarTrade:
                         else "close" if x["order"] in (ids.get("closes") or []) else "exit")
             events.append({"kind": "fill", "of": kind, "qty": x["shares"], "price": x["price"], "order": x["order"],
                            "t": x.get("time") or now})
+        fee = self._fees_in(seen, events, book, now)
+        if fee:
+            f["events"] = events
         if new:
             f.update(execs=sorted(seen), qty=round(qty, 6), entry_qty=eq, avg=avg, exit_qty=xq, exit_avg=xavg or None, events=events)
             if row["status"] == "sending" and eq:
                 f["status"] = "open"
             if eq and qty <= 1e-9:
-                sign = 1 if row["side"] == "long" else -1
-                f.update(status="closed", closed=now, qty=0, pnl=round((xavg - avg) * xq * sign, 2))
+                f.update(status="closed", closed=now, qty=0)
+                f["pnl"] = net_pnl(dict(row, **f))  # (1.612: net of IBKR's commissions, as IBKR shows it)
         last = self._quote(sym).get("last")
         if last and (row["status"] == "open" or f.get("status") == "open"):
             if row["side"] == "long" and last > (row.get("hwm") or 0):
@@ -691,6 +708,46 @@ class RadarTrade:
             if not self._outside(sym, row, book, now, own_live):
                 self._cover(sym, row, book, now)
         return self.open_row(sym)
+
+    def _fees_in(self, execs, events, book, now):
+        """(1.612) IBKR's commission of each of the trade's executions, appended to its events once (a fee event each);
+        how many were added."""
+        have = {e.get("exec") for e in events if e.get("kind") == "fee"}
+        n = 0
+        for x in book.get("fills") or []:
+            k = self._exec_key(x["exec"])
+            if x.get("fee") is None or k not in execs or k in have:
+                continue
+            have.add(k)
+            events.append({"kind": "fee", "exec": k, "usd": float(x["fee"]), "t": now})
+            n += 1
+        return n
+
+    def _late_fees(self, gw, now, acc):
+        """(1.612) A trade closed today whose commissions aren't all in yet (IBKR's report comes a moment after the fill):
+        read again and its result made net of them."""
+        books, tried = {}, self.__dict__.setdefault("_fee_tried", {})
+        # (the day's trades: after a restart IBKR sends the day's executions and their commissions again; a trade read
+        #  again at most once a minute after its first 15 minutes)
+        for r in self._rows("WHERE status = 'closed' AND closed > ? AND (account = ? OR account IS NULL)", (now - 16 * 3600, acc)):
+            execs = set(r.get("execs") or [])
+            have = {e.get("exec") for e in r.get("events") or [] if e.get("kind") == "fee"}
+            if not execs or execs <= have or r["sym"] in self._busy:
+                continue
+            if now - float(r.get("closed") or now) > 900 and now - tried.get(r["id"], 0) < 60:
+                continue
+            tried[r["id"]] = now
+            try:
+                if r["sym"] not in books:
+                    books[r["sym"]] = gw.radar_book(r["sym"])
+                with self._alock:
+                    r = self._rows("WHERE id = ?", (r["id"],))[0]
+                    events = list(r.get("events") or [])
+                    if self._fees_in(set(r.get("execs") or []), events, books[r["sym"]], now):
+                        r2 = dict(r, events=events)
+                        self._update(r["id"], events=events, pnl=net_pnl(r2))
+            except Exception as e:
+                log.warning("Radar trade: fees %s: %s", r["sym"], e)
 
     def _working(self, row, legs):
         """The trade's own entry, add or close still working at IBKR (its shares aren't settled yet)."""
@@ -788,6 +845,7 @@ class RadarTrade:
                 self._apply(row["sym"], gw.radar_book(row["sym"]), now)
             except Exception as e:
                 log.warning("Radar trade: %s: %s", row["sym"], e)
+        self._late_fees(gw, now, acc)
         done = self._rows("WHERE status NOT IN ('sending', 'open') AND closed > ? AND (account = ? OR account IS NULL)",
                           (now - 900, acc))
         for sym in {r["sym"] for r in done}:
@@ -965,9 +1023,8 @@ class RadarTrade:
                     raise ValueError("הרצפה / התקרה בגרף השתנתה מאז שנבדקה: לבדוק שוב")
                 stop, stop_pct = floor["price"], floor["pct"]
             elif stop_px is not None:
-                if stop_kind != "static":
-                    raise ValueError("מחיר סטופ קבוע רק לסטופ קבוע")
-                # (a function of the price now: the semi-automatic stop under a floor, held 0.2%-3% under it)
+                # (a function of the price now: the semi-automatic stop under a floor, held 0.2%-3% under it; 1.612: a
+                #  trailing stop starts there too, trailing by that distance in percent, the floor checked again either way)
                 got = stop_px(base) if callable(stop_px) else stop_px
                 if got is None:
                     raise ValueError("המחיר כבר מתחת לרצפה: לא נכנסים" if side == "long" else "המחיר כבר מעל התקרה: לא נכנסים")

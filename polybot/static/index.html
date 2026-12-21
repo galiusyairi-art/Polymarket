@@ -1784,6 +1784,21 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .sa-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; font-size: 13.5px; }
 .sa-bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
 .sa-bar select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+/* (1.612) Semi's settings: a panel on the right of the screen, opened and folded, by category */
+.sa-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 330px; max-width: 92vw; z-index: 44; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.35); overflow-y: auto; padding: 10px 14px 24px; transition: transform .2s ease; font-size: 13.5px; direction: rtl; }
+.sa-panel.shut { transform: translateX(105%); box-shadow: none; visibility: hidden; }
+.sa-ph { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -10px; background: var(--panel); padding: 8px 0; z-index: 1; font-size: 15px; }
+.sa-hint { font-size: 11.5px; color: var(--muted); margin: 0 0 4px; }
+.sa-cat { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+.sa-cat summary { cursor: pointer; padding: 8px 10px; font-weight: 700; }
+.sa-cbody { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 12px 12px; }
+.sa-cbody .sa-row { display: inline-flex; gap: 8px; align-items: center; }
+.sa-cbody label { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; cursor: pointer; }
+.sa-cbody select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.sa-cbody input[type=number] { width: 70px; font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.sa-panel-tab { position: fixed; right: 0; top: 96px; z-index: 43; writing-mode: vertical-rl; padding: 8px 3px; border-radius: 7px 0 0 7px; border: 1px solid var(--line); border-right: none; background: var(--panel); color: var(--text); cursor: pointer; font: 700 11.5px system-ui, sans-serif; opacity: .9; box-shadow: -3px 0 10px rgba(0,0,0,.2); }
+.sa-panel:not(.shut) ~ .sa-panel-tab { display: none; }
+@media (min-width: 1200px) { #a-big4.sa-open { padding-right: 345px; } }
 .sa-bar input[type=number] { width: 84px; font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .sa-arm { display: inline-flex; gap: 4px; align-items: center; font: 700 12px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
 .sa-badge { font: 800 11px/1 system-ui, sans-serif; padding: 4px 6px; border-radius: 6px; background: #16a34a; color: #fff; white-space: nowrap; }
@@ -2249,22 +2264,41 @@ html.atlas-on .tk-fab { display: block; }
           <span class="rd-hbtns"><span class="sa-mode" id="sa-mode">SIM</span>
             <button class="btn small" id="sa-mode-btn">עבור ל-LIVE</button>
             <button class="btn small danger" id="sa-disarm">⏹ Disarm All</button></span></div>
-        <p class="muted a-sub" style="margin:6px 0 0">מסמנים "Arm" בגרף של מניה: המערכת נכנסת ללונג ברצפה הבאה שננעלת אחרי הסימון (לא ברצפה שכבר על הגרף), עם סטופ STP של אינטראקטיב קצת מתחת לרצפה, ויוצאת בתקרה הבאה. בבחירה "רק שורטים" או "2 הצדדים": תקרה נכנסת לשורט, הסטופ קצת מעל התקרה, ויוצאת ברצפה הבאה. הסימון שסוגר פוזיציה אף פעם לא פותח את ההפוכה. SIM: צל על המחירים של IBKR, בלי שום פקודה. אחרי כל הפעלה מחדש: SIM ושום מניה לא מסומנת. רק מניות, לא חוזים.</p>
+        <p class="muted a-sub" style="margin:6px 0 0">מסמנים "Arm" בגרף של מניה: המערכת נכנסת ללונג ברצפה הבאה שננעלת אחרי הסימון (לא ברצפה שכבר על הגרף), עם סטופ STP של אינטראקטיב קצת מתחת לרצפה, ויוצאת בתקרה הבאה, בטייק פרופיט, בסטופ, או בסגירת סוף היום (כל ההגדרות בפאנל ⚙️ מימין). בבחירה "רק שורטים" או "2 הצדדים": תקרה נכנסת לשורט, הסטופ קצת מעל התקרה, ויוצאת ברצפה הבאה. הסימון שסוגר פוזיציה אף פעם לא פותח את ההפוכה. SIM: צל על המחירים של IBKR, בלי שום פקודה. אחרי כל הפעלה מחדש: SIM ושום מניה לא מסומנת. רק מניות, לא חוזים.</p>
         <div class="sa-bar">
-          <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
-          <span>טריגר</span><div class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></div>
-          <div class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></div>
-          <label title="ציוץ עדין בכל רצפה או תקרה חדשה, וצ'צ'ינג בכניסה של החצי-אוטומטי: כל עוד הדף פתוח, גם בטאב אחר של האתר וגם כשהדפדפן ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
-          <label title="במה מניה מסומנת (Arm) נכנסת לבד: רצפה = לונג, תקרה = שורט (רק כש-IBKR משאילה את המניה בקלות). לחיצה על 🔥 או על שורה מהבהבת נכנסת למה שנלחץ, בלי קשר לבחירה כאן">כניסה אוטומטית <select id="sa-sides"><option value="both">2 הצדדים</option><option value="long">רק לונגים</option><option value="short">רק שורטים</option></select></label>
-          <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
-          <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
-          <label title="SIM בלבד: הסטופ עולה עם ה-Bid (לונג) / יורד עם ה-Ask (שורט) באחוז של סטופ הכניסה, ואף פעם לא חוזר אחורה. נקבע לכל פוזיציה בכניסה; LIVE לא מושפע"><input type="checkbox" id="sa-trail"> סטופ נגרר (SIM)</label>
-          <label title="SIM ו-LIVE: הרובוט נכנס לבד רק על סימון שציון האיכות שלו מעל הסף (60% = כתום וירוק, 85% = ירוק בלבד). סימון שעוד לא קיבל ציון נבדק שוב כל עוד הוא טרי. לחיצה ידנית על 🔥 לא מושפעת. הציון עוד לא מכויל (28.12)"><input type="checkbox" id="sa-qonly"> רק איתותים איכותיים <select id="sa-qmin"><option value="60">60%+</option><option value="85">85%+</option></select></label>
-          <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
-          <label>מקסימום פוזיציות <input type="number" id="sa-max" min="1" max="12" step="1"></label>
-          <label>עצירה בהפסד יומי $ <input type="number" id="sa-kill" min="10" max="50000" step="10"></label>
+          <button class="btn small" id="sa-panel-btn" title="פתיחה / צמצום של פאנל ההגדרות בצד ימין">⚙️ הגדרות סמי</button>
+          <span id="sa-sum" class="muted"></span>
           <span id="sa-day" class="muted"></span>
         </div>
+        <!-- (1.612, the owner: "מרכז הגדרות בטאב הזה שפשוט מצד ימין של המסך יהיה פאנל שאפשר לפתוח ולצמצם על כל ההגדרות שיש
+             לנו - אבל תעשה חלוקה של קטגוריות") -->
+        <aside class="sa-panel shut" id="sa-panel" aria-label="הגדרות סמי">
+          <div class="sa-ph"><b>⚙️ הגדרות סמי</b><button class="btn small ghost" id="sa-panel-x" title="צמצום">צמצום ✕</button></div>
+          <p class="sa-hint">כל שינוי נשמר מיד וחל על SIM ועל LIVE (חוץ ממה שכתוב אחרת). שינוי ביציאה חל על פוזיציות שנפתחות מעכשיו.</p>
+          <details class="sa-cat" open><summary>💵 כניסה</summary><div class="sa-cbody">
+            <label>סכום כניסה $ <input type="number" id="sa-usd" min="100" max="50000" step="100"></label>
+            <div class="sa-row">טריגר <span class="rd-seg" id="sa-tf"><button data-sa-tf="1m">1m</button><button data-sa-tf="5m">5m</button></span></div>
+            <div class="sa-row">רגישות <span class="rd-seg" id="sa-preset"><button data-sa-preset="sensitive">רגיש</button><button data-sa-preset="balanced">מאוזן</button><button data-sa-preset="strict">קפדני</button></span></div>
+            <label title="במה מניה מסומנת (Arm) נכנסת לבד: רצפה = לונג, תקרה = שורט (רק כש-IBKR משאילה את המניה בקלות). לחיצה על 🔥 או על שורה מהבהבת נכנסת למה שנלחץ, בלי קשר לבחירה כאן">כניסה אוטומטית <select id="sa-sides"><option value="both">2 הצדדים</option><option value="long">רק לונגים</option><option value="short">רק שורטים</option></select></label>
+            <label title="SIM ו-LIVE: הרובוט נכנס לבד רק על סימון שציון האיכות שלו מעל הסף (60% = כתום וירוק, 85% = ירוק בלבד). סימון שעוד לא קיבל ציון נבדק שוב כל עוד הוא טרי. לחיצה ידנית על 🔥 לא מושפעת. הציון עוד לא מכויל (28.12)"><input type="checkbox" id="sa-qonly"> רק איתותים איכותיים <select id="sa-qmin"><option value="60">60%+</option><option value="85">85%+</option></select></label>
+            <label title="כבוי: אחרי יציאה המניה נשארת מסומנת, עם המתנה של 5 דקות"><input type="checkbox" id="sa-single"> כניסה אחת לכל סימון</label>
+            <label title="09:30-09:40 ניו יורק"><input type="checkbox" id="sa-open"> בלי כניסה ב-10 הדקות הראשונות</label>
+          </div></details>
+          <details class="sa-cat" open><summary>🚪 יציאה</summary><div class="sa-cbody">
+            <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
+            <label title="SIM ו-LIVE: יעד רווח במחיר הכניסה + האחוז (בשורט: מינוס). ב-LIVE הוראת לימיט אמיתית באינטראקטיב, באותה קבוצת OCA עם הסטופ. נקבע בכניסה; הוספה מגדילה את הכמות ולא מזיזה את המחיר"><input type="checkbox" id="sa-tp"> טייק פרופיט <input type="number" id="sa-tppct" min="0.5" max="20" step="0.5"> %</label>
+            <label title="SIM: הסטופ זז עם ה-Bid (לונג) / ה-Ask (שורט). LIVE: סטופ נגרר (TRAIL) של אינטראקטיב. בשניהם באחוז של סטופ הכניסה, ואף פעם לא חוזר אחורה. נקבע לכל פוזיציה בכניסה"><input type="checkbox" id="sa-trail"> סטופ נגרר (SIM ו-LIVE)</label>
+            <label title="SIM ו-LIVE: כל הפוזיציות של סמי נסגרות כמה דקות לפני הסגירה (גם ביום מקוצר), ומאותו רגע אין כניסות. פוזיציה שנפתחה ידנית ב&quot;מצב מסחר&quot; לא נסגרת"><input type="checkbox" id="sa-eod"> סגירת הכל <input type="number" id="sa-eodmin" min="1" max="30" step="1"> דק' לפני סוף היום</label>
+          </div></details>
+          <details class="sa-cat" open><summary>🛡️ סיכון</summary><div class="sa-cbody">
+            <label>מקסימום פוזיציות <input type="number" id="sa-max" min="1" max="12" step="1"></label>
+            <label>עצירה בהפסד יומי $ <input type="number" id="sa-kill" min="10" max="50000" step="10"></label>
+          </div></details>
+          <details class="sa-cat" open><summary>🔔 התראות</summary><div class="sa-cbody">
+            <label title="ציוץ עדין בכל רצפה או תקרה חדשה, וצ'צ'ינג בכניסה של החצי-אוטומטי: כל עוד הדף פתוח, גם בטאב אחר של האתר וגם כשהדפדפן ברקע"><input type="checkbox" id="rd-sound"> 🐦 צליל ברצפה / תקרה</label>
+          </div></details>
+        </aside>
+        <button type="button" class="sa-panel-tab" id="sa-panel-tab" title="פתיחת ההגדרות">⚙️ הגדרות סמי</button>
         <div class="sa-skips muted" id="sa-skips"></div>
       </div>
       <div class="rd-wrap">
@@ -5870,6 +5904,13 @@ function saRender(v) {
   [["sa-usd", S.entry_usd], ["sa-max", S.max_open], ["sa-kill", Math.abs(S.kill || 0)]].forEach(([id, x]) => { if (ae !== $(id)) $(id).value = x; });
   $("sa-auto").checked = !!S.auto_exit; $("sa-single").checked = !!S.single_shot; $("sa-open").checked = !!S.block_open;
   if ($("sa-trail")) $("sa-trail").checked = !!S.trail;  // (1.605)
+  if ($("sa-tp")) {  // (1.612)
+    $("sa-tp").checked = S.tp_on !== false; if (ae !== $("sa-tppct")) $("sa-tppct").value = S.tp_pct != null ? S.tp_pct : 3;
+    $("sa-eod").checked = S.eod_close !== false; if (ae !== $("sa-eodmin")) $("sa-eodmin").value = S.eod_min != null ? S.eod_min : 5;
+    const ex = [S.tp_on !== false ? `TP ${S.tp_pct != null ? S.tp_pct : 3}%` : "בלי TP", S.trail ? "סטופ נגרר" : "סטופ קבוע",
+      S.eod_close !== false ? `סגירה ${S.eod_min != null ? S.eod_min : 5} דק' לפני הסוף` : "בלי סגירת סוף יום"];
+    setHtml($("sa-sum"), `$${Number(S.entry_usd).toLocaleString("en-US")} · ${esc(S.tf || "")} · ${ex.join(" · ")}`);
+  }
   if ($("sa-qonly")) { $("sa-qonly").checked = !!S.quality_only; if (ae !== $("sa-qmin")) $("sa-qmin").value = String(S.quality_min || 60); }  // (1.611)
   if (ae !== $("sa-sides")) $("sa-sides").value = saSides(S);
   document.querySelectorAll("[data-sa-tf]").forEach((b) => b.classList.toggle("on", b.dataset.saTf === S.tf));
@@ -5926,6 +5967,21 @@ function saTotals(rows) {
       <td class="${cls}"><b>${saMoney(Math.round(pnl * 100) / 100)}</b></td><td class="${cls}">${pct == null ? "—" : `<b dir="ltr">${pct.toFixed(2)}%</b>`}</td><td></td><td></td><td></td></tr>`;
   }).join("");
 }
+// (1.612) Semi's settings panel: opened / folded, remembered on this browser (open by default on a wide screen)
+function saPanel(open) {
+  const P = $("sa-panel"); if (!P) return;
+  if (open == null) {
+    let v = null; try { v = localStorage.getItem("saPanel"); } catch (e) {}
+    open = v == null ? window.innerWidth >= 1200 : v === "1";
+  } else { try { localStorage.setItem("saPanel", open ? "1" : "0"); } catch (e) {} }
+  P.classList.toggle("shut", !open);
+  const pg = $("a-big4"); if (pg) pg.classList.toggle("sa-open", !!open);
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest("#sa-panel-btn, #sa-panel-x, #sa-panel-tab"); if (!t) return;
+  saPanel(t.id === "sa-panel-btn" ? $("sa-panel").classList.contains("shut") : t.id === "sa-panel-tab");
+});
+saPanel();
 // (1.611, the owner: "תוסיף לטבלת הטריידים שכרגע בפנים - את הפרוגרס בר המפורסם שלנו: שמראה את הנקודת כניסה עם המחיר
 //  באמצע. בצד ימין את הסטופ לוס ובצד שמאל את הטייק פרופיט עם המחירים. ועם אפשרות להזיז את הסטופ לוס", LIVE and SIM)
 //  The entry in the middle; the loss side on the right, the profit side on the left (a long and a short alike); the dot:
@@ -6021,6 +6077,10 @@ document.addEventListener("change", async (e) => {
   else if (id === "sa-single") saSet({ single_shot: e.target.checked });
   else if (id === "sa-trail") saSet({ trail: e.target.checked });
   else if (id === "sa-qonly") saSet({ quality_only: e.target.checked });
+  else if (id === "sa-tp") saSet({ tp_on: e.target.checked });
+  else if (id === "sa-tppct") saSet({ tp_pct: Number(e.target.value) });
+  else if (id === "sa-eod") saSet({ eod_close: e.target.checked });
+  else if (id === "sa-eodmin") saSet({ eod_min: Number(e.target.value) });
   else if (id === "sa-qmin") saSet({ quality_min: Number(e.target.value) });
   else if (id === "sa-open") saSet({ block_open: e.target.checked });
   else if (id === "sa-sides") saSet({ sides: e.target.value });
@@ -6033,7 +6093,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "sa-disarm") { await post("/api/atlas/radar/semi/disarm_all", {}); return saLoad(); }
   if (t.id === "sa-mode-btn") {
     const live = SA.v && SA.v.mode === "LIVE";
-    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, סטופ STP, יציאה בתקרה.</p>${SA.v && SA.v.settings && saSides(SA.v.settings) !== "long" ? `<p><b>כניסה אוטומטית גם לשורט:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
+    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, ${SA.v && SA.v.settings && SA.v.settings.trail ? "סטופ נגרר (TRAIL)" : "סטופ STP"}${SA.v && SA.v.settings && SA.v.settings.tp_on !== false ? `, טייק פרופיט ${SA.v.settings.tp_pct != null ? SA.v.settings.tp_pct : 3}%` : ""}, יציאה בתקרה${SA.v && SA.v.settings && SA.v.settings.eod_close !== false ? `, וסגירת כל הפוזיציות ${SA.v.settings.eod_min != null ? SA.v.settings.eod_min : 5} דקות לפני סוף היום` : ""}.</p>${SA.v && SA.v.settings && saSides(SA.v.settings) !== "long" ? `<p><b>כניסה אוטומטית גם לשורט:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
     await post("/api/atlas/radar/semi/mode", { mode: live ? "SIM" : "LIVE", confirm: !live });
     return saLoad();
   }

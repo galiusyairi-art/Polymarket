@@ -22,6 +22,14 @@ class Gw(TP.RadarTradeTest.Gw):
         self.waits = getattr(self, "waits", []) + [("add", wait)]
         return super().radar_add(*a, **kw)
 
+    def radar_book(self, sym, *a, **kw):
+        """(1.612) IBKR's commission report on each fill: self.fee dollars (0 by default), or None for a report that
+        hasn't come yet (self.fee_late: those executions' ids)."""
+        b = super().radar_book(sym, *a, **kw)
+        late = getattr(self, "fee_late", set())
+        b["fills"] = [dict(x, fee=None if x["exec"] in late else getattr(self, "fee", 0.0)) for x in b.get("fills") or []]
+        return b
+
 
 class RadarSemiTest(unittest.TestCase):
     def setUp(self):
@@ -1341,6 +1349,178 @@ class RadarSemiTest(unittest.TestCase):
         self.extra[("PLTR", "1m")][-1]["q"] = {"s": 88, "c": 5, "t": "T4"}
         self._step(rd, gw, 60)
         self.assertEqual(len([c for c in gw.calls if c[0] == "enter"]), 1)
+
+    def test_212_a_sim_take_profit_at_3_percent(self):
+        # (1.612, the owner: "תשים תמיד טייק פרופיט של 3 אחוז ... גם בסים וגם בלייב")
+        a, rd, S, gw = self._make()
+        self.assertTrue(S.settings()["tp_on"])
+        self.assertEqual(S.settings()["tp_pct"], 3.0)
+        with self.assertRaises(ValueError):
+            S.set(tp_pct=40)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        p = S._sim()["PLTR"]
+        self.assertEqual(p["tp"], 103.02)  # (the ask 100.02 + 3%)
+        self.assertEqual([x["tp"] for x in S.view()["positions"] if x["sym"] == "PLTR"], [103.02])
+        gw.bid, gw.ask = 103.0, 103.04  # (not yet)
+        self._step(rd, gw, 3)
+        self.assertIn("PLTR", S._sim())
+        gw.bid, gw.ask = 103.1, 103.14
+        self._step(rd, gw, 3)
+        self.assertNotIn("PLTR", S._sim())
+        x = S.ledger()[-1]
+        self.assertEqual((x["event"], x["exit_reason"], float(x["price"])), ("exit", "tp", 103.02))
+        # (off: no take-profit)
+        a, rd, S, gw = self._make()
+        S.set(tp_on=False)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIsNone(S._sim()["PLTR"]["tp"])
+        gw.bid, gw.ask = 110.0, 110.04
+        self._step(rd, gw, 3)
+        self.assertIn("PLTR", S._sim())
+
+    def test_212_a_sim_short_take_profit_under_its_entry(self):
+        a, rd, S, gw = self._make()
+        S.lend["PLTR"] = (gw.now, {"tick": 3.0, "shares": 100000})
+        S.arm("PLTR", True)
+        self._mark("PLTR", "ceiling", self._bar(gw, 0), 100.5)
+        self._step(rd, gw, 5)
+        p = S._sim().get("PLTR")
+        if p is None:
+            self.skipTest("the shadow's short needs IBKR's lending answer here")
+        self.assertEqual(p["tp"], round(p["avg"] * 0.97, 2))
+        gw.bid, gw.ask = p["tp"] - 0.1, p["tp"] - 0.06
+        self._step(rd, gw, 3)
+        self.assertNotIn("PLTR", S._sim())
+        self.assertEqual(S.ledger()[-1]["exit_reason"], "tp")
+
+    def test_212_every_position_closed_before_the_close_sim_and_live(self):
+        # (1.612, the owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום. גם בסים וגם בלייב")
+        a, rd, S, gw = self._make(15, 50)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIn("PLTR", S._sim())
+        self._step(rd, gw, 240)  # (15:54:40: still held)
+        self.assertIn("PLTR", S._sim())
+        self._step(rd, gw, 30)  # (15:55:10)
+        self.assertNotIn("PLTR", S._sim())
+        self.assertEqual(S.ledger()[-1]["exit_reason"], "eod")
+        self.assertEqual(S.armed, {})
+        # (LIVE: the atomic close through the trading mode)
+        a, rd, S, gw = self._make(15, 50)
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        self._step(rd, gw, 270)
+        self.assertTrue([c for c in gw.calls if c[0] == "close"])
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        # (earlier when asked: 10 minutes; no arming from then)
+        a, rd, S, gw = self._make(15, 50)
+        S.set(eod_min=10)
+        with self.assertRaises(ValueError):
+            S.arm("PLTR", True)
+        with self.assertRaises(ValueError):
+            S.set(eod_min=45)
+        # (off: held past 15:55, as before)
+        a, rd, S, gw = self._make(15, 50)
+        S.set(eod_close=False)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self._step(rd, gw, 300)
+        self.assertIn("PLTR", S._sim())
+
+    def test_212_a_live_entry_trails_at_ibkr_and_carries_the_take_profit(self):
+        # (1.612, the owner: "סטופ נגרר גם בסים וגם בלייב")
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.set(trail=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(len(enter), 1)
+        st, tp = enter[0][2], enter[0][3]
+        self.assertEqual(st.orderType, "TRAIL")
+        self.assertAlmostEqual(st.trailingPercent, 0.58)  # (the floor's own stop %, as the SIM trail)
+        self.assertIsNotNone(tp)
+        self.assertGreater(tp.lmtPrice, 102.9)
+        row = rd.trade.open_row("PLTR")
+        self.assertEqual(row["stop_kind"], "trail")
+        g = next(x for x in gw.legs["PLTR"] if x["type"] == "LMT")
+        g["status"], g["filled"] = "Filled", 39.0
+        gw._fill("PLTR", g["id"], "SLD", 39, tp.lmtPrice)
+        self._step(rd, gw, 6)
+        self._step(rd, gw, 6)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        x = S.ledger()[-1]
+        self.assertEqual((x["mode"], x["event"], x["exit_reason"]), ("LIVE", "exit", "tp"))
+        # (the review: a trailing entry still refused when the price is already under the floor, as the static one)
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.set(trail=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 100.5)  # (the bid 99.98 under it)
+        self._step(rd, gw, 5)
+        self.assertFalse([c for c in gw.calls if c[0] == "enter"])
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        # (static stays the default: IBKR's STP under the floor)
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        enter = [c for c in gw.calls if c[0] == "enter"]
+        self.assertEqual(enter[0][2].orderType, "STP")
+        self.assertAlmostEqual(enter[0][2].auxPrice, 99.4)
+
+    def test_212_a_live_result_is_net_of_ibkrs_commissions_as_ibkr_shows_it(self):
+        # (1.612, the owner: "יש הבדל בין הP&L במערכת שלי - שהיא הנכונה - לבין אטלס ... שזה יהיה בול אותו הדבר")
+        from polybot import radar_trade as RT
+        a, rd, S, gw = self._make()
+        gw.fee = 1.25
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        row = rd.trade.open_row("PLTR")
+        self.assertEqual(RT.fees_of(row), 1.25)  # (the entry's commission)
+        v = [x for x in S.view()["positions"] if x["sym"] == "PLTR"][0]
+        gross = round((v["bid"] - row["avg"]) * row["qty"], 2)
+        self.assertAlmostEqual(v["pnl"], round(gross - 1.25, 2))  # (open: less the commission paid)
+        st = next(g for g in gw.legs["PLTR"] if g["type"] == "STP")
+        st["status"], st["filled"] = "Filled", 39.0
+        gw._fill("PLTR", st["id"], "SLD", 39, 99.4)
+        gw.fee_late = {x["exec"] for x in gw.radar_book("PLTR")["fills"] if x["side"] == "SLD"}  # (its report not yet)
+        self._step(rd, gw, 6)
+        self._step(rd, gw, 6)
+        r = rd.trade._rows("WHERE sym = 'PLTR'")[0]
+        self.assertEqual(r["status"], "closed")
+        self.assertFalse([x for x in S.ledger() if x["event"] == "exit"])  # (the exit waits for its commission)
+        gw.fee_late = set()  # (IBKR's report came)
+        self._step(rd, gw, 6)
+        self._step(rd, gw, 6)
+        r = rd.trade._rows("WHERE sym = 'PLTR'")[0]
+        gross = round((99.4 - r["avg"]) * 39, 2)
+        self.assertAlmostEqual(r["pnl"], round(gross - 2.5, 2))
+        x = [x for x in S.ledger() if x["event"] == "exit"][-1]
+        self.assertAlmostEqual(float(x["pnl"]), round(gross - 2.5, 2))
+        self.assertAlmostEqual(float(x["commission"]), 2.5)
+        self.assertAlmostEqual(S.day_pnl(gw.now, "LIVE"), round(gross - 2.5, 2))
+
+    def test_212_a_fill_fee_only_from_its_own_commission_report(self):
+        from types import SimpleNamespace as N
+        from polybot.ibkr import fill_fee
+        e = N(execId="0001.01")
+        self.assertEqual(fill_fee(N(execution=e, commissionReport=N(execId="0001.01", commission=1.0051))), 1.0051)
+        self.assertIsNone(fill_fee(N(execution=e, commissionReport=N(execId="", commission=0.0))))  # (not come yet)
+        self.assertIsNone(fill_fee(N(execution=e, commissionReport=N(execId="0001.01", commission=1.7976931348623157e308))))
 
     def test_fairbot_untouched(self):
         # (FairBot's freeze (its sha pinned here) ended with the 18.12 review: the semi mode never reaches it)
