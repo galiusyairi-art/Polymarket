@@ -33,6 +33,7 @@ portfolio value until then.
   - Semi: an open LIVE position's P&L and the day's LIVE result less the commissions paid so far; a LIVE exit is written
     to the ledger once its commissions are in (up to 30 s), with them in the commission column.
   - Not changed: the exit cards already written before 1.612 keep their gross numbers; the trading mode's own window.
+  - Deployed 21.12 after the close (the owner: "Deploy 1.612 now"). Backfilled at once: INTC -$1.72 -> -$5.72 (IBKR shows -6, rounded); PLTR -$2.80, IONQ -$32.35, TSLL +$33.22, MYND -$283.30.
 - Told the owner (open):
   - A 3% TP is 1R-15R against a 0.2-3% stop: likely rare before the opposite mark; to be measured on the SIM ledger.
   - An add keeps the TP's price (closer than 3% to the new average).
