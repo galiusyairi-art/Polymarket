@@ -1514,6 +1514,145 @@ class RadarSemiTest(unittest.TestCase):
         self.assertAlmostEqual(float(x["commission"]), 2.5)
         self.assertAlmostEqual(S.day_pnl(gw.now, "LIVE"), round(gross - 2.5, 2))
 
+    def test_213_a_manual_trading_mode_position_closed_at_the_end_of_the_day_too(self):
+        # (1.613, the owner: "לא תשאיר ככה", to "positions opened by hand in the trading mode are not closed")
+        a, rd, S, gw = self._make(15, 50)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        self.assertNotIn(rd.trade.open_row("PLTR")["id"], S._live_ids())  # (the trading mode's, not Semi's)
+        self._step(rd, gw, 240)  # (15:54: still held)
+        self.assertFalse([c for c in gw.calls if c[0] == "close"])
+        self._step(rd, gw, 30)  # (15:55:10: closed by the trading mode's own close)
+        self.assertTrue([c for c in gw.calls if c[0] == "close"])
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        self.assertEqual(S.busy, {})
+        # (the sub-option off: the manual position held, Semi's still closed)
+        a, rd, S, gw = self._make(15, 50)
+        S.set(eod_manual=False)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self._step(rd, gw, 300)
+        self.assertFalse([c for c in gw.calls if c[0] == "close"])
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        # (the end-of-day close off: the manual one held too)
+        a, rd, S, gw = self._make(15, 50)
+        S.set(eod_close=False)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self._step(rd, gw, 300)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+
+    def test_213_a_failed_manual_close_said_and_tried_again(self):
+        a, rd, S, gw = self._make(15, 50)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        orig, n = gw.radar_close, [0]
+
+        def refuse(*args, **kw):
+            n[0] += 1
+            if n[0] == 1:
+                from polybot.ibkr import OrderRefused
+                raise OrderRefused("IBKR said no")  # (refused: nothing sent, so tried again)
+            return orig(*args, **kw)
+        gw.radar_close = refuse
+        self._step(rd, gw, 272)
+        self.assertEqual(n[0], 1)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        self.assertTrue([x for x in S.alerts if x["sym"] == "PLTR" and "מצב מסחר" in x["why"] and "נכשלה" in x["why"]])
+        self.assertEqual(S.busy, {})
+        self._step(rd, gw, 12)  # (tried again after EOD_RETRY)
+        self.assertEqual(n[0], 2)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+
+    def test_213_the_closes_one_at_a_time_never_a_false_failure(self):
+        # (1.613, the chaos review: the trading mode sends one radar order at a time)
+        a, rd, S, gw = self._make(15, 50)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self._step(rd, gw, 268)  # (15:54:28)
+        rd.trade._busy["XYZ"] = "entry"  # (another radar order on its way)
+        self._step(rd, gw, 4)  # (15:55:..: in the window, but waits)
+        self.assertFalse([c for c in gw.calls if c[0] == "close"])
+        self.assertFalse(S.alerts)
+        rd.trade._busy.clear()
+        self._step(rd, gw, 2)
+        self.assertTrue([c for c in gw.calls if c[0] == "close"])
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+        self.assertTrue([x for x in S.alerts if x.get("ok") and x["sym"] == "PLTR"])  # (said when sent)
+        self.assertFalse([x for x in S.alerts if not x.get("ok")])
+        # (a refusal of "another order on its way" at the send: tried at the next look, unsaid)
+        a, rd, S, gw = self._make(15, 50)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        orig, n = rd.trade.close, [0]
+
+        def other(sym, **kw):
+            n[0] += 1
+            if n[0] == 1:
+                from polybot import radar_trade as RT
+                raise ValueError(f"{RT.BUSY_OTHER}: לחכות לתשובה")
+            return orig(sym, **kw)
+        rd.trade.close = other
+        self._step(rd, gw, 272)
+        self.assertEqual(n[0], 1)
+        self.assertFalse([x for x in S.alerts if not x.get("ok")])
+        self._step(rd, gw, 2)
+        self.assertEqual(n[0], 2)
+        self.assertIsNone(rd.trade.open_row("PLTR"))
+
+    def test_213_a_manual_entry_inside_the_window_is_the_owners(self):
+        # (1.613, the chaos review: opened by hand after the closes began: on purpose, not closed within seconds)
+        a, rd, S, gw = self._make(15, 50)
+        self._step(rd, gw, 280)  # (15:55:..)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self._step(rd, gw, 30)
+        self.assertFalse([c for c in gw.calls if c[0] == "close"])
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+
+    def test_213_the_ones_still_held_said_before_the_close(self):
+        a, rd, S, gw = self._make(15, 50)
+        S.set(eod_manual=False)
+        rd.trade.enter("PLTR", "long", {"mode": "usd", "value": 2000}, stop_kind="static", stop_pct=2.0)
+        self._step(rd, gw, 560)  # (15:59:20: not Semi's, not closed: none said)
+        self.assertFalse(S.alerts)
+        a, rd, S, gw = self._make(15, 50)
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        self.assertIsNotNone(rd.trade.open_row("PLTR"))
+        gw.radar_close = lambda *a, **k: (_ for _ in ()).throw(__import__("polybot.ibkr", fromlist=["x"]).OrderRefused("no"))
+        for _ in range(28):
+            self._step(rd, gw, 20)
+        last = [x for x in S.alerts if "עדיין פתוחות" in x["why"]]
+        self.assertEqual(len(last), 1)
+        self.assertIn("PLTR", last[0]["why"])
+
+    def test_213_the_exit_card_and_the_ledger_net_of_commissions_read_late(self):
+        # (1.613, the owner: "לא תשאיר ככה", to "the cards shown before 1.612 keep the old amount")
+        a, rd, S, gw = self._make()
+        S.set_mode("LIVE", confirm=True)
+        S.arm("PLTR", True)
+        self._mark("PLTR", "floor", self._bar(gw, 0), 99.5)
+        self._step(rd, gw, 5)
+        st = next(g for g in gw.legs["PLTR"] if g["type"] == "STP")
+        st["status"], st["filled"] = "Filled", 39.0
+        gw._fill("PLTR", st["id"], "SLD", 39, 99.4)
+        self._step(rd, gw, 6)
+        self._step(rd, gw, 6)
+        r = rd.trade._rows("WHERE sym = 'PLTR'")[0]
+        gross = round((99.4 - r["avg"]) * 39, 2)
+        x = S.exits()[0]
+        self.assertAlmostEqual(x["pnl"], gross)  # (no commission in the fake: as written)
+        # (an exit written before 1.612, gross; IBKR's commissions read later onto the trade)
+        rd.trade._update(r["id"], pnl=round(gross - 4.0, 2),
+                         events=(r.get("events") or []) + [{"kind": "fee", "exec": "x1", "usd": 2.0, "t": 0},
+                                                           {"kind": "fee", "exec": "x2", "usd": 2.0, "t": 0}])
+        x = S.exits()[0]
+        self.assertAlmostEqual(x["pnl"], round(gross - 4.0, 2))
+        self.assertAlmostEqual(x["fees"], 4.0)
+        self.assertAlmostEqual(x["pct"], round((gross - 4.0) / (x["avg"] * x["qty"]) * 100, 2))
+        e = [y for y in S.ledger(net=True) if y["event"] == "exit"][-1]
+        self.assertAlmostEqual(float(e["pnl"]), round(gross - 4.0, 2))
+        self.assertAlmostEqual(float(e["commission"]), 4.0)
+        # (a SIM exit untouched)
+        self.assertFalse([y for y in S.exits() if y["mode"] == "SIM" and y.get("fees")])
+
     def test_212_a_fill_fee_only_from_its_own_commission_report(self):
         from types import SimpleNamespace as N
         from polybot.ibkr import fill_fee

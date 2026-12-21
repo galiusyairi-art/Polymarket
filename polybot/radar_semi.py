@@ -55,7 +55,11 @@ DEFAULTS = {"entry_usd": 4000.0, "tf": "1m", "preset": "balanced", "spring": Tru
             "tp_on": True, "tp_pct": 3.0,
             # (1.612, the owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום. גם בסים וגם בלייב") every position of
             #  Semi's closed eod_min minutes before the close (a half day's too); no entry from then
-            "eod_close": True, "eod_min": 5}
+            "eod_close": True, "eod_min": 5,
+            # (1.613, the owner 21.12.2026: "לא תשאיר ככה", to "positions opened by hand in the trading mode are not
+            #  closed at the end of the day") with eod_close, the trading mode's own open positions (opened by hand) closed
+            #  at the same minute too, by its own close (its stop and its target cancelled first)
+            "eod_manual": True}
 TFS = ("1m", "5m")
 PRESETS = ("sensitive", "balanced", "strict")
 STOP_MIN_PCT, STOP_MAX_PCT = 0.20, 3.0  # the stop's distance under the price, held to this
@@ -67,6 +71,8 @@ DISARM_BEFORE = 5  # minutes before the close every stock is disarmed (earlier w
 TP_MIN, TP_MAX = 0.5, 20.0  # (1.612) the take-profit's percent
 FEE_WAIT = 30.0  # (1.612) seconds a closed LIVE trade's exit waits for IBKR's commission reports before it is written
 EOD_RETRY = 10.0  # (1.612) seconds between two tries of the end-of-day close of the same stock
+EOD_LAST = 30.0  # (1.613) seconds before the close: the LIVE positions still held said to the owner
+EXIT_MATCH = 180.0  # (1.613: a LIVE exit card matched to its trade: closed within 3 minutes of the ledger's exit)
 QUOTE_STALE = 15.0  # seconds: a bid / ask older than this is no price for SIM
 # (1.600, the owner: "רק שורטים, רק לונגים, 2 הצדדים": which marks an armed stock enters on; None: as "shorts" said)
 SIDES = {"both": ("floor", "ceiling"), "long": ("floor",), "short": ("ceiling",)}
@@ -238,7 +244,7 @@ class RadarSemi:
                 if v not in PRESETS:
                     raise ValueError("רגישות לא מוכרת")
             elif k in ("spring", "auto_exit", "single_shot", "block_open", "shorts", "trail", "quality_only", "tp_on",
-                       "eod_close"):
+                       "eod_close", "eod_manual"):
                 v = bool(v)
             elif k == "sides":
                 if v not in SIDES:
@@ -857,8 +863,11 @@ class RadarSemi:
         except Exception as e:
             log.warning("Radar semi: owner brain %s: %s", what, e)
 
-    def _alert(self, sym, why):
-        self.alerts = (self.alerts + [{"ts": self.clock(), "sym": sym, "why": str(why)[:200]}])[-20:]
+    def _alert(self, sym, why, ok=False):
+        a = {"ts": self.clock(), "sym": sym, "why": str(why)[:200]}
+        if ok:
+            a["ok"] = True  # (1.613: news, not a refusal: the page's toast without the ⛔)
+        self.alerts = (self.alerts + [a])[-20:]
 
     def _adopt(self, sym, tid, S, info):
         with self.lock:
@@ -930,11 +939,14 @@ class RadarSemi:
 
     def _eod(self, now, S):
         """(1.612, the owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום. גם בסים וגם בלייב") Every position of Semi's
-        closed: SIM at the bid / the ask; LIVE by the atomic close on its own thread, tried again every EOD_RETRY seconds
-        while it is still held (a refused close, an order of the stock on its way). Semi's own only: a position of the
-        trading mode's (opened by hand) is the owner's."""
+        closed: SIM at the bid / the ask, all at once; LIVE by the atomic close, on a thread of its own, tried again every
+        EOD_RETRY seconds while it is still held. (1.613) With eod_manual, the trading mode's own positions (opened by
+        hand) too, by its own close. (1.613, the chaos review: the trading mode sends one radar order at a time) The LIVE
+        closes one after another: none sent while another radar order is on its way, and a close refused for that only
+        tried again at the next look, never said as a failure. Half a minute before the close, the ones still held said
+        to the owner, once."""
         tried = self.__dict__.setdefault("_eod_at", {})
-        for sym in list(self._sim()) + [r["sym"] for r in self._live_rows()]:
+        for sym in list(self._sim()):
             if sym in self.busy or now - tried.get(sym, 0) < EOD_RETRY:
                 continue
             tried[sym] = now
@@ -943,6 +955,89 @@ class RadarSemi:
             except Exception as e:
                 self._skip(now, sym, f"סגירת סוף היום: {e}"[:200])
                 log.warning("Radar semi: end-of-day close %s: %s", sym, e)
+        semi = [r["sym"] for r in self._live_rows()]
+        manual = [x for x in self._manual_syms(now, S) if x not in semi] if S.get("eod_manual", True) else []
+        self._eod_last(now, semi + manual)
+        if getattr(self.trade, "_busy", None) or any(self.busy.get(x) == "close" for x in semi + manual):
+            return  # (a radar order on its way: the next close once it is answered)
+        for sym in semi + manual:  # (its own key: a SIM shadow's close of the stock never holds back the real one)
+            if sym in self.busy or now - tried.get(("L", sym), 0) < EOD_RETRY:
+                continue
+            tried[("L", sym)] = now
+            if sym in semi:
+                try:
+                    self.close(sym, reason="eod", now=now)
+                except Exception as e:
+                    self._skip(now, sym, f"סגירת סוף היום: {e}"[:200])
+                    log.warning("Radar semi: end-of-day close %s: %s", sym, e)
+            else:
+                self.busy[sym] = "close"
+                th = threading.Thread(target=self._manual_close, args=(sym,), daemon=True, name="radar-semi-eod")
+                th.run() if self.sync else th.start()
+            return  # (one at a time)
+
+    def _eod_last(self, now, held):
+        """(1.613, the chaos review) Half a minute before the close, the LIVE positions still held said once a day: a
+        close refused or unanswered leaves them for the night (with their stop, maybe not their target)."""
+        if not held:
+            return
+        d = rd.ny(now)
+        left = self._close_m(now) * 60 - (d.hour * 3600 + d.minute * 60 + d.second)
+        done = self.__dict__.setdefault("_eod_last_day", set())
+        if left > EOD_LAST or self._day(now) in done:
+            return
+        done.add(self._day(now))
+        self._alert(",".join(held), f"עדיין פתוחות לקראת הסגירה: {', '.join(held)}. לבדוק באינטראקטיב (סטופ ויעד)")
+
+    @staticmethod
+    def _waits(e):
+        """(1.613) A close refused only because another radar order is on its way: tried again, never a failure."""
+        return str(e).startswith((rt.BUSY_OTHER, rt.BUSY_SAME))
+
+    def _manual_syms(self, now=None, S=None):
+        """(1.613) The stocks of the trading mode's own open positions (not Semi's), in the account logged in (none
+        before the account is read); (the chaos review) not one the owner opened by hand inside the end-of-day window:
+        his own, on purpose, after the closes began."""
+        acc = self.trade._account()
+        if not acc:
+            return []
+        ours = set(self._live_ids())
+        start = None
+        if now is not None and S is not None:
+            start = (self._close_m(now) - int(S.get("eod_min") or 5)) * 60
+        out = []
+        for r in self.trade._rows("WHERE status = 'open'"):  # (an entry still on its way: closed once it is open)
+            if r["id"] in ours or r.get("account") not in (acc, None) or r["sym"] in out:
+                continue
+            if start is not None and r.get("opened"):
+                o = rd.ny(float(r["opened"]))
+                if self._day(float(r["opened"])) == self._day(now) and o.hour * 3600 + o.minute * 60 + o.second >= start:
+                    continue
+            out.append(r["sym"])
+        return out
+
+    def _manual_close(self, sym):
+        """(1.613) A trading-mode position closed at the end of the day by the trading mode's own close; said to the
+        owner when sent; a failure said (a skip, and to the owner once a day a stock) and tried again every EOD_RETRY
+        seconds; a close that waited for another radar order tried again at the next look, unsaid."""
+        try:
+            r = self.trade.close(sym, t0=time.time())
+            msg = "סגירת סוף היום של הפוזיציה ממצב מסחר נשלחה" + (f": {r['warn']}" if r.get("warn") else "")
+            self._skip(self.clock(), sym, msg[:200])
+            self._alert(sym, msg, ok=True)
+            log.info("Radar semi: end-of-day close of the trading mode's %s: %s", sym, r)
+        except Exception as e:
+            if self._waits(e):
+                self.__dict__.setdefault("_eod_at", {}).pop(("L", sym), None)
+                return
+            log.warning("Radar semi: end-of-day close of the trading mode's %s: %s", sym, e)
+            self._skip(self.clock(), sym, f"סגירת סוף היום (מצב מסחר) נכשלה, תנוסה שוב: {e}"[:200])
+            warned = self.__dict__.setdefault("_eod_warned", set())
+            if (sym, self._day(self.clock())) not in warned:
+                warned.add((sym, self._day(self.clock())))
+                self._alert(sym, f"סגירת סוף היום של הפוזיציה ממצב מסחר נכשלה, תנוסה שוב כל 10 שניות: {e}")
+        finally:
+            self._unbusy(sym, "close")
 
     def _sim_stops(self, now, S):
         book = self._sim()
@@ -1203,6 +1298,9 @@ class RadarSemi:
             r = self.trade.close(sym, tf=C["tf"], preset=C["preset"], spring=C["spring"], t0=t0)
         except Exception as e:
             self._brain("drop", job)
+            if reason == "eod" and self._waits(e):  # (1.613: another radar order on its way: the next look, unsaid)
+                self.__dict__.setdefault("_eod_at", {}).pop(("L", sym), None)
+                return None
             log.warning("Radar semi: close %s (%s): %s", sym, reason, e)
             if reason not in ("ceiling", "floor", "eod"):
                 raise
@@ -1271,11 +1369,12 @@ class RadarSemi:
                 w.writeheader()
             w.writerow({k: ("" if v is None else v) for k, v in row.items()})
 
-    def ledger(self, n=50):
+    def ledger(self, n=50, net=False):
         if not self.csv_path or not os.path.exists(self.csv_path):
             return []
         with open(self.csv_path, encoding="utf-8") as fh:
-            return list(csv.DictReader(fh))[-n:]
+            rows = list(csv.DictReader(fh))[-n:]
+        return self._net_ledger(rows) if net else rows  # (1.613: the page's: its LIVE exits net, from their trades)
 
     def exits(self, n=8):
         """(1.596, the owner: "שאני מסיים עסקה להעלות טוסט עם כפתור סגירה של סיכום העסקה עם רווח והפסד. וכמה זמן העסקה
@@ -1286,7 +1385,7 @@ class RadarSemi:
         st = os.stat(self.csv_path)
         key = (st.st_mtime_ns, st.st_size)
         if getattr(self, "_exits_key", None) == key:
-            return self._exits
+            return self._net_exits(self._exits)  # (1.613: the trade's pnl read again: a commission read late)
         opened, out = {}, []
         with open(self.csv_path, encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
@@ -1306,7 +1405,68 @@ class RadarSemi:
                                 "pct": round(pnl / (avg * qty) * 100, 2) if pnl is not None and avg and qty else None,
                                 "secs": round(ts - t0) if t0 else None, "reason": r.get("exit_reason") or ""})
         self._exits_key, self._exits = key, out[-n:][::-1]
-        return self._exits
+        return self._net_exits(self._exits)
+
+    def _trade_of(self, items):
+        """(1.613) For the LIVE exits of the ledger (dicts with "mode", "sym", "ts"): a function giving an exit its radar
+        trade, the stock's, closed nearest the exit (within EXIT_MATCH seconds), or None."""
+        ts = []
+        for x in items:
+            try:
+                if x.get("mode") == "LIVE" and x.get("event", "exit") == "exit":
+                    ts.append(float(x.get("ts") or 0))
+            except (TypeError, ValueError):
+                pass
+        rows = []
+        if ts:
+            try:
+                ids = self._live_ids()  # (1.613, the chaos review: Semi's own trades only, never a manual one)
+                if ids:
+                    rows = self.trade._rows(f"WHERE id IN ({','.join('?' * len(ids))}) AND closed >= ? AND closed <= ? "
+                                            "AND pnl IS NOT NULL", tuple(ids) + (min(ts) - EXIT_MATCH, max(ts) + EXIT_MATCH))
+            except Exception as e:
+                log.warning("Radar semi: the exits' trades: %s", e)
+
+        def of(x):
+            try:
+                t = float(x.get("ts") or 0)
+            except (TypeError, ValueError):
+                return None
+            near = [r for r in rows if r.get("sym") == x.get("sym") and r.get("closed")
+                    and abs(float(r["closed"]) - t) <= EXIT_MATCH]
+            return min(near, key=lambda r: abs(float(r["closed"]) - t)) if near else None
+        return of
+
+    def _net_exits(self, out):
+        """(1.613, the owner: "לא תשאיר ככה", to "the exit cards shown before 1.612 keep the old amount") A LIVE exit's
+        pnl and pct as its radar trade has them now: net of IBKR's commissions, the ones read late too (the ledger's row
+        is written once)."""
+        if not any(x.get("mode") == "LIVE" for x in out):
+            return out  # (the cached list itself: nothing of a trade's to read again)
+        of = self._trade_of(out)
+        res = []
+        for x in out:
+            r = of(x) if x.get("mode") == "LIVE" else None
+            if r is not None:
+                pnl = round(float(r["pnl"]), 2)
+                avg, qty = x.get("avg"), x.get("qty")
+                x = dict(x, pnl=pnl, pct=round(pnl / (avg * qty) * 100, 2) if avg and qty else x.get("pct"),
+                         fees=self._commission(r))
+            res.append(x)
+        return res
+
+    def _net_ledger(self, rows):
+        """(1.613) The ledger's LIVE exits with their trade's pnl and commission as they are now (net of IBKR's fees);
+        the file itself as it was written."""
+        of = self._trade_of(rows)
+        res = []
+        for x in rows:
+            r = of(x) if x.get("mode") == "LIVE" and x.get("event") == "exit" else None
+            if r is not None:
+                c = self._commission(r)
+                x = dict(x, pnl=f"{float(r['pnl']):.2f}", commission="" if c is None else f"{c:.2f}")
+            res.append(x)
+        return res
 
     def sim_history(self, limit=200):
         """(1.611, the owner: "תחזיר את היכולת שלי לראות את הסיכום של מה היה בSim היום ... בטבלה של הטריידים") The SIM

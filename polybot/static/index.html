@@ -1794,6 +1794,8 @@ input[type=time], input[type=text], select { padding: 8px; border: 1px solid var
 .sa-cbody { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 12px 12px; }
 .sa-cbody .sa-row { display: inline-flex; gap: 8px; align-items: center; }
 .sa-cbody label { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; cursor: pointer; }
+.sa-cbody label.sa-sub { margin-inline-start: 22px; font-size: 12px; opacity: .9; }
+.sa-cbody label.sa-sub:has(input:disabled) { opacity: .45; cursor: default; }
 .sa-cbody select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .sa-cbody input[type=number] { width: 70px; font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .sa-panel-tab { position: fixed; right: 0; top: 96px; z-index: 43; writing-mode: vertical-rl; padding: 8px 3px; border-radius: 7px 0 0 7px; border: 1px solid var(--line); border-right: none; background: var(--panel); color: var(--text); cursor: pointer; font: 700 11.5px system-ui, sans-serif; opacity: .9; box-shadow: -3px 0 10px rgba(0,0,0,.2); }
@@ -2288,7 +2290,8 @@ html.atlas-on .tk-fab { display: block; }
             <label title="לונג יוצא בתקרה הבאה, שורט ברצפה הבאה"><input type="checkbox" id="sa-auto"> יציאה אוטומטית בסימון ההפוך</label>
             <label title="SIM ו-LIVE: יעד רווח במחיר הכניסה + האחוז (בשורט: מינוס). ב-LIVE הוראת לימיט אמיתית באינטראקטיב, באותה קבוצת OCA עם הסטופ. נקבע בכניסה; הוספה מגדילה את הכמות ולא מזיזה את המחיר"><input type="checkbox" id="sa-tp"> טייק פרופיט <input type="number" id="sa-tppct" min="0.5" max="20" step="0.5"> %</label>
             <label title="SIM: הסטופ זז עם ה-Bid (לונג) / ה-Ask (שורט). LIVE: סטופ נגרר (TRAIL) של אינטראקטיב. בשניהם באחוז של סטופ הכניסה, ואף פעם לא חוזר אחורה. נקבע לכל פוזיציה בכניסה"><input type="checkbox" id="sa-trail"> סטופ נגרר (SIM ו-LIVE)</label>
-            <label title="SIM ו-LIVE: כל הפוזיציות של סמי נסגרות כמה דקות לפני הסגירה (גם ביום מקוצר), ומאותו רגע אין כניסות. פוזיציה שנפתחה ידנית ב&quot;מצב מסחר&quot; לא נסגרת"><input type="checkbox" id="sa-eod"> סגירת הכל <input type="number" id="sa-eodmin" min="1" max="30" step="1"> דק' לפני סוף היום</label>
+            <label title="SIM ו-LIVE: כל הפוזיציות של סמי נסגרות כמה דקות לפני הסגירה (גם ביום מקוצר), אחת אחרי השנייה, ומאותו רגע סמי לא נכנס. חצי דקה לפני הסגירה, מה שעוד פתוח נאמר לך"><input type="checkbox" id="sa-eod"> סגירת הפוזיציות <input type="number" id="sa-eodmin" min="1" max="30" step="1"> דק' לפני סוף היום</label>
+            <label class="sa-sub" title="כסף אמיתי, גם כשסמי ב-SIM: כל פוזיציה פתוחה של &quot;מצב מסחר&quot; (גם מימים קודמים) נסגרת באותן דקות, בסגירה של מצב המסחר (הסטופ והיעד מבוטלים קודם). לא נסגרות: פוזיציה שפתחת במצב מסחר אחרי שהסגירות התחילו, ופוזיציות מאפליקציית אינטראקטיב / TWS, מאטלס או מהמנטור. כדי להחזיק פוזיציה ללילה: לכבות לאותו יום"><input type="checkbox" id="sa-eodman"> גם פוזיציות של &quot;מצב מסחר&quot;</label>
           </div></details>
           <details class="sa-cat" open><summary>🛡️ סיכון</summary><div class="sa-cbody">
             <label>מקסימום פוזיציות <input type="number" id="sa-max" min="1" max="12" step="1"></label>
@@ -5865,13 +5868,13 @@ function saIn(p) {
 function saDone(x) {
   let box = $("sa-done");
   if (!box) { box = document.createElement("div"); box.id = "sa-done"; document.body.appendChild(box); }
-  const win = (x.pnl || 0) >= 0, why = { ceiling: "בתקרה", floor: "ברצפה", stop: "בסטופ", manual: "סגירה ידנית" }[x.reason] || x.reason;
+  const win = (x.pnl || 0) >= 0, why = { ceiling: "בתקרה", floor: "ברצפה", stop: "בסטופ", trail: "בסטופ נגרר", tp: "בטייק פרופיט", eod: "סגירת סוף היום", manual: "סגירה ידנית" }[x.reason] || x.reason;
   const el = document.createElement("div");
   el.className = "sa-done " + (win ? "win" : "loss");
   el.innerHTML = `<button class="sa-done-x" type="button" aria-label="סגור" title="סגור">✕</button>
     <div class="sa-done-h">${win ? "✅" : "🔻"} עסקה נסגרה · <b>${esc(x.sym)}</b> ${x.side === "short" ? "שורט" : "לונג"} · ${x.mode === "LIVE" ? `<b class="sa-down">LIVE</b>` : "SIM"}</div>
     <div class="sa-done-big ${win ? "sa-up" : "sa-down"}">${saMoney(x.pnl)} <small dir="ltr">${x.pct == null ? "" : (x.pct >= 0 ? "+" : "") + x.pct.toFixed(2) + "%"}</small></div>
-    <div class="sa-done-row">⏱ משך: <b>${saDur(x.secs)}</b> · ${x.qty == null ? "" : x.qty + " מניות"} · <span dir="ltr">${x.avg == null ? "" : x.avg.toFixed(2)} → ${x.price == null ? "?" : x.price.toFixed(2)}</span> · ${esc(why || "")}</div>`;
+    <div class="sa-done-row">⏱ משך: <b>${saDur(x.secs)}</b> · ${x.qty == null ? "" : x.qty + " מניות"} · <span dir="ltr">${x.avg == null ? "" : x.avg.toFixed(2)} → ${x.price == null ? "?" : x.price.toFixed(2)}</span> · ${esc(why || "")}${x.fees ? ` · עמלות <span dir="ltr">$${(+x.fees).toFixed(2)}</span> (כבר בניכוי)` : ""}</div>`;
   el.querySelector(".sa-done-x").addEventListener("click", () => el.remove());
   box.prepend(el);
 }
@@ -5890,7 +5893,7 @@ function saRender(v) {
   // (1.598, the owner: a LIVE entry refused at the send, said in a toast: "אי אפשר כי אני כבר בפוזיציה בכיוון הנגדי")
   const al = v.alerts || [];
   if (SA.alertSeen == null) SA.alertSeen = al.length ? al[al.length - 1].ts : 0;
-  else { al.filter((x) => x.ts > SA.alertSeen).forEach((x) => toast(`⛔ ${x.sym}: ${x.why}`, "bad")); if (al.length) SA.alertSeen = Math.max(SA.alertSeen, al[al.length - 1].ts); }
+  else { al.filter((x) => x.ts > SA.alertSeen).forEach((x) => x.ok ? toast(`✅ ${x.sym}: ${x.why}`) : toast(`⛔ ${x.sym}: ${x.why}`, "bad")); if (al.length) SA.alertSeen = Math.max(SA.alertSeen, al[al.length - 1].ts); }
   // (1.596, the owner: at the end of a trade a card with its result, its length and its percent, closed by hand)
   const ex = v.exits || [];
   if (SA.exitSeen == null) SA.exitSeen = ex.length ? ex[0].ts : 0;  // (none for what ended before the page opened)
@@ -5905,10 +5908,11 @@ function saRender(v) {
   $("sa-auto").checked = !!S.auto_exit; $("sa-single").checked = !!S.single_shot; $("sa-open").checked = !!S.block_open;
   if ($("sa-trail")) $("sa-trail").checked = !!S.trail;  // (1.605)
   if ($("sa-tp")) {  // (1.612)
+    $("sa-eodman").checked = S.eod_manual !== false; $("sa-eodman").disabled = S.eod_close === false;
     $("sa-tp").checked = S.tp_on !== false; if (ae !== $("sa-tppct")) $("sa-tppct").value = S.tp_pct != null ? S.tp_pct : 3;
     $("sa-eod").checked = S.eod_close !== false; if (ae !== $("sa-eodmin")) $("sa-eodmin").value = S.eod_min != null ? S.eod_min : 5;
     const ex = [S.tp_on !== false ? `TP ${S.tp_pct != null ? S.tp_pct : 3}%` : "בלי TP", S.trail ? "סטופ נגרר" : "סטופ קבוע",
-      S.eod_close !== false ? `סגירה ${S.eod_min != null ? S.eod_min : 5} דק' לפני הסוף` : "בלי סגירת סוף יום"];
+      S.eod_close !== false ? `סגירה ${S.eod_min != null ? S.eod_min : 5} דק' לפני הסוף${S.eod_manual !== false ? " (+ מצב מסחר)" : ""}` : "בלי סגירת סוף יום"];
     setHtml($("sa-sum"), `$${Number(S.entry_usd).toLocaleString("en-US")} · ${esc(S.tf || "")} · ${ex.join(" · ")}`);
   }
   if ($("sa-qonly")) { $("sa-qonly").checked = !!S.quality_only; if (ae !== $("sa-qmin")) $("sa-qmin").value = String(S.quality_min || 60); }  // (1.611)
@@ -6081,6 +6085,7 @@ document.addEventListener("change", async (e) => {
   else if (id === "sa-tppct") saSet({ tp_pct: Number(e.target.value) });
   else if (id === "sa-eod") saSet({ eod_close: e.target.checked });
   else if (id === "sa-eodmin") saSet({ eod_min: Number(e.target.value) });
+  else if (id === "sa-eodman") saSet({ eod_manual: e.target.checked });
   else if (id === "sa-qmin") saSet({ quality_min: Number(e.target.value) });
   else if (id === "sa-open") saSet({ block_open: e.target.checked });
   else if (id === "sa-sides") saSet({ sides: e.target.value });
@@ -6093,7 +6098,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "sa-disarm") { await post("/api/atlas/radar/semi/disarm_all", {}); return saLoad(); }
   if (t.id === "sa-mode-btn") {
     const live = SA.v && SA.v.mode === "LIVE";
-    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, ${SA.v && SA.v.settings && SA.v.settings.trail ? "סטופ נגרר (TRAIL)" : "סטופ STP"}${SA.v && SA.v.settings && SA.v.settings.tp_on !== false ? `, טייק פרופיט ${SA.v.settings.tp_pct != null ? SA.v.settings.tp_pct : 3}%` : ""}, יציאה בתקרה${SA.v && SA.v.settings && SA.v.settings.eod_close !== false ? `, וסגירת כל הפוזיציות ${SA.v.settings.eod_min != null ? SA.v.settings.eod_min : 5} דקות לפני סוף היום` : ""}.</p>${SA.v && SA.v.settings && saSides(SA.v.settings) !== "long" ? `<p><b>כניסה אוטומטית גם לשורט:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
+    if (!live && !(await confirmDialog("מעבר ל-LIVE: כסף אמיתי", `<p>מכאן כל רצפה שננעלת במניה מסומנת <b>שולחת פקודה אמיתית לאינטראקטיב</b>: קנייה בלימיט, ${SA.v && SA.v.settings && SA.v.settings.trail ? "סטופ נגרר (TRAIL)" : "סטופ STP"}${SA.v && SA.v.settings && SA.v.settings.tp_on !== false ? `, טייק פרופיט ${SA.v.settings.tp_pct != null ? SA.v.settings.tp_pct : 3}%` : ""}, יציאה בתקרה${SA.v && SA.v.settings && SA.v.settings.eod_close !== false ? `, וסגירת כל הפוזיציות ${SA.v.settings.eod_min != null ? SA.v.settings.eod_min : 5} דקות לפני סוף היום${SA.v.settings.eod_manual !== false ? " (וגם של מצב מסחר)" : ""}` : ""}.</p>${SA.v && SA.v.settings && saSides(SA.v.settings) !== "long" ? `<p><b>כניסה אוטומטית גם לשורט:</b> גם כל תקרה שננעלת שולחת <b>מכירה בחסר אמיתית</b> (SELL בלימיט + סטופ BUY STP מעל התקרה), רק כשאינטראקטיב משאילה את המניה בקלות. יציאה ברצפה הבאה.</p>` : ""}<p>פוזיציות SIM פתוחות נשארות בצל.</p>`, { okText: "כן, LIVE", okClass: "danger" }))) return;
     await post("/api/atlas/radar/semi/mode", { mode: live ? "SIM" : "LIVE", confirm: !live });
     return saLoad();
   }

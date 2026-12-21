@@ -229,7 +229,7 @@ def semi_positions(atlas, now):
     open. Each {sym, mode "LIVE"/"PAPER"/"SIM", side, source, group, opened, closed (None: open), qty0, adds, qty, avg,
     exit (the exit's price, or now's for an open one), pnl, fees (None: not known), cost (avg × shares), pct, why, open}.
     LIVE / PAPER: the trading mode's table (radar_trades, by the IBKR account it ran in); SIM: the semi robot's ledger
-    and its book. The result is IBKR's fills' (pnl, before commission: IBKR's fills carry none)."""
+    and its book. pnl before the commissions, fees IBKR's commission reports (on the trade since 1.612), net = pnl - fees."""
     R = getattr(atlas, "radar", None)
     trade, semi = getattr(R, "trade", None), getattr(R, "semi", None)
     day = semi_day(now)
@@ -261,6 +261,11 @@ def semi_positions(atlas, now):
             except Exception:
                 src = "semi"
             fees, why = None, None
+            try:  # (1.613, the review: IBKR's commissions, on the trade since 1.612: its pnl already net of them)
+                paid = sum(float(e.get("usd") or 0) for e in r.get("events") or []
+                           if isinstance(e, dict) and e.get("kind") == "fee")
+            except (TypeError, ValueError):
+                paid = 0.0
             if is_open:
                 px = _mark(trade, r["sym"], side)
                 part = _gain(side, avg, xavg, xq) if xq and xavg else 0.0  # (a part already sold)
@@ -281,6 +286,10 @@ def semi_positions(atlas, now):
                     if why is None:
                         last = next((e.get("of") for e in reversed(fills) if e.get("of") not in ("entry", "add")), None)
                         why = last or "manual"
+            if paid:  # (the trade's own commissions: its closed pnl back to before them, the net below takes them once)
+                fees = round(paid, 2)
+                if not is_open and pnl is not None:
+                    pnl = round(pnl + paid, 2)
             out.append({"sym": r["sym"], "mode": "PAPER" if r.get("mode") == "paper" else "LIVE", "side": side, "source": src,
                         "group": _semi_group(src), "opened": r.get("opened"), "closed": None if is_open else r.get("closed"),
                         "qty0": q0, "adds": adds, "qty": eq, "avg": avg, "exit": px, "pnl": pnl, "fees": fees,

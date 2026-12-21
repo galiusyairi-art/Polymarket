@@ -114,6 +114,22 @@ class SemiMailTest(unittest.TestCase):
         S.book = {"META": {"qty": 4, "avg": 500.0, "stop": 490.0, "entry_ts": at(13, 0), "adds": 0, "side": "long", "source": "armed"}}
         T.quotes["META"] = {"bid": 495.0, "ask": 495.2, "last": 495.1}
 
+    def test_213_ibkrs_commissions_taken_once(self):
+        # (1.613, the review: the trade's pnl is net of its commissions since 1.612: never less them again)
+        T = self.trade
+        T._insert({"sym": "INTC", "side": "short", "mode": "live", "status": "closed", "opened": at(15, 0), "closed": at(15, 10),
+                   "qty": 0, "entry_qty": 172, "avg": 58.135, "exit_qty": 172, "exit_avg": 58.145, "pnl": -5.72,
+                   "events": [fill("entry", 172, 58.135, 21, at(15, 0)), fill("close", 172, 58.145, 22, at(15, 10)),
+                              {"kind": "fee", "exec": "a", "usd": 2.0, "t": at(15, 0)},
+                              {"kind": "fee", "exec": "b", "usd": 2.0, "t": at(15, 10)}]})
+        self.semi.log(ts=at(15, 10) + 30, mode="LIVE", sym="INTC", event="exit", qty=172, price=58.145, avg=58.135,
+                      exit_reason="manual", pnl=-5.72, commission=4.0)
+        day, ps = AM.semi_positions(self.atlas, self.now)
+        p = next(p for p in ps if p["sym"] == "INTC" and p["mode"] == "LIVE")
+        self.assertAlmostEqual(p["fees"], 4.0)
+        self.assertAlmostEqual(p["pnl"], -1.72)  # (before the commissions)
+        self.assertAlmostEqual(p["net"], -5.72)  # (as IBKR shows it)
+
     def blocks(self, html):
         """The section cut into its modes' blocks (each starts at its label)."""
         sec = html[html.index("סמי אטלס (המסחר החצי-אוטומטי ברדאר)"):]

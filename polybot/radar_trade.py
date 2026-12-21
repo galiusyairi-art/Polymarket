@@ -44,6 +44,8 @@ DEFAULTS = {"on": True, "unit": 5000.0, "cap": 25000.0, "confirm": True,
 FAST_MOVES = ("off", "paper", "all")
 STOP_MIN, STOP_MAX = 0.1, 25.0  # the stop's percent (IBKR's trailing percent too)
 TP_MAX = 50.0
+BUSY_SAME = "הוראה כבר בדרך ב-"  # (1.613: the two refusals of an order on its way, read by Semi's end-of-day close)
+BUSY_OTHER = "הוראה אחרת של הרדאר בדרך"
 NEAR_BARS = 3  # a mark "with the trade": within this many bars of the chart's last
 SHORT_EASY = 2.5  # IBKR's shortable tick: above 2.5 easy to borrow; 1.5-2.5 hard (a locate); under 1.5 none
 RECONCILE_EVERY = 5.0
@@ -911,9 +913,9 @@ class RadarTrade:
     def _begin(self, sym, what):
         with self.lock:
             if sym in self._busy:
-                raise ValueError(f"הוראה כבר בדרך ב-{sym} ({self._busy[sym]}): לחכות לתשובה")
+                raise ValueError(f"{BUSY_SAME}{sym} ({self._busy[sym]}): לחכות לתשובה")
             if self._busy:
-                raise ValueError("הוראה אחרת של הרדאר בדרך: לחכות לתשובה")
+                raise ValueError(f"{BUSY_OTHER}: לחכות לתשובה")
             held = self._held(sym, self.clock())
             if held:
                 raise ValueError(held)

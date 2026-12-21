@@ -1,8 +1,29 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.612. The owner is in Vienna. Polymarket pays the
+Last updated 21.12.2026, at version 1.613 (built, waiting for the owner's OK to deploy). The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.613 (21.12.2026): the end-of-day close takes the trading mode's positions too; exit cards net of commissions (the owner)
+- The owner, to the two "stays as is" points of 1.612: "לא תשאיר ככה".
+- End of day, `eod_manual` (default on, a sub-option of the end-of-day close, in the panel's 🚪 exit category):
+  - Every open position of the trading mode (radar_trades, status open, not Semi's, the account logged in; earlier days'
+    too) is closed by the trading mode's own close at the same minutes, also when Semi is in SIM. Real money.
+  - Not closed: one opened in the trading mode after the closes began (the owner's own, on purpose), and anything
+    outside the trading mode's table (the IBKR app / TWS, Atlas, the mentor). None before the account is read.
+  - A success said as a ✅ toast; a failure a skip, a toast once a day a stock, tried again every 10 s.
+- The review (expert + chaos) found the trading mode sends one radar order at a time: several closes at once refused each
+  other with false "failed" alerts (already so in 1.612 for several Semi positions). Now the LIVE closes go one after
+  another; none sent while another radar order is on its way; a refusal for that only is retried at the next look, unsaid.
+  The SIM shadow's close of a stock has its own retry key (it could hold the real close back). Half a minute before the
+  close, the LIVE positions still held are said once ("עדיין פתוחות לקראת הסגירה ... לבדוק באינטראקטיב").
+- Exit cards (`exits()`) and the ledger route (`ledger(net=True)`): a LIVE exit's pnl, % and commission from its Semi trade
+  now (net, the late commissions too); Semi's own trades only. The card says "עמלות $X (כבר בניכוי)"; tp / trail / eod
+  reasons in Hebrew. The CSV file itself is not rewritten.
+- The daily mail took IBKR's commissions twice since 1.612 (the trade's pnl already net, less the ledger's commission
+  again): now fees from the trade, pnl before them, net = pnl - fees once.
+- Told the owner: to hold a trading-mode swing overnight, turn the sub-option off that day; the minutes are Semi's
+  (eod_min); a close refused near 16:00 leaves the position overnight (its stop restored, maybe not its target).
 
 ## 1.612 (21.12.2026): Semi's exits (take-profit, end-of-day close, LIVE trailing stop) and a settings panel (the owner)
 - The owner: "סגירה אוטומטית של כל הפוזיציות לפני סוף היום ... סטופ נגרר גם בסים וגם בלייב ... תמיד טייק פרופיט של 3 אחוז ...
@@ -39,7 +60,7 @@ portfolio value until then.
   - An add keeps the TP's price (closer than 3% to the new average).
   - IBKR's TRAIL on stocks likely triggers on the last price; SIM trails the bid: LIVE may stop out sooner than SIM.
   - A close refused at 15:55-16:00 (a halt, IBKR down) leaves the position overnight, its GTC stop RTH only; alerted.
-  - Positions opened by hand in the trading mode are not closed at the end of the day: the owner to say if they should be.
+  - Positions opened by hand in the trading mode are not closed at the end of the day: answered by 1.613.
 
 ## 1.611 (21.12.2026): the trades' history shows SIM again: a SIM / Real / Both filter (the owner)
 - The owner: "תחזיר את היכולת שלי לראות את הסיכום של מה היה בSim היום ... היסטוריית עסקאות ... סינון - Sim, Real, Both".

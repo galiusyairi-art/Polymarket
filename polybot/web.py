@@ -772,7 +772,7 @@ def make_handler(engine, password=None):
                 except Exception as e:
                     self._send(502, {"error": f"{type(e).__name__}: {e}"[:300]})
             elif self.route == "/api/atlas/radar/semi/ledger":
-                self._send(200, {"rows": engine.atlas.radar.semi.ledger(100)})
+                self._send(200, {"rows": engine.atlas.radar.semi.ledger(100, net=True)})
             elif self.route == "/api/atlas/discovery":  # (1.584: the black box's state and the arms' verdicts)
                 D = engine.atlas.discovery
                 self._send(200, {"health": D.health(), "summary": D.summary()})
