@@ -60,6 +60,18 @@ portfolio value until then.
   - 3.2: the multi-year research on Alpaca via GitHub Actions, not started; it needs a branch and secrets.
   - 3.3: the lock-delay audit, measured now in `lock_delay_sec`; the lock rule is unchanged without the owner.
 
+## Research 21.12.2026 (evening): are the marks more accurate at some hours? (the owner: "בדוק יש שעות שהאיתותים יותר מדויקים")
+Same data as the triangle research (12 symbols, 18 sessions of 1m, 4,400-5,100 marks, balanced + spring); each hour's marks
+against the opposite direction at the same moment (so the hour's own volatility cancels), day-clustered bootstrap.
+- No hour is clearly and consistently better. 7 hours x 3 outcome rules = 21 comparisons; a few cross zero by chance.
+- 09:30-10: wins beat the opposite by ~20 points on the range targets, but only 161 marks, its forward return's CI
+  spans zero, 9 of 18 days positive, and on the fixed 0.3% rule it is -4. Not proven. (Semi blocks 09:30-09:40 anyway.)
+- 10-11: slightly worse on every rule (forward -10 to -15 bps, CI just under zero), though the quality score's time
+  pillar calls 09:40-11:15 "prime". A hint against that window, not proof.
+- 14-15: slightly better (fixed 0.3%: +8 points [1, 15]; others +3, CI touching zero). Agrees with the 14:30-15:45 window.
+- Nothing built or changed. The hour is in every `radar_quality` row: it is a dimension of the 28.12 calibration, on live data.
+  A firm answer needs months of data (the 3.2 Alpaca research).
+
 ## Research 21.12.2026: triangle patterns, prior levels, a daily accuracy score (the owner's three asks; nothing built)
 Expert + chaos, on Yahoo bars through the repo's own detector (balanced, spring; 12 symbols, 20 days of 1m, 60 of 5m;
 no repaint, no lookahead checked; scripts in the session's scratchpad, not in the repo). The owner: "do nothing if not precise".
