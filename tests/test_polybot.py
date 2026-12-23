@@ -28241,6 +28241,27 @@ class MailCenterTest(unittest.TestCase):
             self.assertEqual(len(sent), 1)
             engine.store.close()
 
+    def test_614_the_summarys_day_is_ibkrs_as_the_page_and_tws_show_it(self):
+        # (1.614, the owner 23.12.2026: TWS "DAILY 1,425", the summary at 16:15 "-$1,092.43" for the account and "-$1,498.87"
+        #  for his own: the prices against yesterday's close after the close; now IBKR's own day, as the page has it)
+        with tempfile.TemporaryDirectory() as tmp:
+            A, n, sent, engine = self._setup(tmp)
+            L = {"connected": True, "value": 85_180.74, "cash": -6_991.14, "today": -1_092.43, "today_ibkr": 1_425.0,
+                 "manual": {"today": -1_498.87, "today_known": True, "open_pnl": -7_253.49, "value": 76_911.39, "positions": []},
+                 "atlas": {"today": 0.0}, "mentor": {"today": 25.0, "positions": [], "closed": []}}
+            body, line = n.center._part_ibkr(time.time(), L)
+            self.assertIn("+$1,425.00", body)  # (the account's: TWS's own)
+            self.assertIn("+$1,400.00", body)  # (his own: the account's less the mentor's +$25)
+            self.assertNotIn("1,092", body)
+            self.assertNotIn("1,498", body)
+            self.assertIn("כמו באינטראקטיב", body)
+            self.assertIn("+$1,400", line)
+            # (no IBKR figure: as before, by the prices)
+            body, line = n.center._part_ibkr(time.time(), dict(L, today_ibkr=None))
+            self.assertIn("1,498.87", body)
+            self.assertIn("לפי המחיר מאתמול", body)
+            engine.store.close()
+
     def test_his_videos_are_summed_up_with_a_table_and_one_not_read_says_so(self):
         from polybot.mentor_video import MAILS
         with tempfile.TemporaryDirectory() as tmp:

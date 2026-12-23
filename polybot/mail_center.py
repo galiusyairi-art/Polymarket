@@ -409,12 +409,22 @@ class MailCenter:
             err = f" ({html.escape(L['error'])})" if L.get("error") else ""
             return (_h2("🙋 החשבון הידני שלי") + f'<p style="color:{BAD}">IB Gateway לא ענה{err}: אין עדיין קריאה של החשבון.</p>'), None
         stale = "" if L.get("connected") else f'<p style="color:{BAD};font-size:13px">⚠️ אין חיבור לאינטראקטיב כרגע: המספרים מהקריאה האחרונה.</p>'
-        M = L.get("manual") or {}
+        M = dict(L.get("manual") or {})
         pos = M.get("positions") or []
+        acct_day, how = L.get("today"), "לפי המחיר מאתמול" + ("" if M.get("today_known", True) else " (לא לכל המניות יש מחיר)")
+        ib = L.get("today_ibkr")
+        if ib is not None:
+            # (1.614, the owner 23.12.2026: TWS "DAILY 1,425", the summary "-$1,092" / "-$1,498.87": after the close the
+            #  summary's day was the prices against yesterday's close, blind to what was sold today and to the price a stock
+            #  bought today was bought at. Now the page's own (27.11.2026): IBKR's day for the account, as TWS shows it, and
+            #  his own the account's less Atlas' and the mentor's)
+            acct_day = ib
+            M["today"] = ib - ((L.get("atlas") or {}).get("today") or 0.0) - ((L.get("mentor") or {}).get("today") or 0.0)
+            how = "כמו באינטראקטיב: מה שמכרת היום ומה שפתוח"
         head = (f'<p style="font-size:13px;color:{MUTED};margin:0 0 8px">החשבון כולו {_ltr(_money(L.get("value")))} · מזומן {_ltr(_money(L.get("cash")))}'
-                f' · היום בכל החשבון {_signed(L.get("today"))}</p>')
+                f' · היום בכל החשבון {_signed(acct_day)}</p>')
         mine = _tiles([
-            ("📅 P&amp;L היום", _signed(M.get("today")), "לפי המחיר מאתמול" + ("" if M.get("today_known", True) else " (לא לכל המניות יש מחיר)")),
+            ("📅 P&amp;L היום", _signed(M.get("today")), how),
             ("💰 P&amp;L פתוח", _signed(M.get("open_pnl")), f"{len(pos)} פוזיציות · שווי {_ltr(_money(M.get('value')))}"),
         ])
         body = _h2("🙋 החשבון הידני שלי") + stale + head + mine + A._live_tables({"positions": pos, "closed": []})

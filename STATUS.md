@@ -1,8 +1,23 @@
 # Polybot: where things stand
 
-Last updated 21.12.2026, at version 1.613. The owner is in Vienna. Polymarket pays the
+Last updated 23.12.2026, at version 1.614 (built, waiting for the owner's OK to deploy). The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
+
+## 1.614 (23.12.2026): the daily summary's "today" is IBKR's, as TWS and the page show it (the owner)
+- The owner: TWS "DAILY 1,425" (since prior close 1.70%), the 22:15 Vienna summary (16:15 New York, after the close):
+  "today in the whole account -$1,092.43", "my manual account today -$1,498.87". "לא הגיוני תבדוק איפה ולמה הפער ותתקן".
+- Real data: the account's value went from ~$83,870 at 22.12's close to $85,180.74 at the summary, as IBKR said.
+- The cause: after the close `live_book`'s "today" is the prices against yesterday's close (the 24.11 rule), blind to
+  what was sold today (TWS: realized about -$290) and counting a stock bought today from yesterday's close. The page's
+  own-account tiles have shown IBKR's own day since 27.11 ("כמו באינטראקטיב"); the summary didn't.
+- The fix: the summary takes the page's rule: the account's day = IBKR's (`today_ibkr`); his own = the account's less
+  Atlas' and the mentor's; by the prices only when IBKR's figure isn't in.
+- First tried and dropped after the review (expert + chaos): a snapshot of IBKR's day at the session's last reading plus
+  the move since. Too many holes (a lagging portfolio price, trades after the reading, no staleness check); IBKR's own
+  live figure is TWS's by definition (its account value moves after the close too, so it carries the after-hours).
+- Noted by the review (not changed): his own day is the account's less Atlas' and the mentor's, so their accounting's
+  errors land in it; the account line is the one to compare with TWS.
 
 ## 1.613 (21.12.2026): the end-of-day close takes the trading mode's positions too; exit cards net of commissions (the owner)
 - The owner, to the two "stays as is" points of 1.612: "לא תשאיר ככה".
