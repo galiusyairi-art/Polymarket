@@ -4,7 +4,7 @@ Last updated 23.12.2026, at version 1.614. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
-## Open: the owner asks to put "much more money" on Deribit (26.12.2026) — team verdict, waits for his decision
+## Decided: Deribit stage 1 on 02.01.2027 (the owner, 27.12: "Stage 1 on 2.1")
 - Real money since ~07.12: 51 settled bets, +$9.07 on $241.68 paid, t = 0.5 (clustered 0.44-0.49): no evidence yet.
 - Paper's +$125: two trades of 03.12 at 7c with $0.37 / $0.66 in the book (unbuyable) make +$127.90; without them -$2.88.
 - His 14 hand sells cost $6.09 against holding; the take85 rule -$2.56. Held to settlement: +$17.72 (t 0.92).
@@ -14,6 +14,10 @@ portfolio value until then.
   per_expiry 30, per_hour 50, max loss $60; stage 2 at >=150 bets, t>=1.65, >=+4%/$: stake 25, budget 500; stage 3 at
   >=300 bets, t>=2: stake 50, budget 1000) vs chaos (keep $5 until the cards' verdict; if he insists stake $10 with the
   other limits as they are). Recommended to him: wait for 02.01, then stage 1; stop selling by hand.
+- Decision: on 02.01 (after the cards' verdict) the owner types in the panel: stake 10, budget 200, per_expiry 30,
+  per_hour 50 (take_pct 85 stays). The research API is read-only, so he sets them himself. A check-in on 02.01 10:00
+  Vienna pulls the cards / drawdown / wallet first; if the cards drop or the stop tripped, it recommends waiting.
+  Stage 2 and rollback rules as above, counted from the day of the change.
 
 ## 1.614 (23.12.2026): the daily summary's "today" is IBKR's, as TWS and the page show it (the owner)
 - The owner: TWS "DAILY 1,425" (since prior close 1.70%), the 22:15 Vienna summary (16:15 New York, after the close):
