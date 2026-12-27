@@ -1,6 +1,6 @@
 # Polybot: where things stand
 
-Last updated 23.12.2026, at version 1.614 (built, waiting for the owner's OK to deploy). The owner is in Vienna. Polymarket pays the
+Last updated 23.12.2026, at version 1.614. The owner is in Vienna. Polymarket pays the
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
@@ -16,6 +16,7 @@ portfolio value until then.
 - First tried and dropped after the review (expert + chaos): a snapshot of IBKR's day at the session's last reading plus
   the move since. Too many holes (a lagging portfolio price, trades after the reading, no staleness check); IBKR's own
   live figure is TWS's by definition (its account value moves after the close too, so it carries the after-hours).
+- Deployed 26.12 (Saturday night, the owner: "Deploy 1.614 now"); no position open.
 - Noted by the review (not changed): his own day is the account's less Atlas' and the mentor's, so their accounting's
   errors land in it; the account line is the one to compare with TWS.
 
