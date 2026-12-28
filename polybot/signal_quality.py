@@ -306,13 +306,14 @@ def first_touch(b1, entry, dist, side, start_ts, end_ts):
     if not dist or not entry:
         return None
     up, dn = entry + dist, entry - dist
-    seen = None
+    seen, inside = None, False
     for b in b1:
         if b[0] < start_ts:
             continue
         if b[0] >= end_ts:
             seen = b[0]
             break
+        inside = True
         hit_up, hit_dn = b[2] >= up, b[3] <= dn
         mins = int((b[0] - start_ts) // 60) + 1
         if side == "floor":
@@ -326,7 +327,7 @@ def first_touch(b1, entry, dist, side, start_ts, end_ts):
             if hit_dn:
                 return "win", mins
         seen = b[0]
-    if seen is not None and seen + 60 >= end_ts:
+    if inside and seen is not None and seen + 60 >= end_ts:  # (1.615: a window whose bars are gone is never a timeout)
         return "timeout", int((end_ts - start_ts) // 60)
     return None
 
@@ -504,10 +505,16 @@ class QualityLog:
             self.grade(now)
 
     def _adr(self, sym, day):
-        """ADR5 from the radar's 5-minute past bars (20 sessions: the same for a 1m and a 5m mark), else None."""
+        """ADR5 from the radar's 5-minute past bars (20 sessions: the same for a 1m and a 5m mark), else from its
+        1-minute ones (1.615: the five sessions they hold are enough for ADR5; the 5m bars are read only when a 5m chart
+        is open, so without this the random baseline rows had no ADR and were never graded), else None."""
         R = self.radar
-        got = R._hist.get((sym, "5m", "ibkr")) or R._hist.get((sym, "5m", "yahoo"))
-        return adr_of(got[1], day) if got else None
+        for tf in ("5m", "1m"):
+            got = R._hist.get((sym, tf, "ibkr")) or R._hist.get((sym, tf, "yahoo"))
+            a = adr_of(got[1], day) if got else None
+            if a:
+                return a
+        return None
 
     def _random(self, sym, now):
         """A random baseline row: the last closed minute of a followed stock, a random side."""
@@ -526,7 +533,7 @@ class QualityLog:
                 "lock_ts, entry, adr5, dist, raw, resolved) VALUES (?, ?, '1m', 'random', 0, ?, ?, 'random', ?, ?, ?, ?, ?, ?, "
                 "?, ?, ?)",
                 (f"{sym}|random|{int(b[0])}", sym, b[0], side, b[4], rd.ny(b[0]).date().isoformat(), b[0] + 60, now,
-                 b[4], adr, dist, json.dumps({"close_min": m}), 0 if dist else 1))
+                 b[4], adr, dist, json.dumps({"close_min": m}), 0))
 
     def _write(self):
         with self.qlock:
@@ -575,10 +582,27 @@ class QualityLog:
         o = QUALITY_V1["outcome"]
         rows = self._x("SELECT id, sym, side, close_ts, entry, dist FROM radar_quality WHERE resolved = 0 AND close_ts < ? "
                        "ORDER BY id LIMIT ?", (now - 60, limit))
-        bars = {}
+        from . import radar as rd
+        bars, adrs = {}, {}
         for i, sym, side, close_ts, entry, dist in rows:
             try:
                 end = min(close_ts + o["minutes"] * 60, session_end(close_ts))
+                if not dist:  # (1.615: a row written without an ADR (the 5m bars not read): found now, if it can be)
+                    day = dv.day_of(close_ts - 60)
+                    if (sym, day) not in adrs:
+                        adr = self._adr(sym, day)
+                        if not adr:  # (the same stock's marks of that very session carry the same ADR: the sessions before it)
+                            got = self._x("SELECT adr5 FROM radar_quality WHERE sym = ? AND day = ? AND kind != 'random' "
+                                          "AND adr5 > 0 ORDER BY id LIMIT 1", (sym, rd.ny(close_ts - 60).date().isoformat()))
+                            adr = got[0][0] if got else None
+                        adrs[(sym, day)] = adr
+                    adr = adrs[(sym, day)]
+                    if not adr:
+                        if now - end > 2 * 86400:  # (none came within two days: let go, never graded)
+                            self._x("UPDATE radar_quality SET resolved = 1, o_kind = 'none' WHERE id = ?", (i,))
+                        continue
+                    dist = round(adr * QUALITY_V1["outcome"]["adr_frac"], 5)
+                    self._x("UPDATE radar_quality SET adr5 = ?, dist = ? WHERE id = ?", (adr, dist, i))
                 if now < end + 90:  # (the window's last minute not surely closed yet: never a timeout too early)
                     continue
                 b1 = bars.get(sym)

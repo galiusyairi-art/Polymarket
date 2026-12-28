@@ -4,6 +4,28 @@ Last updated 23.12.2026, at version 1.614. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## 1.615 (28.12.2026): the signal quality's random baseline graded (built, waiting for the owner's OK to deploy)
+- The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
+  the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
+  - The marks' edge was ~0 throughout (0.25 x ADR: P2-P1 -1.4 points [-6.0, +3.5]); no proven drop.
+  - The raw win rate did fall (13.9% -> 6.5%, significant), but the random minutes fell the same: the holiday week was
+    quiet (range -35%, volume -28%, timeouts 72% -> 86%). His feeling is right; the cause is the market, not the marks.
+  - Perception: T1 (about half the marks) drawn hollow and muted since 1.610, a mark shrinking once scored, 89% of the
+    tooltips red. T1 isn't worse (in the live log the best tier). Not changed: the owner's call.
+  - A hint only: the fixed 0.3% rule beat random in 30.11-10.12 (+9.0 [+4.2, +14.1]), before the live radar; many tests.
+  - IBKR's minutes make 20-35% different marks than Yahoo (mostly the volume condition at the ~8 s lock), not worse ones.
+  - An outage: no mark locked from 23.12 13:47 NY to 24.12's close (owner-brain events stop at the same minute; the
+    random rows went on). The cause can't be read from the data (Fly logs); the 1.614 restart cleared it, marks flow 28.12.
+- Fix (signal_quality.py): the random baseline rows had no ADR (read from 5m bars only, which exist only with a 5m chart
+  open), so all 719 since 21.12 were closed ungraded and the 28.12 calibration had no control. Now:
+  - the ADR falls back on the 1m bars;
+  - a row without one stays open and grade() finds it later (or the same session's mark's adr5);
+  - it is let go only two days after its window;
+  - a window whose bars are gone is never a "timeout" (an older bug, it applied to the marks too).
+  - The old rows are not reopened (the chaos review: right after a restart nothing is loaded, they would close as "none").
+    Grade them offline for the calibration if needed.
+- Calibration (28.12): postponed a few days, for 1.615's control group (the live sample: 2.6 days, 85% timeouts).
+
 ## Decided: Deribit stage 1 on 02.01.2027 (the owner, 27.12: "Stage 1 on 2.1")
 - Real money since ~07.12: 51 settled bets, +$9.07 on $241.68 paid, t = 0.5 (clustered 0.44-0.49): no evidence yet.
 - Paper's +$125: two trades of 03.12 at 7c with $0.37 / $0.66 in the book (unbuyable) make +$127.90; without them -$2.88.

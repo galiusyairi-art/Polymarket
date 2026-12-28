@@ -237,6 +237,64 @@ class SignalQualityTest(unittest.TestCase):
         self.assertTrue(all(x is not None for x in got[2:]))
         self.assertGreaterEqual(got[5], got[6])
 
+    def test_615_the_random_rows_get_an_adr_from_the_1m_bars_or_the_days_marks_and_are_graded(self):
+        import sqlite3
+        import threading
+
+        class Store:
+            def __init__(self):
+                self.db, self.lock = sqlite3.connect(":memory:", check_same_thread=False), threading.Lock()
+
+            def _x(self, sql, args=()):
+                with self.lock:
+                    r = self.db.execute(sql, args).fetchall()
+                    self.db.commit()
+                    return r
+
+        b1 = self.b1
+
+        class Rd:
+            _hist = {("PLTR", "1m", "ibkr"): (0, b1)}  # (no 5m bars: no 5m chart open)
+
+            def __init__(s2):
+                s2._stream = {"PLTR": {"bars": b1, "at": 0}}
+
+        L = sq.QualityLog(Rd(), Store(), rng=random.Random(1))
+        day = sq.dv.day_of(b1[-1][0])
+        self.assertIsNotNone(L._adr("PLTR", day))  # (from the 1-minute bars)
+        last = [b for b in b1 if sq.dv.day_of(b[0]) == day and sq.dv.rth_minute(b[0])]
+        t = last[60][0]
+        L._random("PLTR", t + 61)
+        got = L._x("SELECT dist, resolved FROM radar_quality WHERE kind = 'random'")
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0][0] and got[0][1] == 0)
+        L.grade(t + 86400)
+        self.assertIn(L._x("SELECT o_kind FROM radar_quality WHERE kind = 'random'")[0][0], ("win", "loss", "timeout"))
+        # (a row written without an ADR: its ADR taken from that very session's mark, never the day before's)
+        from polybot import radar as RD
+        dstr = RD.ny(t).date().isoformat()
+        prev = RD.ny(t - 86400 * 3).date().isoformat()
+        L2 = sq.QualityLog(type("R", (), {"_hist": {}, "_stream": {}})(), Store())
+        ins = ("INSERT INTO radar_quality (k, sym, tf, preset, kind, side, ts, close_ts, entry, adr5, dist, day, resolved) "
+               "VALUES (?, 'PLTR', '1m', ?, ?, 'floor', ?, ?, ?, ?, ?, ?, ?)")
+        L2._x(ins, ("p", "balanced", "tweezer", t - 3600, t - 3540, last[0][4], 9.99, 2.5, prev, 1))
+        L2._x(ins, ("b", "balanced", "tweezer", t - 600, t - 540, last[50][4], 2.0, 0.5, dstr, 1))
+        L2._x(ins, ("a", "random", "random", t, t + 60, last[60][4], None, None, dstr, 0))
+        L2.grade(t + 600)  # (the window not over: the ADR found, not graded yet)
+        self.assertEqual(L2._x("SELECT adr5, dist, resolved FROM radar_quality WHERE k = 'a'")[0], (2.0, 0.5, 0))
+        L2.grade(t + 3 * 86400)  # (no bars of its day anywhere: never a timeout; let go as none)
+        self.assertEqual(L2._x("SELECT resolved, o_kind FROM radar_quality WHERE k = 'a'")[0], (1, "none"))
+        # (right after a restart, nothing read yet: a fresh row without an ADR waits, never closed at once)
+        L3 = sq.QualityLog(type("R", (), {"_hist": {}, "_stream": {}})(), Store())
+        L3._x(ins, ("c", "random", "random", t, t + 60, 10.0, None, None, dstr, 0))
+        L3.grade(t + 3700)
+        self.assertEqual(L3._x("SELECT resolved, o_kind FROM radar_quality")[0], (0, None))
+        L3.grade(t + 3 * 86400)
+        self.assertEqual(L3._x("SELECT resolved, o_kind FROM radar_quality")[0], (1, "none"))
+        # (bars after the window but none inside it: never a timeout)
+        later = [(t + 86400 + 60 * k, 10, 10, 10, 10, 1) for k in range(5)]
+        self.assertIsNone(sq.first_touch(later, 10.0, 0.5, "floor", t + 60, t + 3660))
+
     def test_forward_returns_in_the_marks_direction(self):
         t = DAY0
         bars = [(t + 60 * k, 10, 10 + k * 0.01, 10 - k * 0.005, 10 + k * 0.01, 1) for k in range(1, 70)]
