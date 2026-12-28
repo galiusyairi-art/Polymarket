@@ -4,6 +4,17 @@ Last updated 23.12.2026, at version 1.614. The owner is in Vienna. Polymarket pa
 liquidity rewards once a day at 00:00 UTC (01:00 Vienna), so today's rewards are not in the
 portfolio value until then.
 
+## Open: the owner's goal for the marks (28.12.2026) — research started
+- The owner: "we're here to learn and to produce at least 25% success in the marks ... the system should filter out what
+  isn't quality and produce at least 20-25% success per mark, even if it takes time, research, compute".
+- Data: the 1.559 research's 2-year Alpaca SIP 1m cache (12.2024-12.2026; AMD, COIN, INTC, NVDA, PLTR, QQQ, SNDK, TQQQ,
+  TSLA) on claude/atlas-research, copied to the session's scratchpad. IONQ / TSLL / LAES not in it (an Actions run with the
+  existing Alpaca secrets can add them).
+- Order: the chaos researcher pre-registers "success" (a 25% that can't be gamed: wins over losses and over a matched
+  random baseline, under one fixed rule), a locked holdout (the last 6 months) and the pass rules; the expert builds the
+  causal dataset (every mark, its features at the lock, outcomes under several rules, random / opposite baselines); then
+  the filter research on the development months only; one final holdout run; then a shadow card, never live first.
+
 ## 1.615 (28.12.2026): the signal quality's random baseline graded (built, waiting for the owner's OK to deploy)
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
   the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
