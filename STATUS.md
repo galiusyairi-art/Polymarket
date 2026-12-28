@@ -22,6 +22,21 @@ portfolio value until then.
   Dev Jan 2025-Jun 2026 walk-forward, at most 20 configurations (Bonferroni), one holdout run Jul-Dec 2026. Prior:
   ~3-5% GOAL MET, ~10% edge only, ~85% fail. Then a live shadow card (>= 300 kept marks, >= 30 sessions).
 
+- Phase A (the expert): the causal dataset, 2 years, 9 stocks, every mark exactly as live (checked bar by bar against
+  detect / Scorer / first_touch); TQQQ (x2) and SNDK (x8) found split-adjusted in the cache and undone. Dev: 68,222 1m and
+  10,307 5m marks; R1 17.1 / 17.5 / 65.5. PREREG v2 (sha256 2c9dfdf7...46c9): the +-15 min matched baseline leaked (the
+  minutes before a mark "know" the move into it: a free +7.8), replaced by a late baseline (> 60 min after the mark).
+- Phase B: FAIL on dev, holdout untouched. 9 of 20 trials (the v1 score, logistic, boosted trees, two rules; 85 causal
+  features): none passes; best T07 W-L +2.8 [+0.1, +5.7], late edge +3.8 (p 0.038 vs 0.0025), win 13.2%, net -3.3 bps.
+  The 21-22% win rates came with W-L ~0 (volatile moments). The live v1 quality score doesn't filter on 1m and points the
+  wrong way on 5m (top 20%: W-L -4.4 [-7.9, -0.9]; 1 of 9 tests). The chaos audit: FAIL stands (labels 99.9% agree,
+  features recomputed exactly, T07 = a shuffled-label placebo, the pipeline finds a planted AUC 0.69 signal; it would miss
+  only an AUC ~0.55 edge, worth less than the costs). The remaining 11 bar-feature trials: not spent (futile).
+- Next (the team's ranking): (c) higher timeframes 15m / 1h, a new pre-registration (running), the clean holdout, a
+  control set of names he didn't pick (IONQ, TSLL + e.g. AAPL, MSFT, AMZN, META, MU, SOXL: an Alpaca Actions run on
+  claude/atlas-research, needs his OK to use that branch); (e) the page told the truth about the v1 tiers, after a
+  confirmation on the live log or one holdout run (his decision); (b) the black box's top-of-book log, months away.
+
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
   the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
