@@ -14,8 +14,15 @@ portfolio value until then.
   random baseline, under one fixed rule), a locked holdout (the last 6 months) and the pass rules; the expert builds the
   causal dataset (every mark, its features at the lock, outcomes under several rules, random / opposite baselines); then
   the filter research on the development months only; one final holdout run; then a shadow card, never live first.
+- Pre-registration (the chaos researcher, scratchpad goal25/PREREG.md): the rule frozen = the live 0.25 x ADR5 / 60 min.
+  Base rates on 72,185 marks (Jan 2025-Jun 2026, no filter): win 17.0 / loss 17.4 / timeout 65.6; marks minus random
+  +0.1 [-0.8, +0.9]. The rule sets the %, not the marks (the same marks: 12-49% by target); 09:30-10:00 random minutes win
+  39% and lose 42%, so a time filter "reaches" 33% with no edge. Target: win >= 25% AND wins - losses >= +7 AND >= +5
+  over 5 matched random minutes (same stock, session, side, +-15 min) AND net >= +3 bps, >= 4 kept marks a session.
+  Dev Jan 2025-Jun 2026 walk-forward, at most 20 configurations (Bonferroni), one holdout run Jul-Dec 2026. Prior:
+  ~3-5% GOAL MET, ~10% edge only, ~85% fail. Then a live shadow card (>= 300 kept marks, >= 30 sessions).
 
-## 1.615 (28.12.2026): the signal quality's random baseline graded (built, waiting for the owner's OK to deploy)
+## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
   the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
   - The marks' edge was ~0 throughout (0.25 x ADR: P2-P1 -1.4 points [-6.0, +3.5]); no proven drop.
@@ -35,6 +42,10 @@ portfolio value until then.
   - a window whose bars are gone is never a "timeout" (an older bug, it applied to the marks too).
   - The old rows are not reopened (the chaos review: right after a restart nothing is loaded, they would close as "none").
     Grade them offline for the calibration if needed.
+- Deployed 28.12 ~16:19 UTC, in the session (the owner: "Deploy 1.615 now"; no position open). The push's head was a
+  [skip ci] docs commit, so the deploy was started by hand (workflow_dispatch). Checked: new random rows get their ADR
+  and stay open to be graded. Seen again: after a restart the log reads no chart until the page opens one (no IBKR past
+  bars yet), so marks are logged only from then on.
 - Calibration (28.12): postponed a few days, for 1.615's control group (the live sample: 2.6 days, 85% timeouts).
 
 ## Decided: Deribit stage 1 on 02.01.2027 (the owner, 27.12: "Stage 1 on 2.1")
