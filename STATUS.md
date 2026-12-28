@@ -37,6 +37,13 @@ portfolio value until then.
   claude/atlas-research, needs his OK to use that branch); (e) the page told the truth about the v1 tiers, after a
   confirmation on the live log or one holdout run (his decision); (b) the black box's top-of-book log, months away.
 
+- Higher timeframes (PREREG_HTF, sha256 2f27041c...dc0b5; its rules hashed before any outcome): 15m 2,583 and 1h 872
+  marks on dev; zero edge unfiltered (R15 +-1.0 ADR5 over a session: W-L -1.9 [-5.5, +1.5]; R60 +-2.5 ADR5 over five
+  sessions: -0.2 [-5.1, +5.4]). Under-powered on 9 names (smallest detectable edge 14.7 / 19.6 points): by the frozen power
+  rule no filter trial was run (still 9 of 20). Only a 15m test with ~9 more liquid names he didn't pick (besides the
+  control six and IONQ / TSLL) is powered; 1h can't be tested for this goal. Prior for that test: ~2-3%. Waits for his OK
+  to fetch the data (an Alpaca Actions run on claude/atlas-research).
+
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
   the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
