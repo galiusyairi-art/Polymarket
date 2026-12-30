@@ -3,7 +3,7 @@ of their data was seen (PREREG_HTF, the team): IONQ and TSLL (the owner's watchl
 (AAPL, MSFT, AMZN, META, MU, SOXL; never fitted) and nine liquid names the owner did not pick, for a powered 15m test
 (GOOGL, AVGO, NFLX, JPM, LLY, ORCL, QCOM, UBER, XOM). Alpaca Market Data v2, feed sip (iex if refused), adjustment
 raw (no split adjustment: the radar sees raw prices), regular hours, 12.2024-12.2026, one gzip CSV a month (t, o, h,
-l, c, v; t = the bar's start, unix seconds). It never trades, never deploys; the keys (Actions secrets) are never logged.
+l, c, v; t = the bar's start, unix seconds). (30.12.2026: also the original nine, raw, and the history from 01.2021.) It never trades, never deploys; the keys (Actions secrets) are never logged.
 """
 import datetime as dt
 import gzip
@@ -18,9 +18,10 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
 BARS = "https://data.alpaca.markets/v2/stocks/{sym}/bars"
-NAMES = {"watch": ["IONQ", "TSLL"], "control": ["AAPL", "MSFT", "AMZN", "META", "MU", "SOXL"],
+NAMES = {"orig": ["AMD", "COIN", "INTC", "NVDA", "PLTR", "QQQ", "SNDK", "TQQQ", "TSLA"],
+         "watch": ["IONQ", "TSLL"], "control": ["AAPL", "MSFT", "AMZN", "META", "MU", "SOXL"],
          "extra": ["GOOGL", "AVGO", "NFLX", "JPM", "LLY", "ORCL", "QCOM", "UBER", "XOM"]}
-FIRST, LAST = (2024, 12), (2026, 12)
+FIRST, LAST = (2021, 1), (2026, 12)  # (30.12.2026, the owner's OK: the history from 2021, for the test's power)
 
 
 def log(*a):
@@ -81,7 +82,7 @@ def fetch(sym, y, m, feed, creds):
 
 def main():
     if "--selftest" in sys.argv:
-        assert len(list(months())) == 25 and sum(len(v) for v in NAMES.values()) == 17
+        assert len(list(months())) == 72 and sum(len(v) for v in NAMES.values()) == 26
         log("selftest ok")
         return
     creds = (os.environ.get("ALPACA_API_KEY_ID", "").strip(), os.environ.get("ALPACA_API_SECRET_KEY", "").strip())
