@@ -80,6 +80,13 @@ portfolio value until then.
 - Where goal25 stands (30.12): the radar's marks have no filterable edge on 1m, 5m, 15m, daily or weekly, under the
   symmetric and the mentor-style rules. Open with the owner: the mentor shadow card (needs a deploy); his screenshot of
   what he saw at the mentor.
+- 30.12 the owner: he doesn't know the mentor's method ("he doesn't reveal it, but it works"); "even 15% is fine, just a
+  method with a certain edge in marking floors and/or ceilings"; "test every method ever proposed, on every kind of
+  data, cross them, all the combinations; if not, use the knowledge we built and try new things". Running (scratchpad
+  explore/): a catalog of every S/R method x every timeframe x combinations; a three-way time split (discovery: a wide
+  search with Hansen's SPA / Romano-Wolf; validation: the top 20 only, Holm; the locked holdout once, by chaos). Gate:
+  win of decided >= 15%, a real lift over matched random entries, net E[R] > 0 (CI > 0), stable, not one symbol. A
+  passer goes in as a shadow card first.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
