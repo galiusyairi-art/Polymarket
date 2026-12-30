@@ -52,6 +52,21 @@ portfolio value until then.
   Names add little (they move together); time adds nearly independent data. The strong route: the same names from
   01.2021 (SE ~1.2-1.5, smallest edge ~5-6 points; 1h in reach): another Alpaca run, needs his OK.
 
+- 30.12 the owner: "I won't accept it ... my mentor has it, I saw it with my own eyes, it's possible". The team (expert +
+  chaos) on the mentor's record (scratchpad mentor/):
+  - The owner's 68 real trades following him (04-29.12): 35.3% wins [23.5, 47.1], avg win $120 / loss $52, +$586; in R:
+    payoff 1.73, breakeven 36.6%, expectancy -0.01R (t -0.09). Carried by one day (10.12, NASDAQ shorts +$977; without it
+    -$390), the trailing stop's exits (6, all wins, +$826) and the owner's own closes (+$729); the mentor's own exits and
+    the stops: -$969. Gold -$692, NASDAQ +$1,587. 16 days, ~30 ideas: neither an edge nor its absence can be shown.
+  - His stated brackets replayed (Yahoo 5m, gold on his basis): 3R before the stop 14% (random 25%), his TP 6% (random
+    16%); gold worse than random (p 0.001). His targets are decorative: the money is in the management (partials, moving
+    the stop, the trail), not a level that is right often.
+  - The radar's marks under the mentor's rule (stop at level -/+ tol, target kR): 1m / 5m / 15m all equal the random walk
+    and the late baseline (+1 to +1.6 points at best, E[R] difference ~0); costs at a tight stop 0.30R (1m), 0.13R (5m).
+  - Next (proposed): A. a shadow card grading every mentor entry live by frozen rules (needs a deploy, his OK); B. a daily /
+    weekly level study, ~150 names x 20 years + GLD / BTC-USD, frozen rule k=3 / 10 sessions, dev 2006-2019, holdout
+    2020-2026 (prior ~5-10%).
+
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
   the unchanged detector, 30.11-24.12, his 6 stocks, against the opposite side and random minutes):
