@@ -97,6 +97,14 @@ portfolio value until then.
     survivorship (2006 S&P names still trading), the 2020+ stock data's second look, both lose in 2022. Gold / NASDAQ /
     BTC: nothing. Now: an independent team re-implements it, bounds survivorship, and runs a fresh pre-registered
     test on ETFs never touched. Then (if it holds) a shadow card, his OK; never live money without his confirmation.
+  - The independent check (scratchpad verify/) KILLED A/B as a floor edge: reproduced exactly (no look-ahead or cost
+    bug), but the program's matched-random null drew entries within +-63 bars, half before the dip (A: those -0.30R,
+    after the event +0.21R). Against fair nulls (after the event; any uptrending name the same day, same exits) the
+    lift is ~0 (A +0.08 SE 0.07; B +0.05). The filters add nothing; the win rate is the exit rule's; E > 0 is long-beta
+    / 12-month momentum (bear years ~-0.8R). With half-year clusters the holdout E lower bound < 0. Survivorship is not
+    the issue (E +0.15-0.21 under bounds). The fresh ETF test: A narrow pass on E, B narrow fail; vs any uptrend ETF the
+    same day -0.001 / -0.012. Now: the bias audited across the program, a fair-null discovery re-run, the next routes
+    vetted (options levels, IBKR futures intraday, the order book, events, cross-asset).
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
