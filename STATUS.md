@@ -41,8 +41,10 @@ portfolio value until then.
   marks on dev; zero edge unfiltered (R15 +-1.0 ADR5 over a session: W-L -1.9 [-5.5, +1.5]; R60 +-2.5 ADR5 over five
   sessions: -0.2 [-5.1, +5.4]). Under-powered on 9 names (smallest detectable edge 14.7 / 19.6 points): by the frozen power
   rule no filter trial was run (still 9 of 20). Only a 15m test with ~9 more liquid names he didn't pick (besides the
-  control six and IONQ / TSLL) is powered; 1h can't be tested for this goal. Prior for that test: ~2-3%. Waits for his OK
-  to fetch the data (an Alpaca Actions run on claude/atlas-research).
+  control six and IONQ / TSLL) is powered; 1h can't be tested for this goal. Prior for that test: ~2-3%.
+- 30.12 the owner approved the download. On claude/atlas-research: scripts/fetch_goal25.py + workflow "Goal25 data
+  fetch" (read only, raw prices, 12.2024-12.2026, results/goal25/cache). Names fixed before any data: watch IONQ, TSLL;
+  control AAPL, MSFT, AMZN, META, MU, SOXL (never fitted); extra GOOGL, AVGO, NFLX, JPM, LLY, ORCL, QCOM, UBER, XOM.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
