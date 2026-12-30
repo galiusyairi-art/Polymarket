@@ -45,6 +45,12 @@ portfolio value until then.
 - 30.12 the owner approved the download. On claude/atlas-research: scripts/fetch_goal25.py + workflow "Goal25 data
   fetch" (read only, raw prices, 12.2024-12.2026, results/goal25/cache). Names fixed before any data: watch IONQ, TSLL;
   control AAPL, MSFT, AMZN, META, MU, SOXL (never fitted); extra GOOGL, AVGO, NFLX, JPM, LLY, ORCL, QCOM, UBER, XOM.
+- Downloaded (425 months; sip, December 2026 iex). PREREG_HTF v2 (sha256 bd1700cd...ece2, its rules hashed first): dev
+  = the 9 + the 9 extras; holdout 01.07-30.11.2026 (IEX December unused); the control six required for GOAL MET (C1 all
+  months, C2 the holdout); NFLX 10:1 split 17.11.2025 handled as TQQQ. 15m dev base: 5,134 marks, W-L -1.3 [-3.8, +1.3],
+  late edge -1.5: zero edge again. Power: SE 2.88 vs the frozen 2.85: fails by a hair; no trial run (K 9 of 20).
+  Names add little (they move together); time adds nearly independent data. The strong route: the same names from
+  01.2021 (SE ~1.2-1.5, smallest edge ~5-6 points; 1h in reach): another Alpaca run, needs his OK.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
