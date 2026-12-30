@@ -112,6 +112,13 @@ portfolio value until then.
     data: the futures holdout, the U1 ETFs, Binance BTC); route 2, Binance BTC 1m from 2017 with the mentor's level set
     (holdout 2023-2026). Waiting on the owner: GC/NQ intraday from Databento (an account) or Dukascopy (a host), and an
     options open-interest shadow card (code, a deploy, OPRA).
+  - Route 2 (Binance BTC 1m 2017-2026, 72,959 events, the mentor's levels, 5m/15m): the levels DO beat random entries
+    after the event (lift SPA 0.000, 6 Romano-Wolf rejections; 0.004 vs trend-matched) - the first real marking signal -
+    but the gross edge is a few bps; at 10 bps a side no candidate has E > 0 (best -0.28R). Holdout closed.
+  - Route 1 (stress-regime floors, 3 rules, fresh data): all FAIL; the weekly-low sweep has a fair lift +0.079 (lb +0.021)
+    from the ETFs, E not significant.
+  - Running: the cost-aware BTC follow-up (chaos vets first; 1h / 4h, the mentor's levels, the clean 2023-2026 holdout),
+    plus the day-boundary check of the 5m lift.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
