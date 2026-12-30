@@ -72,6 +72,14 @@ portfolio value until then.
     the 200-day trend, volume, stretch, "mentor style"): none passes (best +0.020R net). Look-ahead 0 of 645. The marks'
     only edge: +1.3 points / +0.045R gross over random dates (p ~0.01, not Bonferroni, smaller than costs). Holdout NOT
     opened. Note: at a 10-session horizon random entries already win ~18-20% of decided at k=3: "20-25%" is random there.
+- 15m on 2021-2026 (the 18 dev names, PREREG_HTF v3, rules hashed b77722ab...ee0a before any outcome; 9 splits handled):
+  18,920 marks, W-L -0.7 [-1.9, +0.6], late edge -1.0: zero edge over 5.5 years. Power PASSES (SE 1.43, smallest edge 5.2):
+  a powered negative. Trials U01-U03 (the T03/T05/T07 families) and U05 (new, daily context): win 17.7-18.5% (base 17.6,
+  bar 25.6); the best U05 late edge +3.6 [+0.4, +7.0], p 0.0135, not Bonferroni (0.0025). U04 withdrawn (too few marks).
+  K 13 of 20. Holdout, control six and IONQ/TSLL NOT opened.
+- Where goal25 stands (30.12): the radar's marks have no filterable edge on 1m, 5m, 15m, daily or weekly, under the
+  symmetric and the mentor-style rules. Open with the owner: the mentor shadow card (needs a deploy); his screenshot of
+  what he saw at the mentor.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
