@@ -123,6 +123,17 @@ portfolio value until then.
     -0.058R); the lift is gone (SPA 0.43 / 0.60); holdout closed. The 5m lift survives a New York 17:00 day (SPA 0.000,
     r 0.96): real, a few bps gross, below a taker fee. Chaos: no further BTC variants. Open with the owner: GC / NQ
     intraday (Databento, an account) - the one asset class not yet tested intraday.
+  - Team 2 re-run (the owner 30.12: "a new team, another researcher instead of chaos"): a neutral referee (harness +
+    PROTOCOL frozen by sha256, hash-chained registry, fair nulls N1 cross-section / N2 after-event, SPA_c + Romano-Wolf,
+    self-tests: planted edge found, random marks lift ~0), three independent researchers not shown the earlier work.
+    Discovery intraday 2021-2023 (17 names), BTC 2017-2020; validation intraday 2024-01..2026-06, BTC 2021-2022.
+    price_action 10 registered (178 private prototypes), ml_quant 8 (meta-labeling, purged walk-forward), microstructure
+    3. Frozen 2: BTC prior-day high/low break (k 3, 3 days; disc. n 532, win 22.9%, E_net +0.161) and an ML top-1%
+    level-touch filter on stocks (k 2; disc. n 1199, win 25.5%, E_net +0.104). Validation (once, Holm m=2): BOTH FAIL -
+    BTC E_net -0.234R, lifts -0.111 / -0.055, both years negative; ML E_net -0.069R, gross +0.014R, lifts -0.009 /
+    +0.025 (n.s.). Win floors held (15.5% / 21.9%) but no edge. Locked (intraday 2026-07..11 + 6 unseen names, BTC
+    2023-2026) NOT opened - still sealed. Lessons that agree with the first program: level touches carry no bounce
+    edge after costs; the little timing information is with-trend context, not the level. Files: scratchpad team2/.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
