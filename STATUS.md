@@ -119,6 +119,10 @@ portfolio value until then.
     from the ETFs, E not significant.
   - Running: the cost-aware BTC follow-up (chaos vets first; 1h / 4h, the mentor's levels, the clean 2023-2026 holdout),
     plus the day-boundary check of the 5m lift.
+  - The BTC follow-up (PREREG_BTC2, chaos-vetted first): 1h / 4h, 9,518 events: no candidate E > 0 at 10 bps (best
+    -0.058R); the lift is gone (SPA 0.43 / 0.60); holdout closed. The 5m lift survives a New York 17:00 day (SPA 0.000,
+    r 0.96): real, a few bps gross, below a taker fee. Chaos: no further BTC variants. Open with the owner: GC / NQ
+    intraday (Databento, an account) - the one asset class not yet tested intraday.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
