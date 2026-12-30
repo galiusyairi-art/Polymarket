@@ -87,6 +87,16 @@ portfolio value until then.
   search with Hansen's SPA / Romano-Wolf; validation: the top 20 only, Holm; the locked holdout once, by chaos). Gate:
   win of decided >= 15%, a real lift over matched random entries, net E[R] > 0 (CI > 0), stable, not one symbol. A
   passer goes in as a shadow card first.
+  - Discovery (~60 methods x 7 data families, 29,372 candidates): SPA on net E[R] p 0.42 (no better than the best of
+    noise). 20 frozen survivors validated (Holm): 1 passed (a weekly value-area-low floor) and failed its holdout (win
+    13.99% < 15%, though E +0.15R). ("נסדק" in his messages = NASDAQ.)
+  - The trend-pullback family (4,380 candidates; 16 validated, 4 passed; holdout 2020-2026 Bonferroni over 4): 2 PASSED,
+    both daily US stocks: 12-month momentum + today's low touched EMA20 - 2 ATR14 and the close held; buy next open;
+    A: stop the low - 1 ATR, 5R, 120 sessions, a level's confluence: holdout n 1829, win 20.1% (random 14.5%), E +0.28R
+    (CI low +0.065); B: stop - 2 ATR, 3R, volume >= 1.5x: n 819, win 28.6% (22.1%), E +0.25R (+0.055). Caveats:
+    survivorship (2006 S&P names still trading), the 2020+ stock data's second look, both lose in 2022. Gold / NASDAQ /
+    BTC: nothing. Now: an independent team re-implements it, bounds survivorship, and runs a fresh pre-registered
+    test on ETFs never touched. Then (if it holds) a shadow card, his OK; never live money without his confirmation.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
