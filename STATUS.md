@@ -105,6 +105,13 @@ portfolio value until then.
     the issue (E +0.15-0.21 under bounds). The fresh ETF test: A narrow pass on E, B narrow fail; vs any uptrend ETF the
     same day -0.001 / -0.012. Now: the bias audited across the program, a fair-null discovery re-run, the next routes
     vetted (options levels, IBKR futures intraday, the order book, events, cross-asset).
+  - Fair-null re-run (AMEND_A2, hashed first): the old null = (before + after)/2; ranking by it picked the biased ones
+    (survivors' bias +0.22R). Fair-lift SPA (block 126): main program 0.906, the trend family 0.349: nothing beats
+    the best of noise; A/B fair lift +0.002 / +0.011R. Only robust E > 0: trend-following on futures (net SPA 0.028).
+    Running (research only): route 1, stress-regime liquidity-provision floors (Nagel 2012 prior; <= 3 rules, fresh
+    data: the futures holdout, the U1 ETFs, Binance BTC); route 2, Binance BTC 1m from 2017 with the mentor's level set
+    (holdout 2023-2026). Waiting on the owner: GC/NQ intraday from Databento (an account) or Dukascopy (a host), and an
+    options open-interest shadow card (code, a deploy, OPRA).
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
