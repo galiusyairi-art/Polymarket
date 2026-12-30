@@ -66,6 +66,12 @@ portfolio value until then.
   - Next (proposed): A. a shadow card grading every mentor entry live by frozen rules (needs a deploy, his OK); B. a daily /
     weekly level study, ~150 names x 20 years + GLD / BTC-USD, frozen rule k=3 / 10 sessions, dev 2006-2019, holdout
     2020-2026 (prior ~5-10%).
+  - B done (30.12, PREREG_DAILY sha256 8e0b85a6...4dfa, frozen before any download): the S&P 500 of 03.01.2006 point
+    in time (148 stocks) + GLD / BTC-USD / QQQ / SPY / IWM / TLT, daily, dev 2006-2019. k=3, 10 sessions: the daily marks
+    19.7% of decided (random dates 18.4%, late 18.7%), net -0.061R; weekly 17.6%. 8 filters (touches, weekly confluence,
+    the 200-day trend, volume, stretch, "mentor style"): none passes (best +0.020R net). Look-ahead 0 of 645. The marks'
+    only edge: +1.3 points / +0.045R gross over random dates (p ~0.01, not Bonferroni, smaller than costs). Holdout NOT
+    opened. Note: at a 10-session horizon random entries already win ~18-20% of decided at k=3: "20-25%" is random there.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
