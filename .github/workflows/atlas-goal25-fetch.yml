@@ -1,0 +1,61 @@
+# The owner's 25% goal: a read-only download of 1-minute bars for the confirmation names (scripts/fetch_goal25.py),
+# committed to results/goal25/cache on this branch. It never trades and never deploys. Runs when the script or this
+# file is pushed, or by hand. The results commit says [skip ci] and touches only results/goal25, so it does not trigger itself.
+name: Goal25 data fetch
+on:
+  push:
+    branches: [claude/atlas-research]
+    paths: ["scripts/fetch_goal25.py", ".github/workflows/atlas-goal25-fetch.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-goal25-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Self-test
+        run: python scripts/fetch_goal25.py --selftest
+
+      - name: Fetch (stdout also to results/goal25/run.log)
+        timeout-minutes: 130
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: |
+          set -o pipefail
+          mkdir -p results/goal25/cache
+          python scripts/fetch_goal25.py --out results/goal25/cache 2>&1 | tee results/goal25/run.log
+
+      - name: Commit the data back to the branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f results/goal25
+          if git diff --cached --quiet; then
+            echo "Nothing new."
+            exit 0
+          fi
+          git commit -m "goal25 data [skip ci]"
+          for i in 1 2 3; do
+            if git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"; then exit 0; fi
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            sleep 5
+          done
+          exit 1
