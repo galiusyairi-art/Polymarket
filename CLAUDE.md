@@ -14,6 +14,13 @@ when telling the owner to deploy.
 - Anything that changes how real money trades needs the owner's explicit confirmation.
 - Things to test go in as a research card (shadow first, rules for the verdict set beforehand),
   not straight into live trading.
+- Trade by periods (the owner, 01.01.2027; part of every study from now on). Every strategy test reports
+  its results by market regime: the main trend (e.g. SPY / the asset vs its 200-day SMA), the secondary
+  trend (50-day), and for intraday marks the day's state (SPY and the sector green or red at the signal).
+  Alongside the always-on version it tests a causal regime gate (trade / reduce / stop), fixed before
+  the results are seen. Floors are the emphasis in up regimes and up days, ceilings in down ones.
+  Report a regime-only baseline (a random entry in the same regime, same stop rule), so the regime's own
+  edge is told apart from the signal's.
 - Never ask for secrets in chat; the owner must not paste keys there.
 - The current state, what is open and what waits on a decision: `STATUS.md`. Keep it up to date
   when a decision is made or a card's verdict arrives.
