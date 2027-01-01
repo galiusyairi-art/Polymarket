@@ -157,6 +157,11 @@ portfolio value until then.
     locked 2023-2026 opened once. Only PB10 short (a new 10-bar high in a 5m downtrend, k 2) passed Q1 (win 34.2% vs
     random 32.2%, +2.0pp, lb +0.68); no cell passed Q2 (the pattern beyond its regime); S1's discovery lift is gone
     (+0.24pp); the regime-only rules did not beat always-on out of sample. Every cell is net negative even at 4 bp.
+  - R2 (stock floors / ceilings by the day's state, team2 harness discovery 2021-2023, PREREG_R2 18060a9b + AMEND1
+    b3863b08): 30 candidates, nothing frozen (net SPA 1.0). The owner's direction holds gross: regime vs counter-regime
+    floors +0.077R (lb -0.006), ceilings +0.129R (lb +0.001); green bars drift +9.6 bp to the close, red -4.9 bp. But
+    wins are 10-15% at k 3 and costs (~0.19R) make every gate net negative; the equity-curve gate made it worse.
+    Program verdict so far: the regime is real information (direction, drawdowns) but no mark earns after costs.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
