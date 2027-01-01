@@ -142,6 +142,21 @@ portfolio value until then.
   - Decided (the owner 01.01.2027): trade by periods - every study reports by regime and tests a causal regime gate
     (CLAUDE.md). Running: the regime program on the options cards, the bot's automatic strategies and the daily
     floors / ceilings (floors on up days, ceilings on down days, SPY / sector state).
+  - Options (the owner 31.12, deep research; report: reports/ in the session): the one documented source is the index
+    variance premium (VIX - next 21-day realized +4.0 pts, 85% of days since 1990; -70 on 19.02.2020); extra legs add
+    costs, not edge. Card A (PUT timing, PREREG_A e5d66880, chaos-vetted, run once 2017-2026): V4 on all arms - the VIX
+    backwardation filter misses the rebounds (2022 -20.6% vs -7.7%); the 200-day trend arm cuts the max drawdown
+    -28.9% -> -10.4% but Sharpe 0.60 < the S&P TR's 0.685 (the plain equity-trend effect). Card B (pre-earnings straddle,
+    PREREG_B c2df6c38): chaos verdict DROP - a near-copy study nets -3.84% a trade (+1.79% at mid); no ORATS, no card.
+  - R3 (the bot's strategies by regime, PREREG_R3 fe9fd88b): 26.10-31.12 is almost one regime (crypto 100% below both
+    averages, the radar 100% SPY below) - no gate can be judged. The mentor: an "SPY down -> stop" gate would have cut
+    +$820. Radar trades against the day lost (n 17 LIVE / 25 SIM, too small). Five logging-only shadow cards proposed
+    (regime stamp, day state on radar trades, Atlas SIM gate, Deribit side vs BTC 50-day, the mentor by regime): they
+    need code, a deploy and the owner's OK. SPY 723 < SMA50 736 < SMA200 738 and BTC 49.5k << SMA200 68k on 31.12.
+  - R1 (BTC signal-only by regime, PREREG_R1 d23ba274 after two review stops: N4 structural null, then R/ATR-matched):
+    locked 2023-2026 opened once. Only PB10 short (a new 10-bar high in a 5m downtrend, k 2) passed Q1 (win 34.2% vs
+    random 32.2%, +2.0pp, lb +0.68); no cell passed Q2 (the pattern beyond its regime); S1's discovery lift is gone
+    (+0.24pp); the regime-only rules did not beat always-on out of sample. Every cell is net negative even at 4 bp.
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
