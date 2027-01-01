@@ -134,6 +134,14 @@ portfolio value until then.
     +0.025 (n.s.). Win floors held (15.5% / 21.9%) but no edge. Locked (intraday 2026-07..11 + 6 unseen names, BTC
     2023-2026) NOT opened - still sealed. Lessons that agree with the first program: level touches carry no bounce
     edge after costs; the little timing information is with-trend context, not the level. Files: scratchpad team2/.
+  - Signal-only test on BTC 5m (the owner 30.12: "the system only marks, I trade"; no costs; PREREG_SIGNAL 218fca26):
+    frozen S1 keyrev floor in an uptrend k 2 (disc. win 34.7% vs random 29.9%) and S2 prior-day-high ceiling in a down
+    trend k 3 (27.6% vs 24.1%). The independent review STOPPED before the locked data: a random bar in the same uptrend
+    with the same wick stop also wins 33.8% (+2.95pp, t 8.5) - the lift is the regime + the stop rule, not the pattern.
+    A structural null N4 is needed; locked 2023-2026 still sealed.
+  - Decided (the owner 01.01.2027): trade by periods - every study reports by regime and tests a causal regime gate
+    (CLAUDE.md). Running: the regime program on the options cards, the bot's automatic strategies and the daily
+    floors / ceilings (floors on up days, ceilings on down days, SPY / sector state).
 
 ## 1.615 (28.12.2026): the signal quality's random baseline graded
 - The owner (28.12): the floor / ceiling marks "feel much less good than before". Research (expert + chaos, Yahoo replay of
