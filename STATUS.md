@@ -203,6 +203,15 @@ portfolio value until then.
   per_hour 50 (take_pct 85 stays). The research API is read-only, so he sets them himself. A check-in on 02.01 10:00
   Vienna pulls the cards / drawdown / wallet first; if the cards drop or the stop tripped, it recommends waiting.
   Stage 2 and rollback rules as above, counted from the day of the change.
+- The 02.01.2027 check (view=deribit, 09:00 UTC): the cards ran 28.4 days. cluster GO (+6.63c, t 2.01), sides GO
+  (yes +7.71c n 40, no +5.84c n 55), fillable GO (95.8%), depth EXTEND (+2.99c, under +3c), live DROP (filled +4.9c vs
+  missed +13.9c, fill 87.8%; already known). No drawdown stop; wallet cash $526. The stage-1 values were already in
+  the panel since ~27.12 (stake 10, budget 200, per_expiry 30, per_hour 50) but take_pct reads 90, not the agreed 85.
+  Real money at stake 10 (27.12-01.01): 12 fills, 9 wins, -$9.04 on $120 (three -$10 losses).
+- Stage 2 (stake 25, budget 500), counted from 28.12.2026, all required: >= 150 bets, >= 40 expiry hours,
+  >= +4% per $ held, clustered t >= 1.65, both sides >= 0, live gap (missed - filled) <= 3c, fill >= 75%, no
+  drawdown stop. Rollback to stake 5: the drawdown stop trips or the loss since 28.12 reaches $60; or at >= 60 bets
+  the held return per $ < 0 with clustered t <= -1; or fill < 60% or the live gap > 6c over >= 30 orders.
 
 ## 1.614 (23.12.2026): the daily summary's "today" is IBKR's, as TWS and the page show it (the owner)
 - The owner: TWS "DAILY 1,425" (since prior close 1.70%), the 22:15 Vienna summary (16:15 New York, after the close):
